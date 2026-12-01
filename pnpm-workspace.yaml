@@ -26,9 +26,10 @@ minimumReleaseAgeExclude:
 # default hoisting still exposes to the transport.
 overrides:
   "@colyseus/uwebsockets-transport>uWebSockets.js": "-"
-  # Security advisories (moderate, build-tool paths): lift only the vulnerable ranges; other versions untouched.
+  # Security advisories (build-tool and lint paths): lift only the vulnerable ranges; other versions untouched.
   "minimatch@>=7.0.0 <11.0.1": "11.0.8"
-  "glob@>=9.0.0 <14.0.2": "14.0.4"
+  "glob@>=9.0.0 <14.0.6": "14.0.7" # GHSA moderate, ignore patterns lack braceExpandMax (via @sentry/bundler-plugins)
+  "cross-spawn@>=7.0.0 <7.1.0": "7.1.2" # GHSA-ghv9-86vm-4v8m critical, Windows batch-file injection (via eslint)
   "esbuild@<=0.24.2": "0.25.12"
 
 # Dependency lifecycle scripts: pnpm 11 blocks them by default and fails the install (ERR_PNPM_IGNORED_BUILDS)
