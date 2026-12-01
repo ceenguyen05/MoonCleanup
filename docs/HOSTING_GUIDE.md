@@ -1,8 +1,8 @@
 
 
 - [ ] **A1. Run the local gates** (from the repo root, Git Bash/PowerShell with Node 26.13.1):
-  `pnpm verify`, then the client size gate that CI also runs: `pnpm build` followed by
-  `pnpm --filter @moon-cleanup/client run size:check` (first-load gzip must stay at or under 20 MB). Do this before pushing so CI does not fail on you.
+  `pnpm verify` (format, lint, typecheck, tests, build: the same check CI runs). Optional: after `pnpm build`, run
+  `pnpm --filter @moon-cleanup/client run size:check` to confirm the first-load gzip stays at or under 20 MB.
 
 
 ### C. Render Blueprint (server)

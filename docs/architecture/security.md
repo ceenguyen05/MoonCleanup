@@ -92,7 +92,7 @@ At upgrade (uWS transport hook) the `Origin` header must be in `ALLOWED_ORIGINS`
 | `Cross-Origin-Opener-Policy` | `same-origin` (no COEP: no SharedArrayBuffer in MVP) |
 | `/hub/*` | `Access-Control-Allow-Origin: *`, `Cache-Control: public, max-age=3600` (public metadata kit) |
 
-No third-party scripts, no analytics tags; fonts self-hosted. This CSP pair is the main XSS mitigation for the `localStorage` refresh token. CI checks that `vercel.json` carries the headers above (environments.md §4.2).
+No third-party scripts, no analytics tags; fonts self-hosted. This CSP pair is the main XSS mitigation for the `localStorage` refresh token. The headers above live in `vercel.json`.
 
 The hosted Vite build also emits a document-level `connect-src` policy containing the configured HTTPS API, WSS game server, and optional Sentry origin. Browsers enforce it alongside the Vercel header. The build requires both server endpoints in hosted environments and rejects public source maps. Changes to hosting environment variables take effect on rebuild.
 
@@ -184,7 +184,7 @@ Lessons: griefing, kicks and public-lobby surprises are common multiplayer compl
 | uWebSockets.js | Not on npm: install from the GitHub release tag pinned to an exact version/commit; verify the tag in review |
 | Install scripts | pnpm's build-script allowlist lists only the packages that need it (e.g., uWS binary, esbuild-class tools) |
 | Dependency updates | No Dependabot (owner decision): bumps are deliberate devops tasks; run `pnpm audit` before a bump; engine-level majors need an ADR (tech-stack.md §4) |
-| Audit | `pnpm audit --prod` in CI (high/critical fail on server deps) |
+| Audit | `pnpm audit --audit-level high` in CI (reported on every push; does not block deploys) |
 | GitHub Actions | Third-party actions pinned by commit SHA; `GITHUB_TOKEN` least privilege; no secrets for PRs from forks |
 | New dependency | One designated installer when needed; review license, lockfile and lifecycle scripts; ADR only for major architecture/toolchain decisions (module-boundaries.md §3) |
 | Assets | Licence ledger per asset (ASSET_LICENSES); no runtime CDN scripts |
