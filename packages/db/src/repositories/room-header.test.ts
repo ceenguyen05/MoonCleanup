@@ -83,6 +83,13 @@ describe("room header blob codecs", () => {
       expect(encodeRoomHeaderV3(bake, plain)).toEqual(encodeRoomHeaderV2(bake, plain));
       expect(decodeRoomHeaderV3(encodeRoomHeaderV2(bake, plain))).toEqual({ bakeHash: bake ?? null, state: plain });
     }
+    const wideMeta = { version: 2, bytes: new Uint8Array(0x10000).fill(7) };
+    const simExtras = { version: 1, bytes: Uint8Array.of(1, 2, 3) };
+    const wide = { walletLm: 9, nearParcelsMask: 1, simMeta: wideMeta, simExtras };
+    const wideBlob = encodeRoomHeaderV3(BAKE, wide);
+    expect(decodeRoomHeaderV3(wideBlob)).toEqual({ bakeHash: BAKE, state: wide });
+    expect(decodeRoomHeaderV3(wideBlob.subarray(0, wideBlob.byteLength - 1))).toBeNull();
+    expect(decodeRoomHeaderV3(Uint8Array.of(2 | 4 | 32, ...new Uint8Array(9)))).toBeNull(); // wide flag without META
     const max = {
       walletLm: 1,
       nearParcelsMask: 0,

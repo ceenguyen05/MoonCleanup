@@ -157,6 +157,8 @@ export class LocalRoomHostImpl implements LocalRoomHost {
   private readonly frameListeners: ((f: RoomHostFrame) => void)[] = [];
   private readonly shiftListeners: ((s: ShiftStateView) => void)[] = [];
   private readonly eventListeners: ((e: RoomSimEvent) => void)[] = [];
+  /** Newest `member.modifiers_changed` per actor slot, replayed to late `onEvent` subscribers. */
+  private readonly lastModifierEvents = new Map<number, RoomSimEvent>();
   private readonly stateListeners: ((s: RoomHostState) => void)[] = [];
   private readonly echoListeners: ((cmd: SimInputCommand) => void)[] = [];
   private readonly dustListeners: ((state: SimDustState) => void)[] = [];
@@ -183,6 +185,10 @@ export class LocalRoomHostImpl implements LocalRoomHost {
   private readoutInspecting = false;
   private readoutItemIds: readonly string[] = [];
   private readoutRequested = false;
+  private comfortOn = false;
+  private trackedItem: string | null = null;
+  private spotSeq = 0;
+  private spotRangeM = 0;
   // instrumentation
   private readonly sentAt = new Float64Array(ACK_RING);
   private readonly sentSeq = new Int32Array(ACK_RING).fill(-1);
@@ -243,8 +249,41 @@ export class LocalRoomHostImpl implements LocalRoomHost {
     this.hostCost.push(this.now() - t0);
   }
 
+  /** Earth-feel Comfort (accessibility): the Ballast toggle works without the gear and the wearer starts in Earth-feel. */
+  setComfort(on: boolean): void {
+    this.comfortOn = on;
+    this.control({ t: "comfort", on });
+  }
+
   sendIntent(intent: ControlIntent): void {
     this.control({ t: "intent", intent });
+  }
+
+  /**
+   * Next Requisition tracker (purchase item id; null stops). Kept across a worker reboot (the sim does not save it).
+   * Readback: `readouts.reqItem / req`; crossings arrive as `requisition.progress` events with `actorSlot`.
+   */
+  setTrackedRequisition(itemId: string | null): void {
+    this.trackedItem = itemId;
+    this.control({ t: "track", itemId });
+  }
+
+  /** Spot Check ping: a fresh query whose answer (and live distance) arrives in `readouts.spot`. Returns its seq. */
+  requestSpotCheck(): number {
+    this.spotSeq++;
+    this.control({ t: "spot", seq: this.spotSeq });
+    return this.spotSeq;
+  }
+
+  /** Stops Spot Check tracking. */
+  clearSpotCheck(): void {
+    this.control({ t: "spot", seq: 0 });
+  }
+
+  /** Spot Check range in metres (600 with Finisher Certification); kept across a worker reboot. */
+  setSpotCheckRange(rangeM: number): void {
+    this.spotRangeM = rangeM;
+    this.control({ t: "spot_range", rangeM });
   }
 
   onFrame(listener: (frame: RoomHostFrame) => void): Unsubscribe {
@@ -273,7 +312,10 @@ export class LocalRoomHostImpl implements LocalRoomHost {
   }
 
   onEvent(listener: (event: RoomSimEvent) => void): Unsubscribe {
-    return subscribe(this.eventListeners, listener);
+    const off = subscribe(this.eventListeners, listener);
+    // Late subscribers (the gameplay module binds after the first ticks) still see each member's current modifiers.
+    for (const e of this.lastModifierEvents.values()) listener(e);
+    return off;
   }
 
   onStateChange(listener: (state: RoomHostState) => void): Unsubscribe {
@@ -477,6 +519,9 @@ export class LocalRoomHostImpl implements LocalRoomHost {
       case "ready":
         // A rebooted worker knows no request: ask again (the cache restarts with it).
         if (this.readoutRequested) this.sendReadoutRequest();
+        if (this.comfortOn) this.control({ t: "comfort", on: true });
+        if (this.trackedItem !== null) this.control({ t: "track", itemId: this.trackedItem });
+        if (this.spotRangeM > 0) this.control({ t: "spot_range", rangeM: this.spotRangeM });
         this.simTickHz = m.simTickHz;
         this.generationValue = m.generation;
         if (m.restoredFrom !== "none") {
@@ -489,7 +534,10 @@ export class LocalRoomHostImpl implements LocalRoomHost {
         }
         break;
       case "ev":
-        for (const e of m.list) for (const l of this.eventListeners) l(e);
+        for (const e of m.list) {
+          if (e.name === "member.modifiers_changed") this.lastModifierEvents.set(e.payload.actorSlot, e);
+          for (const l of this.eventListeners) l(e);
+        }
         break;
       case "ro":
         this.readouts.accept(m);

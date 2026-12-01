@@ -16,7 +16,7 @@
 import type { MutableUnitDirection, PlotGrid, PlotId, PlotLocalMm, StrokeRecord, Tick } from "@moon-cleanup/shared";
 import { STROKE_DEPTH16_MAX, STROKE_MAX_SEGMENT_MM } from "@moon-cleanup/shared";
 import type { SimConfig, ToolTuning } from "../config/sim-config";
-import { quantize } from "../math/quantize";
+import { STATE_QUANTUM_SCALE } from "../math/quantize";
 import type { AvatarState, SimGround } from "../movement/avatar";
 import { MOVE_GROUNDED } from "../movement/avatar";
 
@@ -156,6 +156,8 @@ function headPhaseIO(tool: ToolTuning, io: Float64Array): void {
 const phaseOut = new Float64Array(2);
 /** placeHead: [0] = head distance in front of the body. */
 const headDist = new Float64Array(1);
+/** placeHead quantisation operands (head x, y, z). */
+const headQuant = new Float64Array(3);
 /** quantiseSegment: start xyz (0..2), end xyz (3..5), moon-centred metres. */
 const segment = new Float64Array(6);
 const local: PlotLocalMm = { u: 0, v: 0 };
@@ -195,8 +197,9 @@ export function stepToolHead(
   tick: number,
   actorSlot: number,
   out: MutableStroke,
+  tools: readonly ToolTuning[] = cfg.tools,
 ): boolean {
-  const tool = cfg.tools[t.toolCode]!;
+  const tool = tools[t.toolCode]!;
   const active = (t.sweeping || t.detailing) && tool.cleans && t.swapTicks === 0;
   if (active && !t.wasActive) {
     t.seqAtToolDown = input.seq;
@@ -337,9 +340,15 @@ function placeHead(a: AvatarState, cfg: SimConfig, ground: SimGround, t: ToolSta
   const uy = y / hl;
   const uz = z / hl;
   const rg = cfg.moonRadiusM + ground.heightAtXYZ(ux, uy, uz);
-  t.headX = quantize(ux * rg);
-  t.headY = quantize(uy * rg);
-  t.headZ = quantize(uz * rg);
+  // quantize() written out over typed scratch: no float64 argument / result through a call V8 may not inline.
+  const q = headQuant;
+  q[0] = ux * rg;
+  q[1] = uy * rg;
+  q[2] = uz * rg;
+  for (let i = 0; i < 3; i++) q[i] = Math.round(q[i]! * STATE_QUANTUM_SCALE) / STATE_QUANTUM_SCALE + 0;
+  t.headX = q[0]!;
+  t.headY = q[1]!;
+  t.headZ = q[2]!;
   t.headValid = true;
 }
 

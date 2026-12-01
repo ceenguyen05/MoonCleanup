@@ -1,15 +1,15 @@
 # @moon-cleanup/protocol
 
-**Path:** `packages/protocol` - **Owner role:** `netcode-engineer` - **Layer:** codecs + client session (environment-agnostic)
+**Path:** `packages/protocol` - **Layer:** codecs + client session (environment-agnostic)
 
 ## Purpose
 
 Bit-packed binary codecs for the dust field, strokes and compact snapshots; the client session state machine
 (connect, auth, wake-up from Render cold start, reconnect); the snapshot interpolation buffer; and shared test vectors
 so client, server and bots agree byte for byte. Entity state travels through Colyseus Schema; the hot path uses our own
-`DataView` codec over `broadcastBytes` / `sendBytes` (ADR-0014, 0015, 0023).
+`DataView` codec over `broadcastBytes` / `sendBytes`.
 
-## What Fable will build here
+## Contents
 
 `src/codec/` (bit writer/reader, per-message encoders), `src/session/` (state machine, reconnect/backoff),
 `src/interpolation/` (snapshot buffer), `src/vectors/` (golden binary fixtures + round-trip tests). Barrel `src/index.ts`.

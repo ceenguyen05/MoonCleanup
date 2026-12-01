@@ -6,7 +6,7 @@
 // ring dropped by max(0.3 m, 2 % of the edge) that hides the cracks between chunks of different size.
 
 import { BufferAttribute, BufferGeometry, Group, Mesh, type Material } from "three/webgpu";
-import { CHUNK_QUADS, chunkRects, surfacePoint, terrainHeightM, type ChunkRect, MOON_RADIUS_M } from "./terrain-data";
+import { CHUNK_QUADS, chunkRects, surfacePoint, terrainHeightM, type ChunkRect } from "./terrain-data";
 
 const GRID = CHUNK_QUADS + 3;
 const _a = { x: 0, y: 0, z: 0 };
@@ -128,9 +128,4 @@ export class TerrainChunks {
     this.geometries.length = 0;
     this.meshes.length = 0;
   }
-}
-
-/** Height of the sphere surface under the camera, exposed for tests (the surface drops away from the tangent plane). */
-export function sphereDropM(distanceM: number): number {
-  return MOON_RADIUS_M - Math.sqrt(MOON_RADIUS_M * MOON_RADIUS_M - distanceM * distanceM);
 }

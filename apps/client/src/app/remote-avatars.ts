@@ -11,6 +11,7 @@ import type { FrameInfo } from "@moon-cleanup/shared";
 import { ENTITY_KIND_AVATAR, RESULT_STRIDE, R_PX, R_PY, R_PZ, SAMPLE_NONE } from "@moon-cleanup/protocol";
 import { MOVE_GROUNDED } from "@moon-cleanup/sim";
 import type { AnimInputProvider, AvatarAnimInput } from "../animation";
+import type { AvatarAudioEmitter } from "./avatar-audio";
 import type { OnlineRoom } from "./online-room";
 
 /** Pool size the provider maps (AnimationModule MAX_ANIMATED_AVATARS). */
@@ -27,6 +28,19 @@ export class RemoteAvatarFeed {
   /** Pool slot of the own avatar (`AnimationModule.setLocalSlot`). */
   readonly ownSlot = OWN_POOL_SLOT;
   private ownFresh = true;
+  /** Own footstep / jump / landing audio events (set by the online launch when audio is on); null = silent. */
+  audio: AvatarAudioEmitter | null = null;
+  private readonly audioSample = {
+    px: 0,
+    py: 0,
+    pz: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    grounded: true,
+    jumped: false,
+    impactMps: 0,
+  };
   /** Entity slot of each pool slot (-1 = empty). */
   readonly entitySlot = new Int16Array(POOL).fill(-1);
   private readonly lastEntity = new Int16Array(POOL).fill(-1);
@@ -46,7 +60,10 @@ export class RemoteAvatarFeed {
     this.stats.rebuilds++;
   }
 
+  private frameDt = 0;
+
   private fill(slot: number, frame: FrameInfo, input: AvatarAnimInput): boolean {
+    this.frameDt = frame.dt;
     if (slot === 0) {
       this.rebuild();
       this.stats.present = 0;
@@ -113,6 +130,7 @@ export class RemoteAvatarFeed {
     if (!p.ready) {
       this.ownFresh = true;
       this.stats.ownPresent = false;
+      this.audio?.reset();
       return false;
     }
     const st = p.state;
@@ -132,6 +150,19 @@ export class RemoteAvatarFeed {
     input.impactMps = st.lastImpactMps;
     input.teleport = this.ownFresh;
     this.ownFresh = false;
+    if (this.audio !== null) {
+      const a = this.audioSample;
+      a.px = input.pos[0]!;
+      a.py = input.pos[1]!;
+      a.pz = input.pos[2]!;
+      a.vx = st.vx;
+      a.vy = st.vy;
+      a.vz = st.vz;
+      a.grounded = input.grounded;
+      a.jumped = input.jumped;
+      a.impactMps = input.impactMps;
+      this.audio.observe(a, this.frameDt);
+    }
     this.stats.ownPresent = true;
     this.stats.present++;
     return true;

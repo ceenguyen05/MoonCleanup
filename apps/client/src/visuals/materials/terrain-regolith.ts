@@ -5,6 +5,7 @@
 // Per fragment (`fetchCount`: the worst case), all from ONE packed detail tile (detail-texture.ts):
 //   close                   fine 1.28 m + coarse 4.27 m, 2 stochastic taps each   = 4 (fade out by 28 / 70 m)
 //   mid / far               mid 9.5 m, broad 37 m, macro 585 m, 1 tap each       = 3
+//   mottle                  1.6 m + 5.1 m ALU value noise (no fetch), branch-skipped once the footprint outgrows it
 // The close block runs inside a branch: coarse only nearer than 70 m, fine only nearer than 28 m, and neither where the
 // grazing-view fade has already removed them (derivatives are taken before the branch; its taps use explicit gradients).
 // Mid / far taps use the hardware's own derivatives (plain samples are cheaper than gradient samples on Intel Gen9).
@@ -57,12 +58,11 @@ import { createDetailTexture } from "./regolith-material";
 import {
   ALBEDO_CLEAN,
   ALBEDO_GRIME,
-  CLEAN_TINT,
   GRAZING_DETAIL_MIN,
   GRAZING_DETAIL_SIN,
-  GRIME_TINT,
   GRIME_TINT_COOL,
   GRIME_TINT_WARM,
+  LOW_SUN_DUST,
   type Rgb,
 } from "./regolith-constants";
 import {
@@ -72,11 +72,15 @@ import {
   GRAZE_STRETCH,
   GRAZE_STRETCH_FAR,
   GRAZE_TONE_FLOOR,
+  MOTTLE,
+  OPPOSITION_SURGE,
   REGOLITH_PERIOD_M,
   SELECTOR_GAIN,
   SELECTOR_TILES,
+  TERRAIN_CLEAN_TINT,
   TERRAIN_DETAIL_ANISOTROPY,
   TERRAIN_DETAIL,
+  TERRAIN_GRIME_TINT,
   tileM,
   wrapPeriod,
   type DetailScale,
@@ -134,9 +138,10 @@ export interface TerrainRegolithOptions {
 /**
  * Cost splits for GPU A/B (never the look): `noclose` drops the close block, `nofar` the mid / broad / macro taps,
  * `nobranch` evaluates the close block without its distance branch, `gradfar` samples mid / far with explicit gradients,
- * `oldsel` uses the checkpoint-1 value-noise selector for the close taps, `localvary` the mesh-local position varying.
+ * `oldsel` uses the checkpoint-1 value-noise selector for the close taps, `localvary` the mesh-local position varying,
+ * `nomottle` drops the mid-distance ALU mottling.
  */
-export type RegolithCostSplit = "noclose" | "nofar" | "nobranch" | "gradfar" | "oldsel" | "localvary";
+export type RegolithCostSplit = "noclose" | "nofar" | "nobranch" | "gradfar" | "oldsel" | "localvary" | "nomottle";
 
 export interface TerrainRegolithUniforms {
   /** Detail relief scale (0 = flat: the geometric terrain normal only). */
@@ -184,6 +189,23 @@ const periodicValueNoise = (p: TslNode, period: number): TslNode => {
   const c = hash12(vec2(i0.x, i1.y));
   const d = hash12(i1);
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+};
+
+/** Periodic value noise and its analytic gradient (per cell): vec3(value, d/dx, d/dy). ALU only. */
+const periodicValueNoiseGrad = (p: TslNode, period: number): TslNode => {
+  const i: TslNode = floor(p);
+  const f: TslNode = fract(p);
+  const u: TslNode = f.mul(f).mul(f.mul(-2).add(3));
+  const du: TslNode = f.mul(f.oneMinus()).mul(6);
+  const i0: TslNode = fmod(i, period);
+  const i1: TslNode = fmod(i.add(1), period);
+  const a: TslNode = hash12(i0);
+  const b: TslNode = hash12(vec2(i1.x, i0.y));
+  const c: TslNode = hash12(vec2(i0.x, i1.y));
+  const d: TslNode = hash12(i1);
+  const k: TslNode = a.sub(b).sub(c).add(d);
+  const value: TslNode = a.add(b.sub(a).mul(u.x)).add(c.sub(a).mul(u.y)).add(k.mul(u.x).mul(u.y));
+  return vec3(value, b.sub(a).add(k.mul(u.y)).mul(du.x), c.sub(a).add(k.mul(u.x)).mul(du.y));
 };
 
 /**
@@ -374,6 +396,36 @@ export function applyTerrainRegolith(
   const closeTone: TslNode = close.z;
   const relief: TslNode = close.w;
 
+  // ---- Mid-distance mottling: ALU value noise, no fetch -> vec4(tone, slope.xy, 0) ---------------------------------
+  // Fades by the long axis of the pixel footprint (never aliases into along-view streaks); skipped past the coarse fade.
+  const footLong: TslNode = max(length(dcx), length(dcy));
+  const fineCellM = REGOLITH_PERIOD_M / MOTTLE.fine.cells;
+  const coarseCellM = REGOLITH_PERIOD_M / MOTTLE.coarse.cells;
+  const mottleBlock = (): TslNode =>
+    Fn(() => {
+      const c = coord.toVar();
+      const foot = footLong.toVar();
+      const result = vec4(0, 0, 0, 0).toVar();
+      If(foot.lessThan(coarseCellM * MOTTLE.fadeCells[1]), () => {
+        const fC: TslNode = float(1).sub(
+          smoothstep(coarseCellM * MOTTLE.fadeCells[0], coarseCellM * MOTTLE.fadeCells[1], foot),
+        );
+        const fF: TslNode = float(1).sub(
+          smoothstep(fineCellM * MOTTLE.fadeCells[0], fineCellM * MOTTLE.fadeCells[1], foot),
+        );
+        const nC: TslNode = periodicValueNoiseGrad(c.div(coarseCellM).add(17.3), MOTTLE.coarse.cells);
+        const nF: TslNode = periodicValueNoiseGrad(c.div(fineCellM).add(5.1), MOTTLE.fine.cells);
+        const tone: TslNode = nC.x
+          .sub(0.5)
+          .mul(fC.mul(MOTTLE.coarse.albedo))
+          .add(nF.x.sub(0.5).mul(fF).mul(MOTTLE.fine.albedo));
+        const slope: TslNode = vec2(nC.y, nC.z).mul(fC.mul(MOTTLE.coarse.amplitudeM / coarseCellM));
+        result.assign(vec4(tone, slope, 0));
+      });
+      return result;
+    })();
+  const mottle: TslNode = split.has("nomottle") ? vec4(0, 0, 0, 0) : mottleBlock();
+
   // ---- Mid / far: one tap each -------------------------------------------------------------------------------------
   const broadGraze: TslNode = mix(float(GRAZE_TONE_FLOOR), float(1), grazeFadeFar);
   const fMid: TslNode = fadeOf(TERRAIN_DETAIL.mid).mul(grazeFadeFar);
@@ -381,7 +433,8 @@ export function applyTerrainRegolith(
   const farSlope: TslNode = slopeOf(mid, TERRAIN_DETAIL.mid)
     .mul(fMid)
     .add(slopeOf(broad, TERRAIN_DETAIL.broad).mul(fBroad.mul(grazeFadeFar)))
-    .mul(options.farReliefScale ?? 1);
+    .mul(options.farReliefScale ?? 1)
+    .add(mottle.yz);
   const tone: TslNode = closeTone
     .add(
       mid.a
@@ -397,12 +450,17 @@ export function applyTerrainRegolith(
         .mul(fBroad)
         .mul(broadGraze),
     )
-    .add(macro.a.sub(0.5).mul(TERRAIN_DETAIL.macro.albedo * 2));
+    .add(macro.a.sub(0.5).mul(TERRAIN_DETAIL.macro.albedo * 2))
+    .add(mottle.x);
   const toneMul: TslNode = clamp(float(1).add(tone.mul(albedoVariation)), 0.55, 1.5);
   // Warm umber <-> cool slate drift of the dust at constant luma, driven by the far scales.
   // The broad share fades at a grazing view as its tone does (its blobs read as streaks there).
   const hue: TslNode = smoothstep(0.35, 0.65, mix(macro.a, macro.a.mul(0.6).add(broad.a.mul(0.4)), broadGraze));
-  const grimeTint: TslNode = mix(toVec3(GRIME_TINT), mix(toVec3(GRIME_TINT_WARM), toVec3(GRIME_TINT_COOL), hue), 0.5);
+  const grimeTint: TslNode = mix(
+    toVec3(TERRAIN_GRIME_TINT),
+    mix(toVec3(GRIME_TINT_WARM), toVec3(GRIME_TINT_COOL), hue),
+    0.4,
+  );
 
   // ---- Layers (footprints, tracks, dust mask) ----------------------------------------------------------------------
   let layerSlope: TslNode = vec2(0, 0);
@@ -435,9 +493,33 @@ export function applyTerrainRegolith(
   // ---- Colour -----------------------------------------------------------------------------------------------------
   const cavity: TslNode = mix(float(CAVITY.low), float(CAVITY.high), relief);
   const variation: TslNode = toneMul.mul(mix(float(1), cavity, albedoVariation)).mul(layerAlbedo);
-  const grime: TslNode = grimeTint.mul(ALBEDO_GRIME);
-  const clean: TslNode = toVec3(CLEAN_TINT).mul(ALBEDO_CLEAN);
-  const albedo: TslNode = mix(clean, grime, thickness).mul(variation);
+  // Low-sun dust micro-shadowing (LOW_SUN_DUST): rough dust darkens as the sun drops, swept ground does not. One ALU
+  // smoothstep on a dot already in hand; keeps the clean / dust luma ratio >= 2 at a low sun (M4 fidelity).
+  const lowSunDust: TslNode = mix(
+    float(LOW_SUN_DUST.darken),
+    float(1),
+    smoothstep(LOW_SUN_DUST.fromSin, LOW_SUN_DUST.toSin, sunOnGround),
+  );
+  const grime: TslNode = grimeTint.mul(lowSunDust.mul(ALBEDO_GRIME));
+  const clean: TslNode = toVec3(TERRAIN_CLEAN_TINT).mul(ALBEDO_CLEAN);
+  // Heiligenschein (VT-M3-01): opposition surge, a soft brightening of the ground around the antisolar point (view ray
+  // parallel to the sun ray). Cheap: one dot of two vectors already in hand, one smoothstep; no fetch.
+  let surge: TslNode = float(1);
+  if (OPPOSITION_SURGE.enabled) {
+    const toViewer: TslNode = local.div(toCamera.max(1e-3)).negate();
+    const alignment: TslNode = dot(toViewer, keyDirectionUniform);
+    const core: TslNode = smoothstep(OPPOSITION_SURGE.coreCos, 1, alignment);
+    const skirt: TslNode = smoothstep(OPPOSITION_SURGE.skirtCos, 1, alignment);
+    const daylight: TslNode = smoothstep(0.02, 0.15, sunOnGround);
+    surge = float(1).add(
+      core
+        .mul(OPPOSITION_SURGE.core)
+        .add(skirt.mul(OPPOSITION_SURGE.skirt))
+        .mul(daylight)
+        .mul(mix(float(1), float(OPPOSITION_SURGE.cleanShare), float(1).sub(thickness))),
+    );
+  }
+  const albedo: TslNode = mix(clean, grime, thickness).mul(variation).mul(surge);
 
   const debug = options.debugView ?? 0;
   const debugColour: TslNode[] = [
@@ -476,6 +558,3 @@ export function createTerrainRegolithMaterial<S extends RegolithSurfaceHooks>(
   applySurface(material, surface);
   return { material, regolith };
 }
-
-/** Period exported for tests / reports. */
-export const TERRAIN_REGOLITH_PERIOD_M = REGOLITH_PERIOD_M;

@@ -1,15 +1,14 @@
 # @moon-cleanup/screenshots
 
-**Path:** `tools/screenshots` - **Owner roles:** `qa-test-engineer` (harness) and `visual-qa-reviewer` (scene list and comparisons)
-
+**Path:** `tools/screenshots`
 ## Purpose
 
 Playwright-driven capture of fixed scenes and camera paths from the running client for visual QA, plus image comparison with
-`pixelmatch` 8.0.0 / `pngjs` 7.0.0. Two lanes (ADR-0019): CI software-WebGL2 smoke, and local real-GPU baselines. Output goes to
-`tools/screenshots/output/` and `diff/` (git-ignored); milestone-approved PNGs are copied by the reviewer to
-`docs/visual-reviews/` at native resolution.
+`pixelmatch` 8.0.0 / `pngjs` 7.0.0. Two lanes: CI software-WebGL2 smoke, and local real-GPU baselines. Output goes to
+`tools/screenshots/output/` and `diff/` (git-ignored); milestone-approved PNGs are copied to
+a review folder at native resolution.
 
-## What Fable will build here
+## Contents
 
 `src/scenes/` (scene registry: name, camera path, quality tier, seed, wait-for-ready hook exposed by the client) and
 `src/compare/` (diff + report). A `src/capture.ts` entry.
@@ -17,7 +16,7 @@ Playwright-driven capture of fixed scenes and camera paths from the running clie
 ## Key contracts consumed
 
 `@moon-cleanup/shared` (render quality presets, IDs). The client needs a stable "scene ready" hook (a contract change requested
-through the lead; module-boundaries "Contract change process").
+through a deliberate contract change).
 
 ## Notes
 
@@ -35,7 +34,7 @@ pnpm --filter @moon-cleanup/screenshots screenshots   # placeholder -> tsx src/c
 ## Run (v0)
 
 ```
-pnpm --filter @moon-cleanup/screenshots screenshots -- S02 --lane ci --port-offset 5 --out docs/visual-reviews/M0/W1   # --lane gpu for real GPU; --step 64, --turntable
+pnpm --filter @moon-cleanup/screenshots screenshots -- S02 --lane ci --port-offset 5 --out tools/screenshots/output/example   # --lane gpu for real GPU; --step 64, --turntable
 pnpm --filter @moon-cleanup/screenshots measure -- <capture-dir>   # re-measure PNGs into sidecars and regenerate index.md
 ```
 
@@ -44,7 +43,7 @@ Client contract (URL params and `window.__mcReady/__mcStep/__mcInfo`): see `src/
 ## Run (VT-M0-12 additions)
 
 ```
-pnpm --filter @moon-cleanup/screenshots screenshots -- S01,S02,S03,S05,S06 --lane gpu --preview --build --port-offset 9 --tod noon --step 30 --tier B --preset medium --scale floor --out docs/visual-reviews/M0/final
+pnpm --filter @moon-cleanup/screenshots screenshots -- S01,S02,S03,S05,S06 --lane gpu --preview --build --port-offset 9 --tod noon --step 30 --tier B --preset medium --scale floor --out tools/screenshots/output/example
 pnpm --filter @moon-cleanup/screenshots screenshots -- S12 --lane gpu --preview --tod noon --step 10 --preset low --scale floor --out <dir>
 pnpm --filter @moon-cleanup/screenshots screenshots -- --path P4 --frames 12 --lane gpu --preview --out <dir>   # stepped camera path
 ```

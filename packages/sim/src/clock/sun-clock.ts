@@ -11,11 +11,6 @@ export function dayTickOf(cfg: SimConfig, tick: number): number {
   return (cfg.startPhaseTicks + tick) % cfg.dayTicks;
 }
 
-/** Day phase in [0, 1). */
-export function sunPhase01(cfg: SimConfig, tick: number): number {
-  return dayTickOf(cfg, tick) / cfg.dayTicks;
-}
-
 export function isDaylightAt(cfg: SimConfig, tick: number): boolean {
   return dayTickOf(cfg, tick) < cfg.daylightTicks;
 }

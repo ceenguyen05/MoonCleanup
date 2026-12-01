@@ -2,6 +2,8 @@
 // Proves the predictor models walking AND sweeping exactly when the worker consumes one input per tick, and shows
 // that a starved tick (the worker repeats the last input without consuming a seq) is what produces the decimetre
 // corrections seen in the browser smoke; the pump's one-input prefill keeps the queue fed.
+import v8 from "node:v8";
+import vm from "node:vm";
 import {
   INPUT_BUTTON_MASK,
   STANDARD_GRID_PARAMS,
@@ -10,7 +12,16 @@ import {
   type SimInputCommand,
 } from "@moon-cleanup/shared";
 import { loadGameData } from "@moon-cleanup/game-data";
-import { MoonRoomSim, createRoomDustLedger, toolCodeOf, type SimWorld } from "@moon-cleanup/sim";
+import {
+  MoonRoomSim,
+  PromotionsBoard,
+  boardLevelsFromRecord,
+  boardMoveSpeedMult,
+  createRoomDustLedger,
+  toolCodeOf,
+  type SimWorld,
+} from "@moon-cleanup/sim";
+import { OwnAvatarPredictor } from "../net/predictor";
 import { createPlotGrid } from "@moon-cleanup/world";
 import { describe, expect, it } from "vitest";
 import { FLAT_GROUND, InputPump, InputState, SoloPredictor } from "./index";
@@ -145,6 +156,184 @@ describe("Solo prediction vs the worker's MoonRoomSim", () => {
     for (let f = 1; f <= 60; f++) pump.update({ dt: 1 / 60, nowMs: f * 16.7 });
     expect(sent).toBeGreaterThanOrEqual(22); // 2 + one per tick (20 per second)
     expect(sent).toBeLessThanOrEqual(23);
+  });
+});
+
+describe("Solo prediction under suit brownout (stepActor brownoutPick)", () => {
+  /** Worker sim with only a far Outpost (no recharge at spawn) and the own suit nearly empty. */
+  function brownSim(): MoonRoomSim {
+    const sim = new MoonRoomSim({
+      data,
+      world,
+      ledger: createRoomDustLedger(grid, data, { tickHz: 20 }),
+      contractId: "00000000-0000-4000-8000-0000000000ac" as ContractId,
+      shiftType: "private",
+      tickHz: 20,
+      snapshotHz: 10,
+      outposts: [{ id: "Far", x: 0, y: -1, z: 0 }],
+    });
+    sim.addActor(0, { playerId: "p" as never, displayName: "P", role: "holder" });
+    sim.suitPower.power[0] = 3 * sim.config.suitPower!.lopeDrainPerTick;
+    return sim;
+  }
+
+  /** Lopes 120 ticks; `follow` = drive the multiplier from own-slot `suit.warning` exactly as GameplayModule does. */
+  function lope(follow: boolean): { corrections: number[]; brownTicks: number } {
+    const sim = brownSim();
+    const mult = sim.config.suitPower!.brownoutSpeedMult;
+    const clock = { nowMs: 0 };
+    const p = new SoloPredictor(sim.config, FLAT_GROUND, () => clock.nowMs);
+    sim.onEvent((e) => {
+      if (!follow || e.name !== "suit.warning" || e.payload.actorSlot !== 0 || e.payload.kind === "low") return;
+      p.setSuitSpeedMult(e.payload.kind === "brownout" ? mult : 1);
+    });
+    p.setTool(sim.toolState(0).toolCode);
+    p.reconcile(sim.avatar(0), 0);
+    const corrections: number[] = [];
+    let brownTicks = 0;
+    for (let t = 0; t < 120; t++) {
+      const cmd: SimInputCommand = {
+        seq: t + 1,
+        moveX: 30,
+        moveY: 127,
+        yaw: (t * 200) & 0xffff,
+        pitch: -30,
+        buttons: INPUT_BUTTON_MASK.lope,
+        toolParam: 0,
+      };
+      p.predict(cmd);
+      sim.applyInput(0, cmd);
+      sim.step(sim.config.dt);
+      clock.nowMs += 50;
+      p.reconcile(sim.avatar(0), cmd.seq);
+      corrections.push(p.stats.lastCorrectionM);
+      brownTicks += sim.suitPower.brownout[0]!;
+    }
+    return { corrections, brownTicks };
+  }
+
+  it("following the own-slot brownout event, prediction matches the browned-out sim exactly", () => {
+    expect(data.movement.suitPower?.brownoutSpeedMult ?? 1).toBeLessThan(1);
+    const on = lope(true);
+    expect(on.brownTicks).toBeGreaterThan(100);
+    expect(Math.max(...on.corrections)).toBeLessThan(1e-9);
+    // Without the multiplier the old ripple shows every browned-out tick (the bug this guards; ~2 cm per tick at this
+    // 1-tick ack latency, more at the worker's real 1-2 ticks).
+    const off = lope(false);
+    expect(Math.min(...off.corrections.slice(10))).toBeGreaterThan(0.01);
+  });
+
+  it("predict + reconcile with the brownout multiplier allocate nothing per tick", () => {
+    const sim = brownSim();
+    const p = new SoloPredictor(sim.config, FLAT_GROUND, () => 0);
+    p.setTool(sim.toolState(0).toolCode);
+    p.reconcile(sim.avatar(0), 0);
+    p.setSuitSpeedMult(sim.config.suitPower!.brownoutSpeedMult);
+    const cmd = { seq: 0, moveX: 30, moveY: 127, yaw: 0, pitch: -30, buttons: INPUT_BUTTON_MASK.lope, toolParam: 0 };
+    const tick = (i: number): void => {
+      cmd.seq = (cmd.seq + 1) & 0xffff;
+      cmd.yaw = (i * 200) & 0xffff;
+      p.predict(cmd);
+      if ((i & 1) === 1) {
+        // A Self two inputs behind, then replay of the unacknowledged inputs at the browned-out speed.
+        p.reconcile(p.state, (cmd.seq - 2) & 0xffff);
+      }
+    };
+    for (let i = 0; i < 20_000; i++) tick(i);
+    v8.setFlagsFromString("--expose-gc");
+    const gc = vm.runInNewContext("gc") as () => void;
+    let grew = Number.POSITIVE_INFINITY;
+    for (let w = 0; w < 3; w++) {
+      gc();
+      const before = process.memoryUsage().heapUsed;
+      for (let i = 0; i < 100_000; i++) tick(i);
+      grew = Math.min(grew, process.memoryUsage().heapUsed - before);
+    }
+    expect(grew).toBeLessThan(1.5 * 1024 * 1024);
+  });
+});
+
+describe("Solo and online prediction with board move speed and Lope Training (stepActor mods)", () => {
+  const UPGRADES = { "node.cadence": 2 };
+
+  function modSim(): MoonRoomSim {
+    const sim = new MoonRoomSim({
+      data,
+      world,
+      ledger: createRoomDustLedger(grid, data, { tickHz: 20 }),
+      contractId: "00000000-0000-4000-8000-0000000000ad" as ContractId,
+      shiftType: "private",
+      tickHz: 20,
+      snapshotHz: 10,
+      sharedUpgrades: UPGRADES,
+    });
+    sim.addActor(0, { playerId: "p" as never, displayName: "P", role: "holder" });
+    return sim;
+  }
+
+  /** Walks then Lopes (+ sweeps) 120 ticks; `follow` = feed both predictors the mods as GameplayModule / OnlineRoom do. */
+  function drive(follow: boolean): { solo: number[]; online: number[] } {
+    const sim = modSim();
+    const board = new PromotionsBoard(data);
+    const clock = { nowMs: 0 };
+    const p = new SoloPredictor(sim.config, FLAT_GROUND, () => clock.nowMs);
+    const o = new OwnAvatarPredictor(sim.config, FLAT_GROUND);
+    sim.onEvent((e) => {
+      if (!follow || e.name !== "member.modifiers_changed" || e.payload.actorSlot !== 0) return;
+      p.setLopeSpeedMult(e.payload.modifiers.lopeSpeedMult);
+      o.setLopeSpeedMult(e.payload.modifiers.lopeSpeedMult);
+    });
+    sim.setMemberProfile(0, {
+      lockerOwned: [],
+      lockerEquipped: null,
+      commendationsBalance: 0,
+      benefits: ["benefit.lope_training"],
+    });
+    if (follow) {
+      const mult = boardMoveSpeedMult(board, boardLevelsFromRecord(board, UPGRADES, new Uint8Array(board.count)));
+      expect(mult).toBe(sim.mods.moveSpeedMult);
+      p.setMoveSpeedMult(mult);
+      o.setMoveSpeedMult(mult);
+    }
+    const tool = sim.toolState(0).toolCode;
+    p.setTool(tool);
+    o.setTool(tool);
+    p.reconcile(sim.avatar(0), 0);
+    o.start(sim.avatar(0) as never, 0);
+    const solo: number[] = [];
+    const online: number[] = [];
+    for (let t = 0; t < 120; t++) {
+      const buttons = t < 40 ? 0 : t < 80 ? INPUT_BUTTON_MASK.lope : INPUT_BUTTON_MASK.toolPrimary;
+      const cmd: SimInputCommand = {
+        seq: t + 1,
+        moveX: 30,
+        moveY: 127,
+        yaw: (t * 200) & 0xffff,
+        pitch: -30,
+        buttons,
+        toolParam: 200,
+      };
+      p.predict(cmd);
+      o.predict(cmd);
+      sim.applyInput(0, cmd);
+      sim.step(sim.config.dt);
+      clock.nowMs += 50;
+      p.reconcile(sim.avatar(0), cmd.seq);
+      solo.push(p.stats.lastCorrectionM);
+      online.push(o.reconcile(sim.avatar(0) as never, cmd.seq));
+    }
+    return { solo, online };
+  }
+
+  it("following the board levels and the own member modifiers, both predictors match the sim exactly", () => {
+    expect(modSim().mods.moveSpeedMult).toBeGreaterThan(1);
+    const on = drive(true);
+    expect(Math.max(...on.solo)).toBeLessThan(1e-9);
+    expect(Math.max(...on.online)).toBeLessThan(1e-9);
+    // Without the mods the old ripple shows (the bug this guards).
+    const off = drive(false);
+    expect(Math.max(...off.solo.slice(5))).toBeGreaterThan(1e-3);
+    expect(Math.max(...off.online.slice(5))).toBeGreaterThan(1e-3);
   });
 });
 

@@ -29,6 +29,27 @@ export interface OnlineEntryPort {
   readonly fetch?: typeof fetch;
   /** Roster and Holder moderation of the open room (backed by RoomSession.roster / onRoster / sendKick). Absent in solo. */
   readonly roster?: OnlineRosterPort;
+  /**
+   * True once the server announced the shift is going back to solo (backed by OnlineRoom.returningToSolo, kept after
+   * the room is disposed by the app). Lets a member who is closed with 4108 read "The Holder returned to solo" instead
+   * of "unavailable". Absent: any non-Holder closed with 4108 is shown that message.
+   */
+  readonly holderReturned?: () => boolean;
+}
+
+/** Outcome of an Open to friends / Return to solo action (structurally the net layer's results). */
+export type HandoffOutcome =
+  | { readonly ok: true; readonly inviteCode?: string | null }
+  | { readonly ok: false; readonly why: string; readonly detail?: string };
+
+/**
+ * Open to friends / Return to solo. Backed by net/solo-handoff `SoloHandoff` (built lazily by the app, so the methods
+ * must tolerate the hook not being installed yet and answer `{ok:false, why:"unavailable"}`). Never rejects ideally; a
+ * rejection is shown as a generic failure.
+ */
+export interface SoloHandoffPort {
+  openToFriends(): Promise<HandoffOutcome>;
+  returnToSolo(): Promise<HandoffOutcome>;
 }
 
 /** One roster row as the UI sees it (structurally the net layer's RosterEntry). */
@@ -138,6 +159,7 @@ export const ONLINE_ERROR_KEYS = [
   "duplicate",
   "unavailable",
   "updateRequired",
+  "holderReturned",
 ] as const;
 export type OnlineErrorKey = (typeof ONLINE_ERROR_KEYS)[number];
 
@@ -193,7 +215,7 @@ export function failureOfResponse(
 }
 
 /** Why a connection ended, from the close code in `session.closeCode`; `null` for an unremarkable close. */
-export function failureOfCloseCode(code: number | null): OnlineErrorKey | null {
+export function failureOfCloseCode(code: number | null, holderReturned = false): OnlineErrorKey | null {
   switch (code) {
     case CloseCode.PROTOCOL_MISMATCH:
       return "updateRequired";
@@ -212,7 +234,8 @@ export function failureOfCloseCode(code: number | null): OnlineErrorKey | null {
     case CloseCode.IDLE_TIMEOUT:
       return "idle";
     case CloseCode.CONTRACT_UNAVAILABLE:
-      return "unavailable";
+      // 4108 is also what the room sends every member when its Holder returns to solo (final checkpoint, then close).
+      return holderReturned ? "holderReturned" : "unavailable";
     default:
       return null;
   }

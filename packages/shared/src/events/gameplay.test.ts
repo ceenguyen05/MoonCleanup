@@ -19,6 +19,7 @@ import {
   type SimEventMap,
 } from "./gameplay";
 import { SAVE_EVENT_NAMES } from "./save";
+import { SESSION_EVENT_NAMES } from "./gameplay-v2";
 
 /** Event names the MVP card and game-feel section 7 require, spelled exactly as written there. */
 const REQUIRED_SIM = [
@@ -50,12 +51,16 @@ describe("gameplay event catalog v1", () => {
     expectTypeOf<(typeof EVENT_NAMES)[number]>().toEqualTypeOf<EventName>();
     expect(new Set(EVENT_NAMES).size).toBe(EVENT_NAMES.length);
     expect(EVENT_NAMES.length).toBe(
-      3 + SIM_EVENT_NAMES.length + PRESENTATION_EVENT_NAMES.length + SAVE_EVENT_NAMES.length,
+      3 +
+        SIM_EVENT_NAMES.length +
+        PRESENTATION_EVENT_NAMES.length +
+        SAVE_EVENT_NAMES.length +
+        SESSION_EVENT_NAMES.length,
     );
   });
 
   it("names every event <domain>.<name> in lower snake case", () => {
-    for (const name of EVENT_NAMES) expect(name).toMatch(/^[a-z]+\.[a-zA-Z][a-zA-Z_]*$/);
+    for (const name of EVENT_NAMES) expect(name).toMatch(/^[a-z0-9_]+\.[a-zA-Z][a-zA-Z0-9_]*$/);
   });
 
   it("gives every sim event the tick field", () => {
@@ -69,7 +74,14 @@ describe("gameplay event catalog v1", () => {
 
   it("has the enum lists of the specification", () => {
     expect(SHINE_MILESTONE_PCTS).toEqual([1, 5, 10, 25, 50, 75, 100]);
-    expect(SALE_SOURCES).toEqual(["assay_counter", "receiving_gate", "roost_uplink"]);
+    expect(SALE_SOURCES).toEqual([
+      "assay_counter",
+      "receiving_gate",
+      "roost_uplink",
+      "field_gate",
+      "machine_uplink",
+      "remote_assay",
+    ]);
     expect(PLOT_CREDITS).toEqual(["player", "flock"]);
     expect(DAY_PHASES).toEqual(["day", "dusk", "night", "dawn"]);
     expect(DOT_PRIORITIES).toEqual(["action", "progress", "ambient"]);
@@ -103,7 +115,7 @@ describe("gameplay event catalog v1", () => {
     bus.emit("cargo.sold", polished);
     expect(emitted).toEqual(["plot.polished", "vehicle.entered", "plot.polished", "cargo.sold"]);
     expectTypeOf<EventMap["cargo.sold"]["source"]>().toEqualTypeOf<
-      "assay_counter" | "receiving_gate" | "roost_uplink"
+      "assay_counter" | "receiving_gate" | "roost_uplink" | "field_gate" | "machine_uplink" | "remote_assay"
     >();
   });
 });

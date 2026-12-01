@@ -51,7 +51,8 @@ export const DEFAULT_BINDINGS: BindingTable = {
   KeyB: "ballast",
   KeyL: "lampCycle",
   KeyQ: "holsterPrev",
-  KeyR: "holsterNext",
+  // Backquote (not R: R is the Shift Roster toggle; every other letter and the building/chat/ping keys are taken).
+  Backquote: "holsterNext",
   KeyF: "laneLock",
   KeyG: "puckForm",
   KeyX: "pickupDrop",
@@ -88,6 +89,14 @@ export const DEFAULT_BINDINGS: BindingTable = {
   Pad14: "pickupDrop",
   Pad15: "lampCycle",
 };
+
+/**
+ * Photo mode toggle (M3-W2-T02). A fixed KeyboardEvent.code handled by apps/client/src/photo, not a rebindable action:
+ * every letter, Digit0-9 and the punctuation keys are taken by other handlers, F3 is the perf HUD, F2 is free. Inside
+ * photo mode: WASD / Space / C or Ctrl fly, Shift fast, X slow, mouse look, wheel zoom, O fly/orbit, Q/E orbit dolly,
+ * H hide HUD, G grid, R reset camera, Enter capture, Esc or F2 leave.
+ */
+export const PHOTO_MODE_KEY = "F2";
 
 /** Action codes of the compiled table: 0..15 logical button bits, then the extras. */
 export const ACTION_NONE = -1;
@@ -155,15 +164,17 @@ export function compileBindings(table: BindingTable): CompiledBindings {
  * Revision of DEFAULT_BINDINGS. A stored table replaces the defaults wholesale, so a default changed later never
  * reaches a player with a stored rebind unless it is migrated once. Rev 1 = tables stored before the revision existed;
  * rev 2 moves the pad layout to the spec D-pad: Pad12 lamp -> Plot Card (tap) / camera (hold), lamp to Pad15, seat
- * switch from Pad15 to Pad8 (whose camera toggle moves to the Pad12 hold).
+ * switch from Pad15 to Pad8 (whose camera toggle moves to the Pad12 hold). Rev 3 moves holsterNext from R (now the Shift
+ * Roster toggle) to Backquote.
  */
-export const BINDINGS_REV = 2;
+export const BINDINGS_REV = 3;
 
 /** One device rewrite: applied when the stored device holds `from` (undefined = unbound). */
 interface Rewrite {
   readonly device: string;
   readonly from: InputAction | undefined;
-  readonly to: InputAction;
+  /** undefined = unbind the device. */
+  readonly to: InputAction | undefined;
 }
 
 /** Rewrites per revision; a group applies atomically, only if every `from` still matches (an untouched layout). */
@@ -172,6 +183,10 @@ const REV_REWRITES: Readonly<Record<number, readonly Rewrite[]>> = {
     { device: "Pad8", from: "cameraMode", to: "seatSwitch" },
     { device: "Pad12", from: "lampCycle", to: "plotCard" },
     { device: "Pad15", from: "seatSwitch", to: "lampCycle" },
+  ],
+  3: [
+    { device: "KeyR", from: "holsterNext", to: undefined },
+    { device: "Backquote", from: undefined, to: "holsterNext" },
   ],
 };
 
@@ -205,7 +220,10 @@ export function migrateBindings(stored: BindingTable, storedRev: number | null):
     if (!group.every((r) => cur[r.device] === r.from)) continue;
     if (group.some((r) => r.to === "plotCard") && hasPadBinding(cur, "plotCard")) continue;
     next ??= { ...stored };
-    for (const r of group) next[r.device] = r.to;
+    for (const r of group) {
+      if (r.to === undefined) delete next[r.device];
+      else next[r.device] = r.to;
+    }
   }
   if (next === null) return { table: stored, rev: BINDINGS_REV, changed: false };
   compileBindings(next); // validate

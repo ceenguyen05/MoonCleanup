@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "generator": "@moon-cleanup/asset-pipeline assets:build",
+  "assets": {
+    "albatross": {
+      "file": "albatross.cf44ed5956a2.glb",
+      "class": "robotAlbatross",
+      "bytes": 98984,
+      "sha256": "cf44ed5956a262ce23367aa772778a3afb9f84ac2ffa974345186f45afd2ffe4",
+      "source": "assets/models/robots/albatross.py",
+      "textureFormat": "none"
+    },
+    "bale_chute": {
+      "file": "bale_chute.907890abf921.glb",
+      "class": "robotBaleChute",
+      "bytes": 62820,
+      "sha256": "907890abf921a842797951fd25d41b3d95cc3595cc3d32e92bd160dbb59e965b",
+      "source": "assets/models/robots/bale_chute.py",
+      "textureFormat": "none"
+    },
+    "nest": {
+      "file": "nest.049a1da7c696.glb",
+      "class": "robotNest",
+      "bytes": 121096,
+      "sha256": "049a1da7c696de6ba8272876a9fcc39714aa35f0ccc6c3edc785326ebeecf44d",
+      "source": "assets/models/robots/nest.py",
+      "textureFormat": "none"
+    },
+    "plover": {
+      "file": "plover.e1832ef51970.glb",
+      "class": "robotPlover",
+      "bytes": 78944,
+      "sha256": "e1832ef51970f007f4882bd5be1f3d641ef022bd7d3b855d48fbbb14ff9d6770",
+      "source": "assets/models/robots/plover.py",
+      "textureFormat": "none"
+    },
+    "roost": {
+      "file": "roost.eb3ffb875bcf.glb",
+      "class": "robotRoost",
+      "bytes": 93908,
+      "sha256": "eb3ffb875bcf7972213822787f1bd72ad4a786eaa35e7a8644a02871bbb690b3",
+      "source": "assets/models/robots/roost.py",
+      "textureFormat": "none"
+    },
+    "sandpiper": {
+      "file": "sandpiper.f577e5d64bfd.glb",
+      "class": "robotSandpiper",
+      "bytes": 73560,
+      "sha256": "f577e5d64bfd61f755856df8440f5f0a63da68f2f9d707444c6351569aeb1010",
+      "source": "assets/models/robots/sandpiper.py",
+      "textureFormat": "none"
+    }
+  }
+}

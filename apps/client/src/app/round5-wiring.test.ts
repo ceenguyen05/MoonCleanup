@@ -124,6 +124,8 @@ describe("Controls wiring (Job B)", () => {
         setCompassHeading: () => undefined,
         capturing: () => capture,
         offerInput: (c) => (offered.push(c), true),
+        setDeskFocus: () => undefined,
+        setMotorPoolOpen: () => undefined,
       },
       input,
       station: () => null,

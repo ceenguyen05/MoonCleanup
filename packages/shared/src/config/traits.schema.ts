@@ -7,7 +7,7 @@
 // v1.1 (additive): `CHARGE_TRAIT_ID` / `CHARGE_FINISH_STAMP_PARAM` (the bundle checks the param against
 // `plot-bonus.chargeFinishMult`).
 // v1.2 (breaking for data, no protocol/save impact): the Detailing disc size is `params.diameterM` (was `radiusM` in
-// economy section 21). Decision 2026-11-14 (contracts-architect, M1-W3-T03 follow-up): the disc is 0.5 m in DIAMETER,
+// economy section 21). Decision 2026-11-14 (contracts, M1-W3-T03 follow-up): the disc is 0.5 m in DIAMETER,
 // per WDS section 4.4 ("0.5 m-diameter disc op", whose >= 31 % straggler-coverage figure assumes that size), the stroke
 // contract (`widthCm` = disc diameter), game-feel section 3.1 / economy section 8 ("0.5 m disc / circle") and the
 // one-knee hand scrub in animation-spec. Section 21's `{radiusM: 0.5}` was a key slip; the ambiguous `radiusM` is now

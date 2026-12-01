@@ -1,4 +1,4 @@
-// Public barrel of @moon-cleanup/protocol (netcode-engineer). Codecs only encode and decode; no transport here.
+// Public barrel of @moon-cleanup/protocol (netcode). Codecs only encode and decode; no transport here.
 export {
   PING_BODY_BYTES,
   PING_ID,
@@ -72,6 +72,7 @@ export {
 } from "./codec/frame-writer";
 export {
   ENTITY_KIND_AVATAR,
+  ENTITY_KIND_VEHICLE,
   REC_DELTA,
   REC_FULL,
   DustPlotDeltaList,

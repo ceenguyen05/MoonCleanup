@@ -28,6 +28,11 @@ import {
   defineShiftRoom,
   type ShiftDustStore,
   type ShiftMembership,
+  type ShiftContractRenewer,
+  type ShiftRolePersister,
+  type BeaconBoardLoader,
+  type ProfileMetaLoader,
+  type ProfileMetaPersister,
   type ShiftVerifyToken,
 } from "./shift";
 import {
@@ -108,6 +113,16 @@ export interface ShiftServerOptions {
   readonly tickets?: JoinTickets;
   /** Room dust persistence (restore on create, save every 30 s when dirty and on dispose). Absent: not kept. */
   readonly dustStore?: ShiftDustStore;
+  /** Persists an appointed staff / supervisor role to the Contract's member row. Absent: roles last the room only. */
+  readonly persistRole?: ShiftRolePersister;
+  /** Reads a member's stored `ProfileMeta` for the sim's Locker / ending view on join. Absent: defaults. */
+  readonly loadProfileMeta?: ProfileMetaLoader;
+  /** Writes a member's `ProfileMeta` keys back (Locker, ending, Fulfilment, leave). Absent: not kept. */
+  readonly persistProfileMeta?: ProfileMetaPersister;
+  /** Reads the Contract members' names + stored ProfileMeta for the `beacon_run_board` message. Absent: no board. */
+  readonly loadBeaconRunBoard?: BeaconBoardLoader;
+  /** Renewal: opens the successor Contract (and moves the members) on `renewal.ready`. Absent: no hand-over. */
+  readonly renewContract?: ShiftContractRenewer;
 }
 
 export interface GameServer {
@@ -233,6 +248,11 @@ export async function createGameServer(options: CreateGameServerOptions): Promis
       ...(shift.idle === undefined ? {} : { idle: shift.idle }),
       ...(shift.seatHoldS === undefined ? {} : { seatHoldS: shift.seatHoldS }),
       ...(shift.dustStore === undefined ? {} : { dustStore: shift.dustStore }),
+      ...(shift.persistRole === undefined ? {} : { persistRole: shift.persistRole }),
+      ...(shift.loadProfileMeta === undefined ? {} : { loadProfileMeta: shift.loadProfileMeta }),
+      ...(shift.persistProfileMeta === undefined ? {} : { persistProfileMeta: shift.persistProfileMeta }),
+      ...(shift.loadBeaconRunBoard === undefined ? {} : { loadBeaconRunBoard: shift.loadBeaconRunBoard }),
+      ...(shift.renewContract === undefined ? {} : { renewContract: shift.renewContract }),
       logger,
     });
   }

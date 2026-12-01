@@ -5,24 +5,39 @@
 
 import { AnimatePresence, motion } from "motion/react";
 import { X } from "lucide-react";
-import { useCallback, useEffect, useId, useRef, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  type KeyboardEvent,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { GlassPanel } from "../components/GlassPanel";
 import { Icon } from "../icons/Icon";
 import { fadeTransition } from "../motion/presets";
+import { CODEX_STRINGS } from "../codex/codex-strings";
 import { STRINGS } from "../strings";
 import { useReducedMotion, useSpring, useUi, useUiSelector } from "../ui-context";
 import { Handbook } from "../onboarding/Handbook";
 import { useCloseControls } from "./ControlsScreen";
 import { focusables, moveFocus, type NavDirection } from "./focus-nav";
-import { OpsConsole } from "./OpsConsole";
+import { PromotionsBoard } from "../promotions";
 import { RequisitionsDesk } from "./RequisitionsDesk";
 import { SettingsPanel } from "./SettingsPanel";
 import { useUiPrefsStore } from "./ui-local";
 import styles from "./Menus.module.css";
 
+// The Field Log (surface `achievements`) loads in its own chunk the first time it opens: zero cost while closed.
+const CodexPanel = lazy(() => import("../codex/CodexPanel"));
+
 const M = STRINGS.menus;
 
-export const MENU_NAV_ATTR = "data-mc-nav-root";
+import { MENU_NAV_ATTR } from "../nav-attrs";
+export { MENU_NAV_ATTR };
 
 const ARROWS: Readonly<Record<string, NavDirection>> = {
   ArrowUp: "up",
@@ -162,13 +177,21 @@ export function MenuHost(): ReactElement {
   else if (open === "ops_console")
     frame = (
       <MenuFrame key={open} surface={open} title={M.console.title}>
-        <OpsConsole />
+        <PromotionsBoard />
       </MenuFrame>
     );
   else if (open === "handbook")
     frame = (
       <MenuFrame key={open} surface={open} title={STRINGS.handbook.title}>
         <Handbook />
+      </MenuFrame>
+    );
+  else if (open === "achievements")
+    frame = (
+      <MenuFrame key={open} surface={open} title={CODEX_STRINGS.title}>
+        <Suspense fallback={<p>{CODEX_STRINGS.loading}</p>}>
+          <CodexPanel />
+        </Suspense>
       </MenuFrame>
     );
   else if (open === "settings")

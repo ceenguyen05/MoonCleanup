@@ -1,4 +1,4 @@
-// @contract config/index v1.2
+// @contract config/index v1.4
 // @consumers the root barrel (../index); packages and apps import from "@moon-cleanup/shared" only
 //
 // Sub-barrel of the balance config schemas: shared building blocks, one schema per baseline table file
@@ -31,4 +31,8 @@ export * from "./pacing-targets.schema";
 export * from "./tool-feel.schema";
 export * from "./vehicle-feel.schema";
 export * from "./bundle.schema";
+export * from "./custom-progression.schema";
+export * from "./ending.schema";
 export * from "./mvp-scope.schema";
+export * from "./rail-pieces.schema";
+export * from "./production-tech.schema";

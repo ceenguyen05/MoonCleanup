@@ -126,7 +126,7 @@ describe("contract golden vectors (shared/save/dust-chunk-vectors)", () => {
   test("versions this codec was written against", () => {
     expect(DUST_CHUNK_PAYLOAD_VERSION).toBe(1);
     expect(DUST_MODEL_VERSION).toBe(2);
-    expect(SAVE_FORMAT_VERSION).toBe(1);
+    expect(SAVE_FORMAT_VERSION).toBe(2);
   });
 
   for (const v of DUST_CHUNK_GOLDEN_VECTORS) {

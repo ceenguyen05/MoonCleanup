@@ -56,6 +56,7 @@ function createRegistry(): ServiceRegistry<RenderServices> {
 }
 
 interface Scenario {
+  readonly playable?: boolean;
   readonly search?: string;
   /** Adapter `navigator.gpu` returns; `undefined` means the browser has no WebGPU. */
   readonly adapter?: GpuAdapterLike | null;
@@ -162,6 +163,7 @@ function setup(scenario: Scenario = {}) {
   const container = { clientWidth: 1280, clientHeight: 720 } as HTMLElement;
   const module = new RenderModule({
     container,
+    playable: scenario.playable ?? false,
     search: scenario.search ?? "",
     log: (line) => logs.push(line),
     env: {
@@ -225,7 +227,7 @@ describe("RenderModule boot", () => {
     await init();
     expect(of("render.backendSelected")).toEqual([{ backend: "webgpu", tier: "B", forced: false }]);
     expect(services.get("quality").current.preset).toBe("medium");
-    expect(renderers[0]?.size).toBe("1280x720@1");
+    expect(renderers[0]?.size).toBe("1280x720@1"); // native output (INTEGRATED_OUTPUT_SCALE is 1 since 2026-11-20)
     // An integrated GPU starts at the floor of the preset's range; the controller probes upward (M0-W3-T08).
     expect(pipelines[0]?.scale).toBe(0.75);
   });
@@ -271,7 +273,7 @@ describe("RenderModule boot", () => {
     expect(services.get("quality").current.preset).toBe("high");
     expect(of("quality.changed")[0]?.source).toBe("url");
     expect(renderers[0]?.size).toBe("1280x720@1");
-    expect(pipelines[0]?.scale).toBe(0.75);
+    expect(pipelines[0]?.scale).toBe(0.85);
   });
 
   it("without reversed-Z the camera uses the fallback depth range", async () => {
@@ -317,16 +319,17 @@ describe("RenderModule dynamic resolution", () => {
     const ctx = setup({ webglRenderer: WEBGL_RTX, now: () => clock.t });
     await ctx.init();
     expect(ctx.services.get("quality").current.preset).toBe("low");
-    expect(ctx.pipelines[0]?.scale).toBe(0.75);
-    expect(ctx.module.dynamicResolution).toMatchObject({ enabled: true, pinned: false, scaleMin: 0.5, scaleMax: 0.75 });
+    expect(ctx.pipelines[0]?.scale).toBe(1);
+    // The preset floor (0.75) equals EFFECTIVE_SCALE_FLOOR (0.75) at output scale 1.
+    expect(ctx.module.dynamicResolution).toMatchObject({ enabled: true, pinned: false, scaleMin: 0.75, scaleMax: 1 });
 
     runFrames(ctx, clock, 2.2, 60);
-    expect(ctx.pipelines[0]?.scale).toBe(0.65);
-    expect(ctx.module.renderScale).toBe(0.65);
+    expect(ctx.pipelines[0]?.scale).toBe(0.9);
+    expect(ctx.module.renderScale).toBe(0.9);
     runFrames(ctx, clock, 8, 60);
-    expect(ctx.pipelines[0]?.scale).toBe(0.5);
+    expect(ctx.pipelines[0]?.scale).toBe(0.75);
     const state = ctx.module.dynamicResolution;
-    expect(state.scale).toBe(0.5);
+    expect(state.scale).toBe(0.75);
     expect(state.signal).toBe("interval");
     // 60 fps on every preset (frame-target.ts), not the contract's 30.
     expect(state.targetMs).toBeCloseTo(1000 / 60, 3);
@@ -340,7 +343,7 @@ describe("RenderModule dynamic resolution", () => {
     const ctx = setup({ search: "?fps=contract", webglRenderer: WEBGL_RTX, now: () => clock.t });
     await ctx.init();
     runFrames(ctx, clock, 12, 33.3, () => ctx.module.reportGpuFrameMs(26));
-    expect(ctx.pipelines[0]?.scale).toBe(0.75);
+    expect(ctx.pipelines[0]?.scale).toBe(1);
     expect(ctx.module.dynamicResolution.signal).toBe("gpu");
     expect(ctx.module.dynamicResolution.targetMs).toBe(28);
   });
@@ -350,7 +353,7 @@ describe("RenderModule dynamic resolution", () => {
     const ctx = setup({ webglRenderer: WEBGL_RTX, now: () => clock.t });
     await ctx.init();
     runFrames(ctx, clock, 2.2, 33.3, () => ctx.module.reportGpuFrameMs(40));
-    expect(ctx.pipelines[0]?.scale).toBe(0.65);
+    expect(ctx.pipelines[0]?.scale).toBe(0.9);
     expect(ctx.module.dynamicResolution.signal).toBe("gpu");
   });
 
@@ -378,9 +381,9 @@ describe("RenderModule dynamic resolution", () => {
     const clock = { t: 0 };
     const capture = setup({ adapter: IRIS, search: "?capture=1", now: () => clock.t });
     await capture.init();
-    expect(capture.pipelines[0]?.scale).toBe(0.85);
+    expect(capture.pipelines[0]?.scale).toBe(1);
     runFrames(capture, clock, 6, 80);
-    expect(capture.pipelines[0]?.scale).toBe(0.85);
+    expect(capture.pipelines[0]?.scale).toBe(1);
     expect(capture.module.dynamicResolution.enabled).toBe(false);
   });
 
@@ -389,13 +392,13 @@ describe("RenderModule dynamic resolution", () => {
     const ctx = setup({ adapter: IRIS, search: "?dynres=off", now: () => clock.t });
     await ctx.init();
     // Off: no floor start either, the preset's ceiling is the resting scale.
-    expect(ctx.pipelines[0]?.scale).toBe(0.85);
+    expect(ctx.pipelines[0]?.scale).toBe(1);
     runFrames(ctx, clock, 6, 80);
-    expect(ctx.pipelines[0]?.scale).toBe(0.85);
+    expect(ctx.pipelines[0]?.scale).toBe(1);
     expect(ctx.module.setRenderScale(0.8)).toBe(0.8);
     expect(ctx.pipelines[0]?.scale).toBe(0.8);
     expect(ctx.module.setRenderScale(0.1)).toBe(0.75);
-    expect(ctx.module.setRenderScale(4)).toBe(0.85);
+    expect(ctx.module.setRenderScale(4)).toBe(1);
   });
 
   it("setDynamicResolution(false) freezes the scale; a preset change restarts the controller on the new range", async () => {
@@ -404,15 +407,82 @@ describe("RenderModule dynamic resolution", () => {
     await ctx.init();
     ctx.module.setDynamicResolution(false);
     runFrames(ctx, clock, 6, 80);
-    expect(ctx.pipelines[0]?.scale).toBe(0.75);
+    expect(ctx.pipelines[0]?.scale).toBe(1);
     ctx.module.setDynamicResolution(true);
     runFrames(ctx, clock, 2.2, 80);
-    expect(ctx.pipelines[0]?.scale).toBe(0.65);
+    expect(ctx.pipelines[0]?.scale).toBe(0.9);
 
-    ctx.services.get("quality").setPreset("medium", "user");
+    ctx.services.get("quality").setPreset("high", "user");
     runFrames(ctx, clock, 0.1, 20);
-    expect(ctx.pipelines[0]?.scale).toBe(0.85);
-    expect(ctx.module.dynamicResolution).toMatchObject({ scaleMin: 0.75, scaleMax: 0.85 });
+    expect(ctx.pipelines[0]?.scale).toBe(1);
+    expect(ctx.module.dynamicResolution).toMatchObject({ scaleMin: 0.85, scaleMax: 1 });
+  });
+
+  it("starts the playable game at native on integrated GPUs, honouring a HiDPI DPR within the pixel budget", async () => {
+    const ctx = setup({ playable: true, search: "?preset=low", adapter: IRIS });
+    await ctx.init();
+    // Device DPR 2, CSS 1280 x 720: the Low budget (1920 x 1080 pixels) allows DPR 1.5 over the preset's cap of 1.
+    expect(ctx.renderers[0]?.size).toBe("1280x720@1.5");
+    expect(ctx.module.renderScale).toBe(1);
+    expect(ctx.module.dynamicResolution).toMatchObject({ scaleMin: 0.75, scaleMax: 1 });
+    // A dpr override keeps the exact output the harness asked for.
+    const pinned = setup({ playable: true, search: "?preset=low&dpr=1", adapter: IRIS });
+    await pinned.init();
+    expect(pinned.renderers[0]?.size).toBe("1280x720@1");
+  });
+
+  it("playable: native at 50 fps, the 0.75 floor under 45 fps, the emergency range only under 28 fps", async () => {
+    const clock = { t: 0 };
+    const ctx = setup({ playable: true, search: "?preset=low", adapter: IRIS, now: () => clock.t });
+    await ctx.init();
+    // The Sharpness law's numbers; Low defaults to Frame rate.
+    ctx.module.setDynresPreference("sharpness");
+    runFrames(ctx, clock, 12, 20, () => ctx.module.reportGpuFrameMs(18));
+    expect(ctx.module.renderScale).toBe(1);
+    // 30 fps: poor, but above the emergency rate -> the floor and no further.
+    runFrames(ctx, clock, 20, 1000 / 30, () => ctx.module.reportGpuFrameMs(30));
+    expect(ctx.module.renderScale).toBe(0.75);
+    // 25 fps at the floor for 3 s -> emergency steps, never below EMERGENCY_SCALE_FLOOR (0.6).
+    runFrames(ctx, clock, 20, 40, () => ctx.module.reportGpuFrameMs(38));
+    expect(ctx.module.renderScale).toBe(0.6);
+    // Recovered: climbs back past the floor to native.
+    runFrames(ctx, clock, 60, 1000 / 60, () => ctx.module.reportGpuFrameMs(8));
+    expect(ctx.module.renderScale).toBe(1);
+  });
+
+  it("Prefer Sharpness / Frame rate: preset default, live swap, explicit choice wins over preset changes", async () => {
+    const clock = { t: 0 };
+    const ctx = setup({ playable: true, search: "?preset=low", adapter: IRIS, now: () => clock.t });
+    await ctx.init();
+    const quality = ctx.services.get("quality");
+    expect(ctx.module.dynresPreference).toBe("framerate");
+    // ~51 fps under 60 Hz vsync (1 frame in 6 misses): Frame rate mode drops toward the floor.
+    const vsync = 1000 / 60;
+    const fps51 = (seconds: number): void => {
+      for (let i = 0, t = 0; t < seconds * 1000; i++) {
+        const ms = i % 6 === 5 ? 2 * vsync : vsync;
+        t += ms;
+        clock.t += ms;
+        ctx.module.update({ ...ctx.frame(quality.current), dt: ms / 1000 });
+      }
+    };
+    fps51(20);
+    expect(ctx.module.renderScale).toBe(0.75);
+    // Sharpness holds whatever scale it has at ~51 fps (no further drop, no climb under 52 fps).
+    ctx.module.setDynresPreference("sharpness");
+    ctx.module.setRenderScale(1);
+    fps51(20);
+    expect(ctx.module.renderScale).toBe(1);
+    // Unset: follows the preset.
+    ctx.module.setDynresPreference(null);
+    quality.setPreset("high", "user");
+    ctx.module.update({ ...ctx.frame(quality.current), dt: vsync / 1000 });
+    expect(ctx.module.dynresPreference).toBe("sharpness");
+    // An explicit choice survives preset changes.
+    ctx.module.setDynresPreference("framerate");
+    quality.setPreset("ultra", "user");
+    ctx.module.update({ ...ctx.frame(quality.current), dt: vsync / 1000 });
+    expect(ctx.module.dynresPreference).toBe("framerate");
   });
 
   it("an integrated GPU starts at the floor and probes upward once the budget is met", async () => {
@@ -435,12 +505,12 @@ describe("RenderModule dynamic resolution", () => {
       clock.t += i % 2 === 0 ? 20 : 46.6;
       ctx.module.update({ ...ctx.frame(quality.current), dt: 1 / 30 });
     }
-    expect(ctx.pipelines[0]?.scale).toBe(0.75);
+    expect(ctx.pipelines[0]?.scale).toBe(1);
     expect(ctx.module.dynamicResolution.p90Ms).toBeCloseTo(33.33, 1);
     // A 3 s stall (dt is clamped to 0.1 s by the loop) is not load.
     clock.t += 3000;
     ctx.module.update({ ...ctx.frame(quality.current), dt: 0.1 });
-    expect(ctx.pipelines[0]?.scale).toBe(0.75);
+    expect(ctx.pipelines[0]?.scale).toBe(1);
   });
 });
 
@@ -456,7 +526,7 @@ describe("RenderModule frames, quality changes and device loss", () => {
 
     quality.setPreset("low", "user");
     module.update(frame(quality.current));
-    expect(pipelines[0]?.scale).toBe(0.75);
+    expect(pipelines[0]?.scale).toBe(1);
     // The lower DPR cap arrives through the viewport poll of the frame loop.
     expect(module.viewportSource.poll()).toBe(true);
     module.resize(module.viewport);

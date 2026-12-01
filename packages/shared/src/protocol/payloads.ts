@@ -1,4 +1,4 @@
-// @contract protocol/payloads v1
+// @contract protocol/payloads v2 (PROTOCOL_VERSION 2: PAYLOAD_SCHEMAS_V2 and every ONLINE_INTENT_ROUTES wire schema folded in)
 // @consumers packages/protocol (codecs), apps/client/src/net, apps/client/src/sim-host, apps/server/src/net, tools/bots
 //
 // Payload contracts of the messages that are `active` (./messages): v0 had HELLO, PING, PONG and the version
@@ -30,7 +30,35 @@ import {
   DustLogPayloadSchema,
   DustRequestPayloadSchema,
 } from "../world/dust";
+import { NoticeBoardPayloadSchema, PuckTossBoardPayloadSchema } from "../sim/break-room";
 import { FramePayloadSchema } from "./frame";
+import {
+  BeaconRunBoardPayloadSchema,
+  IntentRefusedPayloadSchema,
+  ONLINE_INTENT_ROUTES,
+  ProgressionStatePayloadSchema,
+  RenewalContractPayloadSchema,
+  RequisitionStatePayloadSchema,
+  SetTrackedPayloadSchema,
+} from "./online-intents";
+import {
+  AppointRolePayloadSchema,
+  BanPayloadSchema,
+  PingMarkerPayloadSchema,
+  QuickChatPayloadSchema,
+  ReportPlayerPayloadSchema,
+  SetPermissionsPayloadSchema,
+  VoteKickPayloadSchema,
+} from "../sim/intents-v2";
+import {
+  MarkerPingedPayloadSchema,
+  PAYLOAD_SCHEMAS_V2,
+  PermissionsChangedPayloadSchema,
+  QuickChatLinePayloadSchema,
+  ReportAckPayloadSchema,
+  RoleChangedPayloadSchema,
+  VoteKickStatePayloadSchema,
+} from "./payloads-v2";
 
 const U8_MAX = 0xff;
 const U16_MAX = 0xffff;
@@ -300,6 +328,54 @@ export interface DustSnapshotSlice {
  * these shapes; control messages arrive as msgpack objects and are parsed with these schemas at the room edge.
  */
 export const PAYLOAD_SCHEMAS = {
+  // v2 (PROTOCOL_VERSION 2): the former reserved / v2-draft payloads, folded in. Route kinds below override them with
+  // their ./online-intents wire schema (vehicle_mount / vehicle_cargo accept `vehicleId: -1`).
+  ...PAYLOAD_SCHEMAS_V2,
+  RELAY_TELEPORT: ONLINE_INTENT_ROUTES.relay_teleport.schema,
+  BEACON_SET: ONLINE_INTENT_ROUTES.beacon_set.schema,
+  ROBOT_COMMAND: ONLINE_INTENT_ROUTES.robot_command.schema,
+  MACHINE_SET: ONLINE_INTENT_ROUTES.machine_set.schema,
+  LOGISTICS_SET: ONLINE_INTENT_ROUTES.logistics_set.schema,
+  VEHICLE_CARGO: ONLINE_INTENT_ROUTES.vehicle_cargo.schema,
+  VEHICLE_SUMMON: ONLINE_INTENT_ROUTES.vehicle_summon.schema,
+  VEHICLE_STORE: ONLINE_INTENT_ROUTES.vehicle_store.schema,
+  VEHICLE_MOUNT: ONLINE_INTENT_ROUTES.vehicle_mount.schema,
+  VEHICLE_DISMOUNT: ONLINE_INTENT_ROUTES.vehicle_dismount.schema,
+  OUTPOST_RECALL: ONLINE_INTENT_ROUTES.outpost_recall.schema,
+  LOGISTICS_PLACE: ONLINE_INTENT_ROUTES.logistics_place.schema,
+  MACHINE_FEED: ONLINE_INTENT_ROUTES.machine_feed.schema,
+  REMOTE_ASSAY: ONLINE_INTENT_ROUTES.remote_assay.schema,
+  SET_TRACKED: SetTrackedPayloadSchema,
+  INCIDENT_REVERT: ONLINE_INTENT_ROUTES.incident_revert.schema,
+  CLEANUP_ORDER: ONLINE_INTENT_ROUTES.cleanup_order.schema,
+  SERVICE_CALL: ONLINE_INTENT_ROUTES.service_call.schema,
+  LOCKER_BUY: ONLINE_INTENT_ROUTES.locker_buy.schema,
+  LOCKER_EQUIP: ONLINE_INTENT_ROUTES.locker_equip.schema,
+  FLIGHT_PLAN_BUY: ONLINE_INTENT_ROUTES.flight_plan_buy.schema,
+  REFIT_BUY: ONLINE_INTENT_ROUTES.refit_buy.schema,
+  GRADE_BUY: ONLINE_INTENT_ROUTES.grade_buy.schema,
+  WORK_FRONT_TAG: ONLINE_INTENT_ROUTES.work_front_tag.schema,
+  FORMATION_SET: ONLINE_INTENT_ROUTES.formation_set.schema,
+  REMOTE_ASSAY_POUR: ONLINE_INTENT_ROUTES.remote_assay_pour.schema,
+  FREE_ISSUE_CLAIM: ONLINE_INTENT_ROUTES.free_issue_claim.schema,
+  DOCKET_ACCEPT: ONLINE_INTENT_ROUTES.docket_accept.schema,
+  MONUMENT_BUILD: ONLINE_INTENT_ROUTES.monument_build.schema,
+  CERT_BUY: ONLINE_INTENT_ROUTES.cert_buy.schema,
+  CERT_EQUIP: ONLINE_INTENT_ROUTES.cert_equip.schema,
+  BENEFIT_BUY: ONLINE_INTENT_ROUTES.benefit_buy.schema,
+  ENDING_SKIP: ONLINE_INTENT_ROUTES.ending_skip.schema,
+  ENDING_CONTINUE: ONLINE_INTENT_ROUTES.ending_continue.schema,
+  BEACON_RUN_START: ONLINE_INTENT_ROUTES.beacon_run_start.schema,
+  BEACON_RUN_CANCEL: ONLINE_INTENT_ROUTES.beacon_run_cancel.schema,
+  PUCK_TOSS_START: ONLINE_INTENT_ROUTES.puck_toss_start.schema,
+  PUCK_TOSS_THROW: ONLINE_INTENT_ROUTES.puck_toss_throw.schema,
+  PUCK_TOSS_CANCEL: ONLINE_INTENT_ROUTES.puck_toss_cancel.schema,
+  NOTICE_POST: ONLINE_INTENT_ROUTES.notice_post.schema,
+  NOTICE_REMOVE: ONLINE_INTENT_ROUTES.notice_remove.schema,
+  CONVOY_RECORD: ONLINE_INTENT_ROUTES.convoy_record.schema,
+  CONVOY_RUN: ONLINE_INTENT_ROUTES.convoy_run.schema,
+  RENEWAL_START: ONLINE_INTENT_ROUTES.renewal_start.schema,
+  RENEWAL_CANCEL: ONLINE_INTENT_ROUTES.renewal_cancel.schema,
   // client -> server
   INPUT: InputMessageSchema,
   PING: PingPayloadSchema,
@@ -311,7 +387,21 @@ export const PAYLOAD_SCHEMAS = {
   SELECT_TOOL: SelectToolPayloadSchema,
   SET_SHIFT_TYPE: SetShiftTypePayloadSchema,
   KICK: KickPayloadSchema,
+  // social (additive, activated without a version bump)
+  QUICK_CHAT: QuickChatPayloadSchema,
+  PING_MARKER: PingMarkerPayloadSchema,
+  SET_PERMISSIONS: SetPermissionsPayloadSchema,
+  APPOINT_ROLE: AppointRolePayloadSchema,
+  BAN: BanPayloadSchema,
+  VOTE_KICK: VoteKickPayloadSchema,
+  REPORT_PLAYER: ReportPlayerPayloadSchema,
   // server -> client
+  VOTE_KICK_STATE: VoteKickStatePayloadSchema,
+  ROLE_CHANGED: RoleChangedPayloadSchema,
+  QUICK_CHAT_LINE: QuickChatLinePayloadSchema,
+  MARKER_PINGED: MarkerPingedPayloadSchema,
+  PERMISSIONS_CHANGED: PermissionsChangedPayloadSchema,
+  REPORT_ACK: ReportAckPayloadSchema,
   FRAME: FramePayloadSchema,
   DUST_SNAPSHOT: DustSnapshotSliceSchema,
   DUST_LEDGER: DustLedgerPayloadSchema,
@@ -326,4 +416,11 @@ export const PAYLOAD_SCHEMAS = {
   SHIFT_TYPE_CHANGED: ShiftTypeChangedPayloadSchema,
   CAPACITY_NOTICE: CapacityNoticePayloadSchema,
   SIM_EVENTS: SimEventsPayloadSchema,
+  INTENT_REFUSED: IntentRefusedPayloadSchema,
+  REQUISITION_STATE: RequisitionStatePayloadSchema,
+  PROGRESSION_STATE: ProgressionStatePayloadSchema,
+  RENEWAL_CONTRACT: RenewalContractPayloadSchema,
+  BEACON_RUN_BOARD: BeaconRunBoardPayloadSchema,
+  PUCK_TOSS_BOARD: PuckTossBoardPayloadSchema,
+  NOTICE_BOARD: NoticeBoardPayloadSchema,
 } as const satisfies Partial<Record<MessageName, z.ZodType>>;

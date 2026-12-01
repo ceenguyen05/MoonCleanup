@@ -69,13 +69,13 @@ export class QualityController implements RenderQualityService {
     this.capabilities = init.capabilities;
     this.maxPreset = maxPresetFor(init.capabilities.backend);
     this.recommendedPreset = clampPresetToBackend(init.recommendedPreset, init.capabilities.backend);
-    this.current = resolveQuality(init.initialPreset, init.capabilities.backend);
+    this.current = resolveQuality(init.initialPreset, init.capabilities.backend, init.capabilities.gpuClass);
     // The first choice is a change too (events/catalog: "including the first choice").
     this.events.emit("quality.changed", { settings: this.current, previous: null, source: init.initialSource });
   }
 
   setPreset(preset: QualityPresetId, source: QualityChangeSource): QualitySettings {
-    const next = resolveQuality(preset, this.capabilities.backend);
+    const next = resolveQuality(preset, this.capabilities.backend, this.capabilities.gpuClass);
     const previous = this.current;
     if (next === previous) return previous;
     this.current = next;

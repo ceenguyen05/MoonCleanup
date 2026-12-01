@@ -9,6 +9,7 @@ import {
   maxPresetFor,
   presetBelow,
   resolveQuality,
+  setIntegratedCaps,
   tierFor,
   type GpuClassTable,
 } from "./tier";
@@ -197,6 +198,23 @@ describe("parseRenderUrlOptions", () => {
     expect(parseRenderUrlOptions("?dpr=0").dpr).toBe(0.5);
     expect(parseRenderUrlOptions("?dpr=").dpr).toBeNull();
     expect(parseRenderUrlOptions("").backend).toBeNull();
+  });
+
+  it("integrated caps: two cascades, per-preset shadow range, half-res AO with at most 8 samples, 0.75 floor", () => {
+    const high = resolveQuality("high", "webgpu", "integrated");
+    expect(high.shadows.cascades).toBe(2);
+    expect(high.shadows.maxFarM).toBe(80);
+    expect(high.post.ao.resolution).toBe("half");
+    expect(high.post.ao.samples).toBe(8);
+    expect(high.dynres.scaleMin).toBe(0.75);
+    expect(resolveQuality("medium", "webgpu", "integrated").shadows.maxFarM).toBe(60);
+    expect(resolveQuality("low", "webgpu", "integrated").shadows.maxFarM).toBe(40);
+    const discrete = resolveQuality("high", "webgpu", "discrete");
+    expect(discrete.post.ao).toEqual(QUALITY_PRESETS.high.post.ao);
+    expect(discrete.dynres.scaleMin).toBe(QUALITY_PRESETS.high.dynres.scaleMin);
+    setIntegratedCaps(false);
+    expect(resolveQuality("high", "webgpu", "integrated").post.ao.samples).toBe(16);
+    setIntegratedCaps(true);
   });
 
   it("?scale= takes a named end or a fixed number (clamped to 0.25..1); ?dynres= is a switch", () => {

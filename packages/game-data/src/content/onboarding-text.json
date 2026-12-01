@@ -1,0 +1,66 @@
+{
+  "completeTitle": "Induction complete",
+  "completeBody": "DOT has stamped your file. Nothing was locked, so nothing is unlocked. Well done anyway.",
+  "suggestOnly": "Suggestions only. Nothing is locked behind this list.",
+  "steps": {
+    "onboarding.first_stroke": {
+      "title": "Sweep the Landing Apron",
+      "hint": "Hold left click to sweep the Landing Apron plot with your Desk Duster."
+    },
+    "onboarding.fill_cell": { "title": "Fill your Cell", "hint": "Keep sweeping until the Cell gauge is full." },
+    "onboarding.pour_at_counter": {
+      "title": "Pour at the Assay Counter",
+      "hint": "Walk to the Assay Counter and hold Interact to pour. It pays by the kilogram."
+    },
+    "onboarding.open_plot_card": {
+      "title": "Open the Plot Card",
+      "hint": "Press C to see how much dust is left on the plot under your boots."
+    },
+    "onboarding.polish_apron_plot": {
+      "title": "Polish an Apron plot",
+      "hint": "Sweep the last of a Landing Apron plot. The Inspector stamps it Polished."
+    },
+    "onboarding.buy_crescent_squeegee": {
+      "title": "Buy the Crescent Squeegee",
+      "hint": "75 LM at the Requisitions Desk. Wider blade, much faster."
+    },
+    "onboarding.buy_dust_cell": {
+      "title": "Buy a Dust Cell",
+      "hint": "Promotions Board at the Ops Console. A bigger Cell means fewer walks to the Counter."
+    },
+    "onboarding.find_near_parcel": {
+      "title": "Find a Near Parcel",
+      "hint": "Six Near Parcels lie close to Outpost Boreal. Follow the compass."
+    }
+  },
+  "probation": {
+    "onboarding.buy_assembly_gun": {
+      "title": "Requisition an Assembly Gun",
+      "hint": "Unlocks building. The Desk has one with your name on it, almost."
+    },
+    "onboarding.build_puck_former": {
+      "title": "Build a Puck Former",
+      "hint": "Pour dust in, get Puck Stacks out. Pucks travel well."
+    },
+    "onboarding.lay_glide_rail": {
+      "title": "Rail pucks to a Receiving Gate",
+      "hint": "Lay a Glide Rail from the Former to the Gate. It pays on arrival."
+    },
+    "onboarding.build_motor_pool": {
+      "title": "Build a Motor Pool",
+      "hint": "Vehicles need somewhere to live. Comes with a Dump Plate."
+    },
+    "onboarding.buy_trundle": {
+      "title": "Buy a Trundle",
+      "hint": "A push cart with a spinning brush drum and a big payload."
+    },
+    "onboarding.buy_roost": {
+      "title": "Buy a Roost",
+      "hint": "Its Sandpiper sweeps the plots around it while you work elsewhere."
+    },
+    "onboarding.set_flare_beacon": {
+      "title": "Set a Flare Beacon",
+      "hint": "Mark a workfront on the Survey Globe so the shift can find it."
+    }
+  }
+}

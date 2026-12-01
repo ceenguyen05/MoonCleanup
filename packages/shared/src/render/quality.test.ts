@@ -18,9 +18,9 @@ const TABLE: Record<string, readonly [low: unknown, medium: unknown, high: unkno
   // Target FPS / GPU ms: 30 / 28, 30 / 28, 60 / 14, 60 / 14
   "dynres.targetFps": [30, 30, 60, 60],
   "dynres.gpuBudgetMs": [28, 28, 14, 14],
-  // Render scale range: 0.50-0.75, 0.75-0.85 (owner 2026-11-16), 0.75-1.00, 0.85-1.00
-  "dynres.scaleMin": [0.5, 0.75, 0.75, 0.85],
-  "dynres.scaleMax": [0.75, 0.85, 1.0, 1.0],
+  // Render scale range: 0.75-1.00, 0.75-1.00, 0.85-1.00, 0.85-1.00 (owner 2026-11-20: sharper image, floors raised)
+  "dynres.scaleMin": [0.75, 0.75, 0.85, 0.85],
+  "dynres.scaleMax": [1.0, 1.0, 1.0, 1.0],
   // DPR cap
   dprCap: [1.0, 1.0, 1.5, 2.0],
   // AA / upscale: SMAA / bilinear, SMAA / FSR1-style, TRAA / TAAU, TRAA / TAAU
@@ -52,8 +52,8 @@ const TABLE: Record<string, readonly [low: unknown, medium: unknown, high: unkno
   "post.ao.radiusM": [1.0, 1.2, 1.2, 1.5],
   "post.ao.cavityTerm": [true, true, false, false],
   "post.ao.denoise": [false, false, false, true],
-  // Bloom res / mips: 1/4 / 3, 1/4 / 4, 1/2 / 5, 1/2 / 5
-  "post.bloom.resolution": ["quarter", "quarter", "half", "half"],
+  // Bloom res / mips: off (Low, owner 2026-11-20), 1/4 / 4, 1/2 / 5, 1/2 / 5
+  "post.bloom.resolution": ["off", "quarter", "half", "half"],
   "post.bloom.mips": [3, 4, 5, 5],
   // Tone mapping: AgX on every preset
   "post.toneMapping": ["agx", "agx", "agx", "agx"],

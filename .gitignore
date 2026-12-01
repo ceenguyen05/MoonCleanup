@@ -56,16 +56,30 @@ tools/balance-sim/out/
 .vercel/
 .render/
 
-# Claude Code local-only files (shared config in .claude/ IS committed)
-.claude/settings.local.json
-.claude/worktrees/
+# Local tooling and working notes: kept on disk, never published
+.claude/
+CLAUDE.md
 CLAUDE.local.md
+shots/
 
-# Prototypes: keep source + README, ignore their build output and deps
-prototypes/**/dist/
-prototypes/**/build/
-prototypes/**/node_modules/
-prototypes/**/.vite/
+# docs/: only the public set below is published; everything else (planning, reports, captures, research) stays local
+docs/*
+!docs/README.md
+!docs/HOSTING_GUIDE.md
+!docs/ASSET_LICENSES.md
+!docs/CREDITS.md
+!docs/player/
+!docs/ops/
+!docs/architecture/
+docs/architecture/*
+!docs/architecture/security.md
+!docs/architecture/system-overview.md
+
+# Prototypes (tools/prototypes): keep source + README, ignore their build output and deps
+tools/prototypes/**/dist/
+tools/prototypes/**/build/
+tools/prototypes/**/node_modules/
+tools/prototypes/**/.vite/
 
 # Large or raw source data that must never enter git (download/bake via tools/)
 assets/terrain/raw/
@@ -106,13 +120,6 @@ $RECYCLE.BIN/
 .fleet/
 .zed/
 
-# Bulk M0 visual-check capture frames (430 PNG, ~277 MB). Reports, JSON sidecars and driver scripts stay tracked;
-# regenerate frames with docs/visual-reviews/M0/checks/driver. Remove this line to commit the frames.
-docs/visual-reviews/M0/checks/**/*.png
-
-# Generated bot/perf run output (reports in docs/agent-reports stay tracked)
+# Generated bot/perf run output
 tools/bots/results/
 tools/perf/results/
-
-# Agent screenshot/capture evidence (owner 2026-11-18): reports (.md) stay tracked, new evidence folders do not
-docs/agent-reports/*-evidence/

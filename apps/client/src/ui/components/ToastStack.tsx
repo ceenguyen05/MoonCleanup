@@ -32,6 +32,7 @@ export function ToastStack({ queue }: { readonly queue: ToastQueue }): ReactElem
               <Icon icon={TONE_ICON[toast.tone]} size={20} />
             </span>
             <span className={styles["text"]}>{toast.text}</span>
+            {toast.count > 1 && <span className={styles["count"]}>{`×${toast.count}`}</span>}
             <DotLight />
           </motion.div>
         ))}

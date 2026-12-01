@@ -36,6 +36,10 @@ function issuesOf(source: Record<string, string | undefined>): readonly string[]
 }
 
 describe("parseServerEnv", () => {
+  it("requires secure browser origins and independent keys on hosted servers", () => {
+    expect(issuesOf({ ...prodEnv, ALLOWED_ORIGINS: "http://game.example" }).join("|")).toContain("HTTPS");
+    expect(issuesOf({ ...prodEnv, REFRESH_TOKEN_PEPPER: SECRET_A }).join("|")).toContain("separate secret");
+  });
   it("applies the canonical defaults for a local environment", () => {
     const env = parseServerEnv(localEnv);
     expect(env).toMatchObject({

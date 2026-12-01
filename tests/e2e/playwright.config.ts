@@ -14,7 +14,8 @@ const lane = process.env["MC_LANE"] === "gpu" ? "gpu" : "ci";
 
 export default defineConfig({
   testDir: "./specs",
-  fullyParallel: true,
+  // One page at a time: each renders the game, and several on software GL starve each other past the test timeout.
+  workers: 1,
   forbidOnly: !!process.env["CI"],
   retries: 0, // flaky tests are bugs; no blanket retries
   reporter: process.env["CI"] ? [["list"], ["html", { open: "never" }]] : "list",

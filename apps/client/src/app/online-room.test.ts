@@ -271,6 +271,21 @@ describe("online room wiring", { timeout: ROOM_TEST_TIMEOUT_MS }, () => {
     room.dispose();
   });
 
+  it("Lope multiplier sent before the own slot is known is applied once the slot is known", async () => {
+    const { room } = await joined();
+    const set = vi.spyOn(room.predictor, "setLopeSpeedMult");
+    room.onSimEvents({
+      events: [
+        { name: "member.modifiers_changed", payload: { tick: 1, actorSlot: 2, modifiers: { lopeSpeedMult: 1.25 } } },
+      ],
+    });
+    expect(set).not.toHaveBeenCalled(); // own slot unknown (-1)
+    room.readouts.session.setOwnSlot(2);
+    room.applyOwnModifiers();
+    expect(set).toHaveBeenLastCalledWith(1.25);
+    room.dispose();
+  });
+
   it("stale room: a late state or FRAME from a left connection never reaches the read-outs or the host", async () => {
     const { room, conn } = await joined();
     const host = createRemoteRoomHost(room, CONTRACT);
@@ -398,7 +413,12 @@ describe("online room wiring", { timeout: ROOM_TEST_TIMEOUT_MS }, () => {
     expect(room.session.core.requestSnapshotResync(t)).toBe(true);
     expect(room.session.phase).toBe("resyncing");
     expect(room.sendControl(MESSAGE_CATALOG.SELECT_TOOL.id, { slot: 3 })).toBe(true);
-    expect(room.sendControl(MESSAGE_CATALOG.PURCHASE.id, { requestId: "r1", itemId: "tool.lane_broom" })).toBe(true);
+    expect(
+      room.sendControl(MESSAGE_CATALOG.PURCHASE.id, {
+        requestId: "11111111-1111-4111-8111-111111111111",
+        itemId: "tool.lane_broom",
+      }),
+    ).toBe(true);
     expect(controls()).toHaveLength(0); // nothing on a possibly dead socket yet
     expect(room.stats.controlsHeld).toBe(2);
     // Bounded: beyond the cap the call is refused visibly (false, counted).
@@ -413,7 +433,7 @@ describe("online room wiring", { timeout: ROOM_TEST_TIMEOUT_MS }, () => {
     expect(controls()[0]).toEqual({ type: MESSAGE_CATALOG.SELECT_TOOL.id, payload: { slot: 3 } });
     expect(controls()[1]).toEqual({
       type: MESSAGE_CATALOG.PURCHASE.id,
-      payload: { requestId: "r1", itemId: "tool.lane_broom" },
+      payload: { requestId: "11111111-1111-4111-8111-111111111111", itemId: "tool.lane_broom" },
     });
     expect(room.stats.controlsSent).toBe(HELD_CONTROLS_MAX);
     // Held controls are not sent twice, and a closing session drops what is still held.

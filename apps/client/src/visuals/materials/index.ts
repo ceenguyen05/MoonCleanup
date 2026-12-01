@@ -1,4 +1,4 @@
-// Regolith / dust material barrel (technical-artist, M0-W3-T04). Import from here, not from the files.
+// Regolith / dust material barrel (art, M0-W3-T04). Import from here, not from the files.
 export {
   ALBEDO_CLEAN,
   ALBEDO_GRIME,

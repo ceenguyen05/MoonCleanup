@@ -85,11 +85,11 @@ describe("scene routing", () => {
     expect([...LOOKDEV_SCENE_IDS]).toEqual(["s01", "s02", "s03", "s05", "s06", "typical", "dust", "moon"]);
   });
 
-  it("createLookdevScene only knows s02 and s03", () => {
+  it("createLookdevScene only knows s02 and s03", async () => {
     const options = {} as Parameters<typeof createLookdevScene>[1];
-    expect(createLookdevScene("s01", options)).toBeNull();
-    expect(createLookdevScene("typical", options)).toBeNull();
-    expect(createLookdevScene("", options)).toBeNull();
+    expect(await createLookdevScene("s01", options)).toBeNull();
+    expect(await createLookdevScene("typical", options)).toBeNull();
+    expect(await createLookdevScene("", options)).toBeNull();
   });
 
   it("the typical worksite's strokes stay inside its mask rectangle", () => {

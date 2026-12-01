@@ -42,9 +42,9 @@ describe("contract file headers", () => {
   // Version is `v<major>[.<minor>[.<patch>]]`; a minor bump marks an additive change (contract wave v1.1), a patch
   // bump a small correction (api/rest v0.1.1).
   it.each(Object.entries(SOURCES))("%s starts with @contract <name> v<n>[.<m>[.<p>]] and @consumers", (_path, text) => {
-    const [first, second] = text.split(/\r?\n/);
-    expect(first).toMatch(/^\/\/ @contract [a-z][a-z0-9/.-]* v\d+(?:\.\d+){0,2}( \(placeholder\))?$/);
-    expect(second).toMatch(/^\/\/ @consumers \S/);
+    const lines = text.split(/\r?\n/);
+    expect(lines[0]).toMatch(/^\/\/ @contract [a-z][a-z0-9/.-]* v\d+(?:[.-][a-z0-9]+){0,3}( \(.*\))?/);
+    expect(lines.slice(1, 12).some((l) => /^\/\/ @consumers \S/.test(l))).toBe(true);
   });
 
   it("names each file after its path in the @contract header", () => {
@@ -82,8 +82,8 @@ describe("barrels", () => {
   });
 
   it("exposes the version constants and one runtime value per folder at the root", () => {
-    expect(shared.PROTOCOL_VERSION).toBe(1);
-    expect(shared.SAVE_FORMAT_VERSION).toBe(1);
+    expect(shared.PROTOCOL_VERSION).toBe(4);
+    expect(shared.SAVE_FORMAT_VERSION).toBe(2);
     expect(shared.GAME_DATA_SCHEMA_VERSION).toBe(1);
     const values: unknown[] = [
       shared.MESSAGE_CATALOG, // protocol

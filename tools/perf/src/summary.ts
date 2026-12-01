@@ -85,12 +85,6 @@ export function renderSummary(result: CaptureResult, budgetRows: readonly Budget
     if (key.startsWith("cpuStep.") && value !== null && value.max > 0)
       lines.push(`| ${key.slice(8)} | ${cell(value)} |`);
   }
-  lines.push(
-    "",
-    "## Budget comparison (reports only; performance-reviewer decides)",
-    "",
-    formatBudgetRows(budgetRows),
-    "",
-  );
+  lines.push("", "## Budget comparison (reports only; the perf review decides)", "", formatBudgetRows(budgetRows), "");
   return lines.join("\n");
 }

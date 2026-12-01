@@ -44,7 +44,7 @@ const walked = async () => {
 const d0 = await walked();
 check("walk-before", d0 > 0.3, d0);
 const tp = await page.evaluate(() => {
-  const d = window.__mcStations().find((s) => s.kind === "desk");
+  const d = window.__mcStations().find((s) => s.kind === "upgrade_bench");
   return d ? window.__mcGameplayTeleportDir(d.x, d.y, d.z) : "no-desk";
 });
 check("teleport", tp === true, tp);

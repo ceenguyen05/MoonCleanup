@@ -3,7 +3,7 @@
 // A mismatch in any engine is a determinism defect, never a reason to re-record.
 //
 // Recorded on Node 26.13.1 (2026-11-14). The Standard `grid` and `pointToPlot` digests are the values for
-// shared/world/plot-grid PLOT_GRID_GOLDEN_HASHES (contracts minor bump by contracts-architect).
+// shared/world/plot-grid PLOT_GRID_GOLDEN_HASHES (contracts minor bump by contracts).
 
 import { MOONLET_GRID_PARAMS, STANDARD_GRID_PARAMS, type PlotGridParams } from "@moon-cleanup/shared";
 import {

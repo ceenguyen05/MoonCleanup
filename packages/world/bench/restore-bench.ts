@@ -1,4 +1,4 @@
-// Node benchmark of the sliced dust restore (M1 restore-slice defect, docs/agent-reports/M1-restore-slices): how long
+// Node benchmark of the sliced dust restore (M1 restore-slice defect): how long
 // the slices of a `DustRestoreJob` are on the real clock and where the time goes, per step kind. The target ledger is
 // built like the Solo worker's (1,024 slots up front, stroke logs on, 1,024 slots of headroom). Not part of the test
 // suites. From the repo root with Node 26 (TSX = node_modules/.pnpm/tsx@4.23.15/node_modules/tsx/dist/cli.mjs):

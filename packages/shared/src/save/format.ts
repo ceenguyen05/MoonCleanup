@@ -1,4 +1,4 @@
-// @contract save/format v1.1
+// @contract save/format v2 (SAVE_FORMAT_VERSION 2, owner-approved M2 bump 2026-11-19)
 // @consumers apps/server/src/persistence (envelope encode/decode, compression, slot writes), apps/client/src/sim-host
 //   (local checkpoints, CompressionStream), packages/sim (envelope codec; writes and reads the header sections it
 //   owns), packages/world and apps/server/src/world (dust chunk payloads, via ./dust-chunk), packages/db (row metadata
@@ -50,6 +50,12 @@
 // No v0 save has ever been persisted (v0 existed only as a contract and in fixtures), so this migration is
 // exercised only by SAVE_HEADER_V0_GOLDEN_VECTORS; there is nothing to back up or soak.
 //
+// Migration v1 -> v2 (M2 version bump, 2026-11-19). The header envelope layout is unchanged (still 92 B fixed part);
+// v2 adds the section ids POWER (9) and PROGRESS (10) and the optional-with-default keys of ./sections-v2 (W8 structure
+// height / tint / mirror, custom progression, meta-ending, social). Upgrade rule: a v1 envelope is read unchanged
+// (absent sections and keys take their defaults); writers always write SAVE_FORMAT_VERSION. Readers must accept
+// `isReadableSaveFormatVersion` (1..2) instead of strict equality. Spec: docs/architecture/contracts-v2-migration.md.
+//
 // Section ids and their section versions are unchanged in v1. The dust chunk payload has its own version
 // (DUST_CHUNK_PAYLOAD_VERSION in ./dust-chunk); it is not bumped by this header change.
 //
@@ -61,7 +67,18 @@ import { z } from "zod";
 import { DUST_CHUNK_PAYLOAD_LAYOUT_MAX_BYTES } from "./dust-chunk";
 
 /** Version of the header envelope layout. */
-export const SAVE_FORMAT_VERSION = 1;
+export const SAVE_FORMAT_VERSION = 2;
+
+/**
+ * Oldest saveFormatVersion a reader still accepts. v1 -> v2 is a no-op upgrade (same envelope layout; the v2 sections
+ * POWER / PROGRESS and the W8 / CP keys are optional-with-default), so a v1 envelope decodes as-is.
+ */
+export const SAVE_FORMAT_MIN_READABLE_VERSION = 1;
+
+/** True when a reader of this build can decode an envelope of `version` (older ones are upgraded in memory). */
+export function isReadableSaveFormatVersion(version: number): boolean {
+  return Number.isInteger(version) && version >= SAVE_FORMAT_MIN_READABLE_VERSION && version <= SAVE_FORMAT_VERSION;
+}
 
 /** Magic bytes at offset 0, as ASCII text. */
 export const SAVE_MAGIC = "MCSV";

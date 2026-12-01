@@ -1,13 +1,13 @@
 # @moon-cleanup/game-data
 
-**Path:** `packages/game-data` - **Owner role:** `game-designer` - **Layer:** balance + content tables
+**Path:** `packages/game-data` - **Layer:** balance + content tables
 
 ## Purpose
 
-The 23 baseline tables of progression-and-economy.md §21 plus `tool-feel.json` (game-feel-and-controls.md §10.2;
+The 23 baseline tables plus `tool-feel.json` (
 `movement.json` also carries the §10.1 feel keys since contract v1.3) (`data/<table>.json`, reference mode) validated by the zod
 schemas in `@moon-cleanup/shared` (`config/*.schema`, contract v1) and the cross-table `GameDataBundleSchema`.
-Names come from `docs/design/naming-bible.md`; numbers will be re-tuned with `tools/balance-sim`.
+numbers will be re-tuned with `tools/balance-sim`.
 
 ## Layout
 
@@ -31,9 +31,9 @@ append the id: `cellLevel.tool.desk_duster`.
 
 ## Status of the numbers
 
-All values are **candidate tuning** from progression-and-economy.md (Draft v3). The opening through the first Bead
+All values are **candidate tuning** from the design tuning tables. The opening through the first Bead
 Kiln (≈3.5 h) is hand-derived (economy §18.2 / Appendix B); later pacing rows are estimates to regenerate with
-`tools/balance-sim`. **Estimated by game-designer, not in the doc:** build-piece footprints and snap tokens; the 39 Deck
+`tools/balance-sim`. **Estimated, not in the source design:** build-piece footprints and snap tokens; the 39 Deck
 Plate / 20 Gantry breakdowns and their prices inside the doc's 10-120 / 30-150 bands; achievement stat ids;
 onboarding trigger tokens; `cleanupOrder` params; pacing bands for "~" targets (first Cell 7-12 min, Assembly Gun
 35-55 min, Shine 1% 5-7 h) and every `toleranceFrac`.

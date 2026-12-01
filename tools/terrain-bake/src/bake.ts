@@ -9,7 +9,7 @@ import { runBake } from "./pipeline.js";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const terrain = resolve(repoRoot, "assets", "terrain");
-const reportPreview = resolve(repoRoot, "docs", "agent-reports", "M0-W2-T05-terrain-dust-engineer-previews");
+const reportPreview = resolve(terrain, "cache", "previews");
 
 const withPreviews = process.argv.includes("--previews");
 const summary = runBake({

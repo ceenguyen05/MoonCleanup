@@ -4,7 +4,22 @@
 // slots (kind, age, position, size) and draws the outline, emblem and flash. Visual acceptance (VT-M1-22, VM-03, VM-04)
 // is NOT run here: no GPU.
 
+import { RAILSHOT_RAIL_ANGLE, RAILSHOT_RAIL_ORIGIN_M } from "../../outpost/railshot-geometry";
 import { GRAIN_G, type GrainPool, type StrokeEmission } from "../grains";
+import {
+  RAILSHOT_COIL_SPARKS,
+  RAILSHOT_SLED,
+  RAILSHOT_VENT_GAS,
+  SparkPool,
+  STATIC_RAKE_CRACKLE,
+} from "../sparks/spark-pool";
+
+/** Spark / gas slots of the moments (Railshot 90 + 14 + 1 per shot, rake crackle, with room for overlaps). */
+export const MOMENT_SPARK_CAPACITY = 384;
+/** Railshot rail incline (rad): the coil sparks and the sled leave along it (the boreal_railshot model's rail). */
+export const RAILSHOT_INCLINE = RAILSHOT_RAIL_ANGLE;
+/** Rail head height above the launcher foot (m): coil sparks and the sled start here (the model's cradle, s = 0). */
+export const RAILSHOT_HEAD_M = RAILSHOT_RAIL_ORIGIN_M;
 
 /** Stamp outline draw time (s): VT-M1-22 wants 0.6-1.0. */
 export const STAMP_OUTLINE_S = 0.8;
@@ -114,9 +129,37 @@ export class MomentFx {
   readonly z = new Float32Array(MomentFx.CAPACITY);
   /** Stamp: hex radius (m); pour: flash scale. */
   readonly size = new Float32Array(MomentFx.CAPACITY);
+  /** Sparks and cold gas of the moments (drawn by the MomentsLayer's spark draw; the rig advances its clock). */
+  readonly sparks: SparkPool;
   private next = 0;
 
-  constructor(private readonly grains: GrainPool | null) {}
+  constructor(
+    private readonly grains: GrainPool | null,
+    sparks: SparkPool | null = null,
+  ) {
+    this.sparks = sparks ?? new SparkPool(MOMENT_SPARK_CAPACITY, 5);
+  }
+
+  /**
+   * Railshot sparks and gas at the launcher foot (x, y, z) launching along the horizontal heading (dirX, dirZ): teal coil
+   * sparks off the rail head, the cradle's cold-gas vent at the foot, and the sled streak climbing away.
+   */
+  railshotSparks(x: number, y: number, z: number, dirX: number, dirZ: number, groundY: number): void {
+    const l = Math.hypot(dirX, dirZ);
+    const hx = l > 1e-6 ? dirX / l : 0;
+    const hz = l > 1e-6 ? dirZ / l : -1;
+    const c = Math.cos(RAILSHOT_INCLINE);
+    const s = Math.sin(RAILSHOT_INCLINE);
+    const p = this.sparks;
+    p.emitBurst(x, y + 0.3, z, 0, 1, 0, groundY, RAILSHOT_VENT_GAS);
+    p.emitBurst(x, y + RAILSHOT_HEAD_M, z, hx * c, s + 0.4, hz * c, groundY, RAILSHOT_COIL_SPARKS);
+    p.emitBurst(x, y + RAILSHOT_HEAD_M, z, hx * c, s, hz * c, groundY, RAILSHOT_SLED);
+  }
+
+  /** Static Rake crackle at the rake head. */
+  crackle(x: number, y: number, z: number, groundY: number): void {
+    this.sparks.emitBurst(x, y, z, 0, 1, 0, groundY, STATIC_RAKE_CRACKLE);
+  }
 
   /** Starts a moment at local (x, y, z) on ground height `groundY`; the Railshot bursts immediately. */
   trigger(kind: MomentKind, x: number, y: number, z: number, size = 1, groundY = y): void {

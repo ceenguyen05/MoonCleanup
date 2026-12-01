@@ -44,6 +44,7 @@ describe("menus: open the Desk and buy in Solo", { timeout: 60_000 }, () => {
     // Frame bridge: the Desk prompt is up, the player presses interact (E).
     const input = new InputState();
     const navs: UiNavAction[] = [];
+    const shops: string[] = [];
     let heading = -1;
     const bridge = new UiFrameBridge({
       store,
@@ -52,9 +53,11 @@ describe("menus: open the Desk and buy in Solo", { timeout: 60_000 }, () => {
         setCompassHeading: (d) => void (heading = d),
         capturing: () => null,
         offerInput: () => false,
+        setDeskFocus: (f) => shops.push(`desk:${f}`),
+        setMotorPoolOpen: (on) => shops.push(`motor:${on}`),
       },
       input,
-      station: () => "desk",
+      station: () => "sweeper_rack",
     });
     input.keyDown("KeyE");
     input.keyUp("KeyE");
@@ -62,6 +65,7 @@ describe("menus: open the Desk and buy in Solo", { timeout: 60_000 }, () => {
     let t = 1000;
     store.flush(t);
     expect(store.getState().menus.open).toBe("requisitions_desk");
+    expect(shops).toEqual(["desk:tool"]);
     expect(heading).toBe(0);
     // Next frame: the open menu suspends game input (move / jump / interact / tool).
     bridge.pump();
@@ -73,11 +77,12 @@ describe("menus: open the Desk and buy in Solo", { timeout: 60_000 }, () => {
     menus.pump((t += 1000));
     store.flush(t);
     const rig = () => store.getState().desk.items.find((i) => i.itemId === "gear.holster_rig");
-    expect(rig()).toMatchObject({ levelOwned: 0, levelMax: 1, priceLm: 100 });
+    expect(rig()).toMatchObject({ levelOwned: 0 });
+    expect(rig()?.priceLm).toBeGreaterThan(0);
     expect(store.getState().board.nodes.length).toBeGreaterThan(0);
 
     // Buy (the UI calls the port with the row price), let the sim step, rows follow the shift state.
-    expect(port.purchase("gear.holster_rig", 100)).not.toBeNull();
+    expect(port.purchase("gear.holster_rig", rig()!.priceLm)).not.toBeNull();
     store.flush((t += 1000));
     expect(store.getState().desk.pending.length).toBe(1);
     host.stepManual(2);
@@ -91,6 +96,8 @@ describe("menus: open the Desk and buy in Solo", { timeout: 60_000 }, () => {
     expect(store.getState().wallet.pendingSpendLm).toBe(0);
 
     // A refused second level (max_level in the MVP) becomes a notice.
+    port.purchase("gear.holster_rig", 400);
+    port.purchase("gear.holster_rig", 400);
     port.purchase("gear.holster_rig", 400);
     host.stepManual(2);
     await settle(50);
@@ -115,17 +122,20 @@ describe("menus: open the Desk and buy in Solo", { timeout: 60_000 }, () => {
 
 describe("save-conflict modal suspends gameplay input", () => {
   const conflictModal = { id: "confirm", props: { kind: "save_conflict" } } as const;
-  function rig() {
+  function rig(workPanelOpen = () => false) {
     const store = createUiStore(1000, () => 1);
     const input = new InputState();
     const navs: UiNavAction[] = [];
     const bridge = new UiFrameBridge({
       store,
       ui: {
+        workPanelOpen,
         navigate: (a) => (navs.push(a), true),
         setCompassHeading: () => undefined,
         capturing: () => null,
         offerInput: () => false,
+        setDeskFocus: () => undefined,
+        setMotorPoolOpen: () => undefined,
       },
       input,
       station: () => null,
@@ -165,6 +175,54 @@ describe("save-conflict modal suspends gameplay input", () => {
     bridge.pump();
     expect(navs).toEqual([]);
   });
+
+  test("opening a work panel releases gameplay capture and sends navigation to the panel", () => {
+    let open = true;
+    const { input, navs, bridge } = rig(() => open);
+    bridge.pump();
+    expect(input.isSuspended).toBe(true);
+    input.setGamepad(0, 0, 0, 0, 1 << 13);
+    bridge.pump();
+    expect(navs).toEqual(["down"]);
+    open = false;
+    bridge.pump();
+    expect(input.isSuspended).toBe(false);
+  });
+});
+
+describe("UiFrameBridge shop counters", () => {
+  test.each([
+    ["sweeper_rack", "requisitions_desk", ["desk:tool"]],
+    ["upgrade_bench", "requisitions_desk", ["desk:gear"]],
+    ["promotions_board", "ops_console", []],
+    ["vehicle_bay", null, ["motor:true:counter"]],
+    ["vehicle_yard", null, ["motor:true:yard"]],
+    ["assay_counter", null, []],
+    [null, null, []],
+  ] as const)("%s opens %s", (station, surface, calls) => {
+    const store = createUiStore(1000, () => 1);
+    const input = new InputState();
+    const got: string[] = [];
+    const bridge = new UiFrameBridge({
+      store,
+      ui: {
+        navigate: () => true,
+        setCompassHeading: () => undefined,
+        capturing: () => null,
+        offerInput: () => false,
+        setDeskFocus: (f) => got.push(`desk:${f}`),
+        setMotorPoolOpen: (on, atYard) => got.push(`motor:${on}:${atYard === true ? "yard" : "counter"}`),
+      },
+      input,
+      station: () => station,
+    });
+    input.keyDown("KeyE");
+    input.keyUp("KeyE");
+    bridge.pump();
+    store.flush(1000);
+    expect(store.getState().menus.open).toBe(surface);
+    expect(got).toEqual(calls);
+  });
 });
 
 describe("board rows", () => {
@@ -186,6 +244,7 @@ describe("menu pricing", () => {
     const shift = {
       sharedUpgrades: { "node.rebate": 1 },
       suitGear: {},
+      robotCounts: {},
       players: [{ slot: 0, toolsOwned: 1 }],
     } as unknown as Parameters<typeof deskItems>[1];
     const frac = pricing.discountFrac({ "node.rebate": 1 });
@@ -211,6 +270,7 @@ describe("desk vehicle rows (Trundle + 7 upgrade lines)", () => {
     ({
       sharedUpgrades: {},
       suitGear: {},
+      robotCounts: {},
       players: [{ slot: 0, toolsOwned: 1, vehicleIds }],
       vehicles,
     }) as unknown as Parameters<typeof deskItems>[1];

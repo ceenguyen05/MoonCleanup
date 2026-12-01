@@ -3,9 +3,34 @@
 // `VehicleKindTuning` / `VehicleStats`, never the raw bundle. Upgrade semantics (config/common.schema `NumericEffectSchema`): owning level N activates level N's effects and
 // deactivates the levels below it, so each line contributes only its current level.
 
-import type { GameData } from "@moon-cleanup/game-data";
+import type { GameData, VehicleHead, VehicleRide, VehicleRolesTable } from "@moon-cleanup/game-data";
 import type { SimConfig } from "../config/sim-config";
-import { VEHICLE_HANDLING, type VehicleHandlingDef } from "./handling";
+import {
+  VEHICLE_HANDLING,
+  VEHICLE_MAX_CARGO_UNITS,
+  VEHICLE_MAX_LANES,
+  VEHICLE_MAX_SEATS,
+  VEHICLE_ROLE_TABLE,
+  type VehicleHandlingDef,
+} from "./handling";
+
+/** Ride codes (VehicleKindTuning.ride). */
+export const RIDE_WALK_BEHIND = 0;
+export const RIDE_SEAT = 1;
+export const RIDE_CAB = 2;
+/** Head codes (VehicleKindTuning.head). */
+export const HEAD_NONE = 0;
+export const HEAD_DRUM = 1;
+export const HEAD_SKIRT = 2;
+export const HEAD_ROLLER = 3;
+
+const RIDE_CODE: Record<VehicleRide, number> = { walk_behind: RIDE_WALK_BEHIND, seat: RIDE_SEAT, cab: RIDE_CAB };
+const HEAD_CODE: Record<VehicleHead, number> = {
+  none: HEAD_NONE,
+  drum: HEAD_DRUM,
+  skirt: HEAD_SKIRT,
+  roller: HEAD_ROLLER,
+};
 
 /** Spec stat ids written by `vehicle-upgrades.json` (and the Board's vehicle nodes). */
 export const VEHICLE_STAT = {
@@ -73,8 +98,54 @@ export interface VehicleKindTuning {
   readonly lineCodes: readonly number[];
   /** True when the vehicle cleans (width > 0). */
   readonly cleans: boolean;
-  /** Handling, or null for vehicles whose handling is not implemented yet (M2). */
+  /** Handling, or null for vehicles without a feel row (cannot be driven). */
   readonly handling: VehicleHandling | null;
+  // ---- Role (game-data VEHICLE_ROLES; defaults = Trundle-like walk-behind when a kind has no row) ----
+  /** RIDE_* code. */
+  readonly ride: number;
+  /** Seats (1 for the walk-behind handle; seat 0 = driver). */
+  readonly seatCount: number;
+  /** Seat markers, body frame: forward / right metres per seat (walk-behind: the handle, -handleBackM, 0). */
+  readonly seatForwardM: Float64Array;
+  readonly seatRightM: Float64Array;
+  /** HEAD_* code. */
+  readonly head: number;
+  /** Parallel stroke lanes of the head (0 = no cleaning). */
+  readonly lanes: number;
+  readonly intakeDownforceMps2: number;
+  /** Lateral acceleration cap, m/s^2 (0 = none) and its handbrake multiplier. */
+  readonly latAccelCapMps2: number;
+  readonly handbrakeLatCapMult: number;
+  readonly airControl: number;
+  readonly cargoReachM: number;
+  readonly exitLeftM: number;
+  readonly scoresTricks: boolean;
+  /**
+   * Cargo capacity in puck-equivalents and the weight of one Puck Stack: a flatbed holds `flatbed.pucks` pucks or
+   * `flatbed.stacks` stacks (stack weight = pucks / stacks); puck slots hold one puck or stack each (weight 1).
+   */
+  readonly cargoCapacity: number;
+  readonly stackWeight: number;
+  /** Bales a flatbed takes (0 = none); a bale weighs capacity / bales. */
+  readonly flatbedBales: number;
+}
+
+/** Trick payouts and caps (economy.json) plus detection (VEHICLE_ROLES.tricks), resolved to sim units. */
+export interface VehicleTrickTuning {
+  /** Per trick: id and payout, Lumens. Index 0 Hang Time, 1 Moonshot! (missing rows pay 0). */
+  readonly hangTimeId: string;
+  readonly hangTimeLm: number;
+  readonly moonshotId: string;
+  readonly moonshotLm: number;
+  readonly comboMult: number;
+  readonly capPerDriverLm: number;
+  readonly capPerShiftLm: number;
+  readonly capWindowTicks: number;
+  readonly hangTimeTicks: number;
+  readonly hangTimeApexM: number;
+  readonly moonshotTicks: number;
+  readonly moonshotApexM: number;
+  readonly minAirTicks: number;
 }
 
 export interface MotorPoolTuning {
@@ -94,6 +165,17 @@ export interface VehicleTuning {
   readonly repeatFrac: number;
   /** Stroke tool code of vehicle kind k = `strokeToolCodeBase + k`. */
   readonly strokeToolCodeBase: number;
+  readonly tricks: VehicleTrickTuning;
+}
+
+/**
+ * Promotions Board vehicle stats (unlocks/progression-mods: Master Stroke width, Second Wind / Smooth Handoff trip time,
+ * unload time). Mutable, owned by the room's vehicles; every vehicle copies them at spawn and on a board change.
+ */
+export class VehicleBoardMods {
+  widthMult = 1;
+  tripTimeMult = 1;
+  unloadTimeMult = 1;
 }
 
 /** Resolved stats of one vehicle with its upgrade levels applied. */
@@ -117,6 +199,11 @@ export class VehicleStats {
   lampRangeM = 0;
   /** Night penalty points the Running Lamps remove while the lights are on. */
   nightPenaltyRelief = 0;
+  /**
+   * Cruise multiplier of the trip leg from the board's vehicle trip time (Second Wind x0.95 -> x1.053): applies while
+   * the payload is full, and always on a vehicle that does not clean (game-feel section 5.2 speed modifiers).
+   */
+  tripCruiseMult = 1;
 }
 
 function numberParam(params: Readonly<Record<string, unknown>> | undefined, key: string): number {
@@ -154,6 +241,7 @@ export function resolveVehicleTuning(
   data: GameData,
   cfg: SimConfig,
   feel: Readonly<Record<string, VehicleHandlingDef>> = VEHICLE_HANDLING,
+  roles: VehicleRolesTable = VEHICLE_ROLE_TABLE,
 ): VehicleTuning {
   const table = data.vehicles;
   const lines: VehicleUpgradeLineTuning[] = data["vehicle-upgrades"].lines.map((line, code) => {
@@ -173,6 +261,22 @@ export function resolveVehicleTuning(
   const lineIndex = new Map(lines.map((l) => [l.id, l.code]));
   const kinds: VehicleKindTuning[] = table.vehicles.map((v, code) => {
     const def = feel[v.id];
+    const role = roles.vehicles[v.id];
+    const walk = !role || role.ride === "walk_behind";
+    const seatCount = walk ? 1 : Math.min(VEHICLE_MAX_SEATS, Math.max(1, role.seatsM.length));
+    const seatForwardM = new Float64Array(seatCount);
+    const seatRightM = new Float64Array(seatCount);
+    for (let s = 0; s < seatCount; s++) {
+      const m = walk ? undefined : role.seatsM[s];
+      seatForwardM[s] = m ? m[0] : -(def?.handleBackM ?? 0);
+      seatRightM[s] = m ? m[1] : 0;
+    }
+    const lanes = v.widthM > 0 ? Math.min(VEHICLE_MAX_LANES, Math.max(1, role?.lanes ?? 1)) : 0;
+    const fb = v.flatbed;
+    const cargoCapacity = fb
+      ? Math.min(VEHICLE_MAX_CARGO_UNITS, fb.pucks)
+      : Math.min(VEHICLE_MAX_CARGO_UNITS, v.puckSlots);
+    const stackWeight = fb && fb.stacks > 0 ? Math.max(1, Math.floor(fb.pucks / fb.stacks)) : 1;
     return Object.freeze({
       code,
       id: v.id,
@@ -188,7 +292,41 @@ export function resolveVehicleTuning(
       lineCodes: Object.freeze(v.upgradeLineIds.map((id) => lineIndex.get(id) ?? -1).filter((c) => c >= 0)),
       cleans: v.widthM > 0,
       handling: def ? resolveHandling(def, cfg) : null,
+      ride: role ? RIDE_CODE[role.ride] : RIDE_WALK_BEHIND,
+      seatCount,
+      seatForwardM,
+      seatRightM,
+      head: lanes === 0 ? HEAD_NONE : role ? HEAD_CODE[role.head] : HEAD_DRUM,
+      lanes,
+      intakeDownforceMps2: role?.intakeDownforceMps2 ?? 0,
+      latAccelCapMps2: role?.latAccelCapMps2 ?? 0,
+      handbrakeLatCapMult: role?.handbrakeLatCapMult ?? 1,
+      airControl: role?.airControl ?? 0,
+      cargoReachM: role?.cargoReachM ?? 3,
+      exitLeftM: role?.exitLeftM ?? 0,
+      scoresTricks: role?.scoresTricks ?? false,
+      cargoCapacity,
+      stackWeight,
+      flatbedBales: fb?.bales ?? 0,
     });
+  });
+  const econ = data.economy;
+  const trickLm = (id: string): number => econ.tricks.find((t) => t.id === id)?.lm ?? 0;
+  const tr = roles.tricks;
+  const tricks: VehicleTrickTuning = Object.freeze({
+    hangTimeId: "trick.hang_time",
+    hangTimeLm: trickLm("trick.hang_time"),
+    moonshotId: "trick.moonshot",
+    moonshotLm: trickLm("trick.moonshot"),
+    comboMult: econ.trickComboMult,
+    capPerDriverLm: econ.trickCapPerDriverLm,
+    capPerShiftLm: econ.trickCapPerShiftLm,
+    capWindowTicks: Math.max(1, Math.round(econ.trickCapWindowS * cfg.tickHz)),
+    hangTimeTicks: Math.max(1, Math.round(tr.hangTimeS * cfg.tickHz)),
+    hangTimeApexM: tr.hangTimeApexM,
+    moonshotTicks: Math.max(1, Math.round(tr.moonshotS * cfg.tickHz)),
+    moonshotApexM: tr.moonshotApexM,
+    minAirTicks: Math.max(1, Math.round(tr.minAirS * cfg.tickHz)),
   });
   const part = (id: string) => table.motorPoolParts.find((p) => p.id === id);
   const pool = part("piece.motor_pool");
@@ -206,6 +344,7 @@ export function resolveVehicleTuning(
     }),
     repeatFrac: data.economy.repeatRequisitionFrac,
     strokeToolCodeBase: cfg.tools.length,
+    tricks,
   });
 }
 
@@ -224,6 +363,11 @@ export function resolveVehicleStats(
   kind: VehicleKindTuning,
   levels: ArrayLike<number>,
   out: VehicleStats,
+  boardWidthMult = 1,
+  boardTripTimeMult = 1,
+  boardUnloadTimeMult = 1,
+  refitWidthMult = 1,
+  refitPayloadMult = 1,
 ): VehicleStats {
   out.cruiseMps = kind.cruiseMps;
   out.speedMult = 1;
@@ -279,6 +423,16 @@ export function resolveVehicleStats(
       }
     }
   }
+  // Board stats (Master Stroke width, Second Wind / Smooth Handoff trip time, unload time) on top of the lines.
+  if (boardWidthMult > 0) widthMult *= boardWidthMult;
+  // Brightside Refit (cumulative level row: +25/50/75 % width and payload).
+  if (refitWidthMult > 0 && refitWidthMult !== 1) widthMult *= refitWidthMult;
+  if (refitPayloadMult > 0 && refitPayloadMult !== 1) payloadMult *= refitPayloadMult;
+  if (boardUnloadTimeMult > 0) out.unloadTimeMult *= boardUnloadTimeMult;
+  if (boardTripTimeMult > 0) {
+    out.tripTimeMult *= boardTripTimeMult;
+    out.tripCruiseMult = 1 / boardTripTimeMult;
+  } else out.tripCruiseMult = 1;
   out.widthM = kind.widthM * widthMult;
   out.payloadGrams = Math.round(kind.payloadGrams * payloadMult);
   const tip = kind.handling ? Math.round(kind.handling.tipTicks * out.unloadTimeMult) : 1;

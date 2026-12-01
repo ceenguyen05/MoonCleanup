@@ -3,17 +3,26 @@
 // navigation work in DOM / spatial order. The quality preset is an intent with local selection state until the render
 // settings service exposes the current preset.
 
-import { useEffect, useRef, type ReactElement, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
 import { NOTICE_VERBOSITIES, type NoticeVerbosity } from "@moon-cleanup/shared";
 import { formatString, STRINGS } from "../strings";
 import { USER_SCALE_MAX, USER_SCALE_MIN } from "../tokens/display-metrics";
+import { captionStore, useCaptions } from "../captions";
 import { SaveSettings } from "../save/SaveSettings";
+import { ShiftSharing } from "../online/ShiftSharing";
 import { useUi, useUiSelector } from "../ui-context";
+import { AccessibilitySettings } from "../access/AccessibilitySettings";
+import { PhotoOpenButton } from "../photo/PhotoOpenButton";
+import { RadioControl } from "../radio/Radio";
 import { ControlsScreen } from "./ControlsScreen";
+import { LanguageSetting } from "./LanguageSetting";
+import { Segmented } from "./Segmented";
 import {
+  DYNRES_PREFERENCE_CHOICES,
   PLOT_CARD_ACTIVATIONS,
   QUALITY_PRESETS,
   useUiIntents,
+  type DynresPreferenceChoice,
   type PlotCardActivation,
   type QualityPreset,
 } from "./intents";
@@ -28,51 +37,6 @@ function presetRank(preset: QualityPreset): number {
 }
 function nextPreset(preset: QualityPreset): QualityPreset {
   return QUALITY_PRESETS[Math.min(QUALITY_PRESETS.length - 1, presetRank(preset) + 1)] ?? preset;
-}
-
-function Segmented<T extends string>({
-  label,
-  options,
-  value,
-  names,
-  onPick,
-  testId,
-  isUnavailable,
-}: {
-  label: string;
-  options: readonly T[];
-  value: T;
-  names: Readonly<Record<T, string>>;
-  onPick: (next: T) => void;
-  testId: string;
-  /** Options the device cannot use: shown, focusable, announced as disabled, and ignored on activation. */
-  isUnavailable?: (option: T) => boolean;
-}): ReactElement {
-  return (
-    <div className={styles["field"]} role="radiogroup" aria-label={label} data-testid={testId}>
-      <span className={styles["fieldLabel"]}>{label}</span>
-      <span className={styles["segmented"]}>
-        {options.map((option) => {
-          const unavailable = isUnavailable?.(option) === true;
-          return (
-            <button
-              key={option}
-              type="button"
-              role="radio"
-              aria-checked={option === value}
-              aria-disabled={unavailable || undefined}
-              className={`${styles["seg"]} ${option === value ? styles["segOn"] : ""} ${unavailable ? styles["segOff"] : ""}`}
-              onClick={() => {
-                if (!unavailable) onPick(option);
-              }}
-            >
-              {names[option]}
-            </button>
-          );
-        })}
-      </span>
-    </div>
-  );
 }
 
 export function SettingsPanel(): ReactElement {
@@ -123,6 +87,15 @@ function SettingsList({
   const prefs = useUiPrefsStore();
   const quality = useUiPrefs((state) => state.quality);
   const plotCardMode = useUiPrefs((state) => state.plotCardMode);
+  const comfortPort = intents.comfort;
+  const resolutionPort = intents.fullResolution;
+  const [fullResolution, setFullResolution] = useState(() => resolutionPort?.get() ?? false);
+  const preferencePort = intents.dynresPreference;
+  // Read live: an unset preference follows the preset, and `quality` (selected above) re-renders on preset changes.
+  const [, setPreferenceTick] = useState(0);
+  const preference = preferencePort?.get() ?? "framerate";
+  const [comfort, setComfort] = useState(() => comfortPort?.get() ?? false);
+  const captionsOn = useCaptions((state) => state.enabled);
 
   return (
     <div className={styles["body"]}>
@@ -169,7 +142,41 @@ function SettingsList({
             <span className={styles["rowBlurb"]}>{S.reduceMotionHint}</span>
           </span>
         </label>
+        <label className={styles["check"]}>
+          <input
+            type="checkbox"
+            checked={captionsOn}
+            data-testid="settings-captions"
+            onChange={(event) => captionStore.setEnabled(event.target.checked)}
+          />
+          <span className={styles["checkText"]}>
+            <span className={styles["fieldLabel"]}>{S.captions}</span>
+            <span className={styles["rowBlurb"]}>{S.captionsHint}</span>
+          </span>
+        </label>
+        <LanguageSetting />
+        {comfortPort !== undefined ? (
+          <label className={styles["check"]}>
+            <input
+              type="checkbox"
+              checked={comfort}
+              data-testid="settings-comfort"
+              onChange={(event) => {
+                setComfort(event.target.checked);
+                comfortPort.set(event.target.checked);
+              }}
+            />
+            <span className={styles["checkText"]}>
+              <span className={styles["fieldLabel"]}>{S.comfort}</span>
+              <span className={styles["rowBlurb"]}>{S.comfortHint}</span>
+            </span>
+          </label>
+        ) : null}
       </section>
+
+      <AccessibilitySettings />
+
+      <PhotoOpenButton />
 
       <section className={styles["group"]} aria-label={S.audio}>
         <h3 className={styles["groupTitle"]}>{S.audio}</h3>
@@ -198,10 +205,47 @@ function SettingsList({
             </label>
           );
         })}
+        <RadioControl />
       </section>
 
       <section className={styles["group"]} aria-label={S.graphics}>
         <h3 className={styles["groupTitle"]}>{S.graphics}</h3>
+        {resolutionPort && (
+          <label className={styles["check"]}>
+            <input
+              type="checkbox"
+              checked={fullResolution}
+              data-testid="settings-full-resolution"
+              onChange={(event) => {
+                setFullResolution(event.target.checked);
+                resolutionPort.set(event.target.checked);
+              }}
+            />
+            <span className={styles["checkText"]}>
+              <span className={styles["fieldLabel"]}>{S.fullResolution}</span>
+              <span className={styles["rowBlurb"]}>{S.fullResolutionHint}</span>
+            </span>
+          </label>
+        )}
+        {preferencePort && (
+          <>
+            <Segmented<DynresPreferenceChoice>
+              label={S.dynresPreference}
+              options={DYNRES_PREFERENCE_CHOICES}
+              value={preference}
+              names={S.dynresPreferenceOptions}
+              testId="settings-dynres-preference"
+              isUnavailable={() => fullResolution}
+              onPick={(next) => {
+                preferencePort.set(next);
+                setPreferenceTick((tick) => tick + 1);
+              }}
+            />
+            <p className={styles["rowBlurb"]} data-testid="settings-dynres-preference-hint">
+              {fullResolution ? S.dynresPreferenceOff : S.dynresPreferenceHint}
+            </p>
+          </>
+        )}
         <Segmented<QualityPreset>
           label={S.quality}
           options={QUALITY_PRESETS}
@@ -251,6 +295,8 @@ function SettingsList({
           </button>
         </div>
       </section>
+
+      <ShiftSharing />
 
       <SaveSettings />
     </div>

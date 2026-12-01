@@ -220,6 +220,13 @@ export class DustReplayBatch {
   }
 }
 
+/**
+ * Rounded stroke ends (M4 fidelity, visual only; the ledger is untouched): the along range of a segment shifts by
+ * STROKE_END_ROUND * sqrt(hw^2 - side^2), a convex elliptical cap at the end and the matching bite at the start, so the
+ * segments of one sweep still tile exactly while the frontier of a sweep reads as a brush end, not a rectangle.
+ */
+export const STROKE_END_ROUND = 0.6;
+
 /** CPU reference of the atlas: executes batches with the arithmetic of the GPU pass. Tests and the verify page. */
 export class CpuAtlas {
   readonly width: number;
@@ -229,7 +236,11 @@ export class CpuAtlas {
   private readonly cellPx: number;
   private readonly older = new Uint8Array(CELL_COUNT);
 
-  constructor(readonly layout: AtlasLayout) {
+  /** `endRound`: STROKE_END_ROUND (the GPU pass); 0 reproduces the flat-ended W1-T06 prototype recordings. */
+  constructor(
+    readonly layout: AtlasLayout,
+    private readonly endRound: number = STROKE_END_ROUND,
+  ) {
     this.width = atlasWidth(layout);
     this.height = atlasHeight(layout);
     this.data = new Uint8Array(this.width * this.height * 4);
@@ -299,9 +310,10 @@ export class CpuAtlas {
           c = 0.5 + (hw - side) / ts;
           if (c > 1) c = 1;
         } else {
-          const along = wx * ax + wy * ay;
           const cr = wy * ax - wx * ay;
           side = cr < 0 ? -cr : cr;
+          const q = hw * hw - side * side;
+          const along = wx * ax + wy * ay - Math.fround(Math.sqrt(q > 0 ? q : 0) * this.endRound);
           const w1 = side + h < hw ? side + h : hw;
           const w0 = side - h > -hw ? side - h : -hw;
           const l1 = along + h < len ? along + h : len;

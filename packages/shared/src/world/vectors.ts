@@ -3,7 +3,7 @@
 //   code, same vectors), tools/balance-sim (threshold arithmetic)
 //
 // Small golden vectors for the integer arithmetic fixed by world/dust. They are NOT the V1 ledger vectors of
-// WDS section 4.5b (`packages/world/test/vectors/ledger-v1.json`, owned by terrain-dust-engineer); they pin only the
+// WDS section 4.5b (`packages/world/test/vectors/ledger-v1.json`, owned by terrain); they pin only the
 // formulas this contracts package defines. Changing a vector is a DUST_MODEL_VERSION change.
 
 /** Per-texel removal r = floor((depth16 * C + A/2) / A), raised to 1 when C >= LEDGER_MIN_COVERAGE_MM2 (and r was 0). */

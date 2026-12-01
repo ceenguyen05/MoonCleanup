@@ -1,6 +1,6 @@
 # assets/animations
 
-**Owner role:** `animation-engineer`
+**Owner role:** `animation`
 
 ## What goes here
 

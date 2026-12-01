@@ -92,6 +92,16 @@ export class CustodianMotion {
   shoulderR = 0;
   elbowL = 0;
   elbowR = 0;
+  /**
+   * Hands and shoulders beyond the sagittal swing (animator adapter only; the procedural motion leaves them 0):
+   * shoulder adduction (rad, toward the midline), wrist flexion (rad, forward) and grip (0 open .. 1 closed fist).
+   */
+  adductL = 0;
+  adductR = 0;
+  wristL = 0;
+  wristR = 0;
+  gripL = 0;
+  gripR = 0;
   /** Gait phase (strides, fractional part used) and the smoothed speed (m/s). */
   phase = 0;
   speed = 0;

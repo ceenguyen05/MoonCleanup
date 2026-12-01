@@ -109,7 +109,8 @@ it("builds the terrain layer graph and releases its feed binding", () => {
       normal: vec3(0, 1, 0),
       toWorldGradient: (slope) => vec3(slope.x, 0, slope.y),
     });
-    expect(result.fetches).toBe(8);
+    // Distance-blended field: 3 table fetches + 5 near taps + 4 far taps in the hand-over band.
+    expect(result.fetches).toBe(12);
     expect(result.thickness).toBeDefined();
     expect(result.slope).toBeDefined();
     expect(bound[0]).toBe(ground.layer.atlas);

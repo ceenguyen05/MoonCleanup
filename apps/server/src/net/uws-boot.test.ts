@@ -2,7 +2,7 @@
 // module path the server bundle uses (plain ESM import, no resolve hook) and open a real socket.
 //
 // Known failure while uWebSockets.js is pinned to v20.71.0: its ESM_wrapper.mjs imports a missing `./index.js`
-// (ERR_MODULE_NOT_FOUND). Fix: re-pin (see docs/agent-reports/M0-W1-T04-netcode-engineer.md). Do not weaken this test.
+// (ERR_MODULE_NOT_FOUND). Fix: re-pin. Do not weaken this test.
 
 import { describe, expect, it } from "vitest";
 

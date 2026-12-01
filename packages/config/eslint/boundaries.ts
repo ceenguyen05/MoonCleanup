@@ -297,13 +297,13 @@ export const environmentAgnosticTests: Restrictions = {
   syntax: [],
 };
 
-/** Coding standards (CLAUDE.md): no default exports in packages (apps and tool configs may need them). */
+/** Coding standards (project coding standards): no default exports in packages (apps and tool configs may need them). */
 export const noDefaultExportInPackages: Restrictions = {
   ...none(),
   syntax: [
     {
       selector: "ExportDefaultDeclaration",
-      message: "No default exports in packages (CLAUDE.md coding standards): use a named export.",
+      message: "No default exports in packages (project coding standards): use a named export.",
     },
   ],
 };

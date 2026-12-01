@@ -22,4 +22,13 @@ export {
   FLAT_LOOKUP_FETCHES,
   FLAT_LOOKUP_MAX_PLOTS,
 } from "./flat-lookup";
-export { DUST_SCENE_ID, DUST_SCENE_SITE, DustWorksite, type DustFeedPort } from "./dust-worksite";
+export { DUST_SCENE_ID, DUST_SCENE_SITE, DustWorksite, withFollow, type DustFeedPort } from "./dust-worksite";
+export { PlotOutlines } from "./plot-outlines";
+export {
+  DustMarks,
+  MARKS_MAX_VEHICLES,
+  MARKS_MAX_WALKERS,
+  type DustMarksFeed,
+  type MarkVehicleSample,
+  type MarkWalkerSample,
+} from "./marks";

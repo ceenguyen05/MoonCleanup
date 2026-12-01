@@ -70,12 +70,12 @@ describe("MomentsRig", () => {
     expect(pool.emitted).toBe(64);
   });
 
-  it("ignores another player's Stamp and the robots' (null credit)", () => {
+  it("draws every plot's Stamp (other players' and the robots' null credit too): it is plot-based", () => {
     const { rig, bus, fx } = setup(0);
     bus.emit("plot.polished", { plotId: 5 as PlotId, creditedSlot: 3 });
     bus.emit("plot.polished", { plotId: 5 as PlotId, creditedSlot: null });
-    expect(fx.liveCount()).toBe(0);
-    expect(rig.active).toBe(false);
+    expect(fx.liveCount()).toBe(2);
+    expect(rig.active).toBe(true);
   });
 
   it("a pour emits ticks for POUR_SECONDS, an own assay sale flashes, other sales do not", () => {
@@ -85,12 +85,14 @@ describe("MomentsRig", () => {
     const ticks = pool.emitted / 6;
     expect(ticks).toBeGreaterThan(8);
     expect(ticks).toBeLessThan(16);
-    bus.emit("cargo.sold", { source: "receiving_gate", actorSlot: 0 });
-    bus.emit("cargo.sold", { source: "assay_counter", actorSlot: 2 });
-    expect(fx.liveCount()).toBe(0);
+    bus.emit("cargo.sold", { source: "receiving_gate", actorSlot: 0 }); // own gate sale: a smaller flash
+    expect(fx.liveCount()).toBe(1);
+    bus.emit("cargo.sold", { source: "assay_counter", actorSlot: 2 }); // no peer port: not drawn
+    expect(fx.liveCount()).toBe(1);
     bus.emit("cargo.sold", { source: "assay_counter", actorSlot: 0 });
-    expect(fx.kind[0]).toBe(MOMENT_POUR);
-    expect(fx.z[0]).toBeCloseTo(-4 + 1.4, 5); // in front of the feet along the heading
+    expect(fx.liveCount()).toBe(2);
+    expect(fx.kind[1]).toBe(MOMENT_POUR);
+    expect(fx.z[1]).toBeCloseTo(-4 + 1.4, 5); // in front of the feet along the heading
   });
 
   it("a Railshot bursts immediately and keeps the layers active until the grains landed", () => {

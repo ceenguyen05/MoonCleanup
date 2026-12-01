@@ -1,4 +1,5 @@
-// Colyseus Schema of `ShiftState` (contract protocol/shift-state-schema v1.1,netcode.md section 4.4). Field ORDER is
+// Colyseus Schema of `ShiftState` (contract protocol/shift-state-schema v2 = v1.2 layout under PROTOCOL_VERSION 2,
+// netcode.md section 4.4). Field ORDER is
 // the wire contract (Schema field indexes follow declaration order): it mirrors SHIFT_STATE_SCHEMA_FIELDS and a test
 // compares names and types. Encode once for all clients: no StateView, patches only on frame ticks.
 //
@@ -47,6 +48,50 @@ export const PermissionsState = schema(
 );
 export type PermissionsState = InstanceType<typeof PermissionsState>;
 
+/**
+ * One placed Assembly Gun structure (a read-out row, not a contract field: appended to ShiftState AFTER the v1.1 fields so
+ * the contract field indexes are unchanged). Positions are float64 (moon-centred metres), directions float32, the settle
+ * progress is a u8 (0..255) so a settling piece patches at most 255 times. Keyed by `String(id)`.
+ */
+export const StructureState = schema(
+  {
+    id: t.uint32(),
+    piece: t.int16(),
+    finish: t.uint8(),
+    tint: t.uint8(),
+    px: t.float64(),
+    py: t.float64(),
+    pz: t.float64(),
+    fx: t.float32(),
+    fy: t.float32(),
+    fz: t.float32(),
+    ux: t.float32(),
+    uy: t.float32(),
+    uz: t.float32(),
+    flags: t.uint8(),
+    settle: t.uint8(),
+    author: t.int8(),
+    paid: t.uint32(),
+    height: t.float32(),
+  },
+  "Structure",
+);
+export type StructureState = InstanceType<typeof StructureState>;
+
+/** One open Clean-up Order (read-out row, keyed by `String(plotId)`); `serviceProgress` is the 0..1 progress as 0..100. */
+export const CleanupOrderState = schema(
+  { plotId: t.uint32(), flaggedBySlot: t.uint8(), serviceProgress: t.uint8() },
+  "CleanupOrder",
+);
+export type CleanupOrderState = InstanceType<typeof CleanupOrderState>;
+
+/** One Incident Report (read-out row, keyed by `String(reportId)`). */
+export const IncidentReportState = schema(
+  { reportId: t.uint32(), authorName: t.string(), structuresReverted: t.uint32() },
+  "IncidentReport",
+);
+export type IncidentReportState = InstanceType<typeof IncidentReportState>;
+
 export const ShiftStateSchemaClass = schema(
   {
     contractId: t.string(),
@@ -67,6 +112,19 @@ export const ShiftStateSchemaClass = schema(
     permissions: t.ref(PermissionsState),
     fulfilled: t.boolean(),
     nearParcelsCollected: t.uint8(),
+    /** Assembly Gun structures (additive read-out, after the contract fields; see StructureState). */
+    structures: t.map(StructureState),
+    /** Shine credit per contributor (key "0".."5" = slot, "6" = flock); absent = 0. Fed from `sim.shineReadout`. */
+    shineCredited: t.map("uint32"),
+    /** Roster extras from `sim.socialRoster()`. */
+    cleanupOrders: t.map(CleanupOrderState),
+    incidentReports: t.map(IncidentReportState),
+    serviceCallsLeft: t.uint8(),
+    /** Ending / Showcase from `sim.endingRuntime()` / `endingReadout()` (elapsed in seconds, 0.1 s steps). */
+    endingPhase: t.string(),
+    endingElapsedS: t.float32(),
+    showcaseOpen: t.boolean(),
+    beaconPoints: t.uint32(),
   },
   "ShiftState",
 );
@@ -92,6 +150,15 @@ export const SHIFT_STATE_CLASS_FIELDS = [
   ["permissions", "Permissions"],
   ["fulfilled", "boolean"],
   ["nearParcelsCollected", "uint8"],
+  ["structures", "map<Structure>"],
+  ["shineCredited", "map<uint32>"],
+  ["cleanupOrders", "map<CleanupOrder>"],
+  ["incidentReports", "map<IncidentReport>"],
+  ["serviceCallsLeft", "uint8"],
+  ["endingPhase", "string"],
+  ["endingElapsedS", "float32"],
+  ["showcaseOpen", "boolean"],
+  ["beaconPoints", "uint32"],
 ] as const;
 
 /** The sim surface `nearParcelsMask` reads (MoonRoomSim satisfies it). */

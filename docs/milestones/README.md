@@ -13,7 +13,7 @@
 | [M1](M1-mvp.md) | Playable pilot loop and core co-op/persistence/visual/motion work |
 | [M2](M2-v1-parity.md) | Whole-moon reference-system coverage |
 | [M3](M3-polish-launch.md) | Integrated polish and final validation; publication only when Cee chooses |
-| [M4](M4-post-launch.md) | Optional later ideas |
+| [M4](M4-post-launch.md) | Selected polish and enhancement backlog; tasks in [M4-tasks](M4-tasks.md) |
 
 Follow [continuous build](../handoff/WORKFLOW.md), MODEL_POLICY and REFERENCE_TARGET. Older task IDs/stages/waves are
 dependency labels, not stopping points. No per-wave commit, tag, formal planning file or owner sign-off requirement.

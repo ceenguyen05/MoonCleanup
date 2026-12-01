@@ -11,12 +11,17 @@ export const SUN_GLARE_RADIUS_DEG = 2.2;
 /** Scene-linear radiance of the disk after pre-exposure (FP16 safe, far above the bloom threshold). */
 export const SUN_DISK_RADIANCE = 260;
 
+/** Strength of the sunrise tint of the disk at full glint envelope (0 = off). Hue shifts only, radiance is unchanged. */
+export const SUN_SUNRISE_WARMTH = 0.85;
+
 export class SunDisk {
   readonly mesh: Mesh;
 
   private readonly geometry = new PlaneGeometry(1, 1);
   private readonly material: MeshBasicNodeMaterial;
   private readonly radiance = uniform(SUN_DISK_RADIANCE);
+  /** 0..1 warm tint of the first low light (thermal-glint sunrise, VT-M3-09). */
+  private readonly warmth = uniform(0);
 
   constructor() {
     const material = new MeshBasicNodeMaterial();
@@ -33,10 +38,12 @@ export class SunDisk {
       const limb = mix(float(0.4), float(1), mu);
       const edge = float(1).sub(smoothstep(0.96, 1.0, x));
       const disk = limb.mul(edge);
-      const skirt = pow(saturate(float(1).sub(r)), 5)
-        .mul(0.012)
-        .add(pow(saturate(float(1).sub(r.mul(r).mul(4))), 2).mul(0.02));
-      const colour = vec3(1.0, 0.97, 0.92);
+      // Glare skirt: kept tight and faint (airless-sky look pass 2026-11-19, was 0.012 / 0.02) so the bloom halo stays
+      // small and the disk itself reads as a crisp white coin on black.
+      const skirt = pow(saturate(float(1).sub(r)), 6)
+        .mul(0.004)
+        .add(pow(saturate(float(1).sub(r.mul(r).mul(9))), 2).mul(0.007));
+      const colour = mix(vec3(1.0, 0.97, 0.92), vec3(1.0, 0.8, 0.58), this.warmth.mul(SUN_SUNRISE_WARMTH));
       return vec4(colour.mul(disk.mul(this.radiance).add(skirt.mul(this.radiance))), 1);
     })();
     this.material = material;
@@ -44,6 +51,11 @@ export class SunDisk {
     this.mesh.name = "mc:sun-disk";
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = -9;
+  }
+
+  /** Sunrise warmth envelope (0..1). */
+  setWarmth(value: number): void {
+    this.warmth.value = value;
   }
 
   /** Places the quad at `direction * distanceM` (relative to the sky root) facing the camera. */

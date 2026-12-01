@@ -21,9 +21,11 @@ import type {
   Unsubscribe,
   WalletDeltaSource,
 } from "@moon-cleanup/shared";
+import { notifyRequisitionPing, notifyShineMilestone } from "../ui/shine";
 
 /** Highest rate the writer patches continuous slices (Cell gauge, Shine, day ring). Below the store's 15 Hz. */
-export const HUD_WRITE_HZ = 10;
+import { HUD_WRITE_HZ } from "./hud-rate";
+export { HUD_WRITE_HZ };
 
 /** Game-data facts the writer needs; loaded lazily by the app (never on the first-frame path). */
 export interface HudCatalog {
@@ -31,6 +33,8 @@ export interface HudCatalog {
   readonly toolIds: readonly string[];
   /** Base Dust Cell grams per tool, same order; used until the sim reports the real capacity. */
   readonly cellBaseGrams: readonly number[];
+  /** Holster slots by Holster Rig level (index 0 = no rig); absent: level + 1, at most 6 (suit-gear.json). */
+  readonly holsterSlotsByLevel?: readonly number[];
 }
 
 export interface HudWriterOptions {
@@ -40,6 +44,28 @@ export interface HudWriterOptions {
 }
 
 const HOLSTER_RIG = "gear.holster_rig";
+
+/** Holster slots per Holster Rig level from suit-gear.json (`holsterSlots` effect); index 0 = no rig = 1 slot. */
+export function holsterSlotsByLevel(data: {
+  readonly "suit-gear": {
+    readonly lines: readonly {
+      readonly id: string;
+      readonly levels: readonly { readonly effects: readonly object[] }[];
+    }[];
+  };
+}): number[] {
+  const line = data["suit-gear"].lines.find((l) => l.id === HOLSTER_RIG);
+  const out = [1];
+  for (const level of line?.levels ?? []) {
+    let slots = out[out.length - 1]! + 1;
+    for (const e of level.effects) {
+      const fx = e as { stat?: string; value?: number };
+      if (fx.stat === "holsterSlots" && typeof fx.value === "number") slots = fx.value;
+    }
+    out.push(Math.min(6, slots));
+  }
+  return out;
+}
 const cellLevelKey = (toolId: string): string => `cellLevel.${toolId}`;
 /** Notice merge keys (one live notice per kind). */
 const MERGE = {
@@ -118,6 +144,8 @@ export class HudWriter {
     this.cellCapGrams = 0;
     this.secondsToTerminator = -1;
     this.writtenCellKgCenti = -1;
+    this.writtenSlots = [];
+    this.writtenSlotCount = -1;
     this.running = false;
     this.dirtyShift = true;
     if (host === null) return;
@@ -193,7 +221,8 @@ export class HudWriter {
     const centi = Math.round(this.cellGrams / 10);
     if (!force && centi === this.writtenCellKgCenti) return;
     this.writtenCellKgCenti = centi;
-    const slotCount = (s.suitGear[HOLSTER_RIG] ?? 0) >= 1 ? 2 : 1;
+    const rigLevel = s.suitGear[HOLSTER_RIG] ?? 0;
+    const slotCount = Math.max(1, Math.min(6, cat.holsterSlotsByLevel?.[rigLevel] ?? rigLevel + 1));
     // Equipped tool first, then other owned tools in table order up to the slot count. The real Holster order is the
     // sim's (economy agent is adding Holster gating); this list is display-only.
     const order: number[] = [me.equippedTool];
@@ -213,7 +242,33 @@ export class HudWriter {
         cellLevel: clampCellLevel(level),
       };
     });
+    // A shift state arrives at the snapshot rate; an unchanged Holster must not hand the store a new array (it would
+    // re-render the Holster panel every write).
+    if (this.sameHolster(slots, slotCount)) return;
+    this.writtenSlots = slots;
+    this.writtenSlotCount = slotCount;
     dispatch({ type: "holster.set", patch: { slots, active: 0, slotCount } });
+  }
+
+  private writtenSlots: readonly UiHolsterSlot[] = [];
+  private writtenSlotCount = -1;
+
+  private sameHolster(slots: readonly UiHolsterSlot[], slotCount: number): boolean {
+    const prev = this.writtenSlots;
+    if (slotCount !== this.writtenSlotCount || slots.length !== prev.length) return false;
+    for (let i = 0; i < slots.length; i++) {
+      const a = slots[i]!;
+      const b = prev[i]!;
+      if (
+        a.toolId !== b.toolId ||
+        a.owned !== b.owned ||
+        a.cellKg !== b.cellKg ||
+        a.cellCapKg !== b.cellCapKg ||
+        a.cellLevel !== b.cellLevel
+      )
+        return false;
+    }
+    return true;
   }
 
   private writeDay(dispatch: (a: UiAction) => void): void {
@@ -286,6 +341,7 @@ export class HudWriter {
       }
       case "shine.milestone": {
         const p = event.payload;
+        notifyShineMilestone(p.pct / 100);
         dispatch({ type: "shine.set", patch: { milestonePct: p.pct } });
         dispatch({
           type: "notices.push",
@@ -326,6 +382,9 @@ export class HudWriter {
       }
       case "requisition.progress": {
         const p = event.payload;
+        // Every member's tracker pings in the room: only the local slot's own pings show (events without a slot: all).
+        if (p.actorSlot !== undefined && p.actorSlot !== me) return;
+        notifyRequisitionPing(p.pct / 100, p.itemId, null);
         dispatch({ type: "nextReq.set", patch: { itemId: p.itemId, fundedPct: p.pct, lastPingStep: p.pct } });
         dispatch({
           type: "notices.push",
@@ -334,6 +393,38 @@ export class HudWriter {
             textId: "notice.requisition_funded",
             params: { pct: p.pct },
             mergeKey: MERGE.funded,
+            actionId: null,
+          },
+        });
+        return;
+      }
+      case "suit.warning": {
+        // One notice per crossing for the own suit (the HUD meter and the audio cue carry the rest).
+        const p = event.payload;
+        if (p.actorSlot !== me) return;
+        dispatch({
+          type: "notices.push",
+          notice: {
+            priority: p.kind === "brownout" ? "action" : p.kind === "low" ? "progress" : "ambient",
+            textId: `notice.suit_${p.kind}`,
+            params: { pct: p.thresholdPct },
+            mergeKey: `hud.suit_${p.kind}`,
+            actionId: null,
+          },
+        });
+        return;
+      }
+      case "hazard.shower": {
+        // Room-wide: an early heads-up (take cover at an Outpost or in a vehicle) and an all-clear.
+        const p = event.payload;
+        if (p.phase === "started") return;
+        dispatch({
+          type: "notices.push",
+          notice: {
+            priority: p.phase === "incoming" ? "action" : "ambient",
+            textId: p.phase === "incoming" ? "notice.meteor_incoming" : "notice.meteor_clear",
+            params: { s: Math.round(p.leadS) },
+            mergeKey: "hud.meteor",
             actionId: null,
           },
         });

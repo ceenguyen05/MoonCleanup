@@ -19,11 +19,19 @@
       "textureFormat": "none"
     },
     "desk_duster": {
-      "file": "desk_duster.3da4d2191776.glb",
+      "file": "desk_duster.e5100bd5085f.glb",
       "class": "handTool",
-      "bytes": 44004,
-      "sha256": "3da4d21917763d8decb837bc231dc25ed08f18174651c100493f54d4135e20b2",
+      "bytes": 44480,
+      "sha256": "e5100bd5085ffa0aae888a74acc3d61adfcdea2b31016db5c9e85636fb7c4684",
       "source": "assets/models/tools/desk_duster.py",
+      "textureFormat": "none"
+    },
+    "ion_curtain": {
+      "file": "ion_curtain.24aa01c13eb7.glb",
+      "class": "handTool",
+      "bytes": 48288,
+      "sha256": "24aa01c13eb7c15f8309e0e0c38d8f930a18047ed5ce77d1be1358f13ed6720d",
+      "source": "assets/models/tools/ion_curtain.py",
       "textureFormat": "none"
     },
     "lane_broom": {
@@ -32,6 +40,14 @@
       "bytes": 47592,
       "sha256": "f9000e6a28d316c1e75cdb7338375571e6d106ab8a7607b9e00b994df8f185e7",
       "source": "assets/models/tools/lane_broom.py",
+      "textureFormat": "none"
+    },
+    "static_rake": {
+      "file": "static_rake.8731e2a1b26e.glb",
+      "class": "handTool",
+      "bytes": 51440,
+      "sha256": "8731e2a1b26ecd5026a983ab9c87c4524795111940957d7c90fd307361c3ca7f",
+      "source": "assets/models/tools/static_rake.py",
       "textureFormat": "none"
     }
   }

@@ -24,7 +24,9 @@ import { PLACEHOLDER_RIG, type RigProfile } from "./rig-profile";
 import { SphereFrame } from "./sphere-frame";
 import { BASE, StateMachine, UPPER, type StateInput } from "./state-machine";
 import { ToolLayer } from "./tool-layer";
-import { AIR, BOUNCE, LEAN, LOCO, TELEPORT_SNAP_M, TOOL } from "./tuning";
+import { AIR, BOUNCE, IDLE, LEAN, LOCO, TELEPORT_SNAP_M, TOOL } from "./tuning";
+
+const BREATH_PERIOD_S = 1 / IDLE.breathHz;
 
 /** Per-frame animation input (spec 3.3). Mutable, preallocated; filled by the caller. */
 export class AvatarAnimInput {
@@ -106,6 +108,11 @@ export class AvatarPose {
   /** Spine lean: pitch (forward +) and bank (right +), radians, before the 0.3/0.3/0.4 spine share. */
   leanPitch = 0;
   leanBank = 0;
+  /** Vertical (radial) velocity, m/s (+ up), from the input velocity in the tangent frame: viewmodel float / lag. */
+  vUp = 0;
+  /** Idle breathing: signed cycle value [-1, 1] and the idle-life weight 0..1 (already folded into pelvisY / lean). */
+  breath = 0;
+  idleWeight = 0;
 }
 
 /**
@@ -142,8 +149,11 @@ export function placeholderLegs(rig: RigProfile, leg: LegInput): void {
       plant = 1;
     } else {
       const u = (local - stance) / (1 - stance);
-      z = stride * stance * (u - 0.5);
-      y = lift * Math.sin(Math.PI * u);
+      // Match the backward ground velocity at toe-off and touchdown. The sole
+      // rolls through both reversals instead of switching direction in a frame.
+      z = stride * (stance * (u - 0.5) - u * (1 - u) * (1 - 2 * u));
+      const arc = Math.sin(Math.PI * u);
+      y = lift * arc * arc;
       plant = 0;
     }
     leg.sole[o] = side * rig.hipHalfWidthM;
@@ -155,6 +165,10 @@ export function placeholderLegs(rig: RigProfile, leg: LegInput): void {
     leg.hip[o + 2] = 0;
   }
 }
+
+/** Footstep strength at a crawl (the speed-scaled `footPlanted` value runs from here to 1 at lope speed). */
+const FOOT_STRENGTH_MIN = 0.25;
+const FOOT_INV_LOPE_MPS = 1 / LOCO.nodeSpeeds[3];
 
 // Per-update scalars shared by the animator's step methods (indices into AvatarAnimator.k).
 const K_DT = 0;
@@ -193,6 +207,10 @@ export class AvatarAnimator {
   private strafeTimer = 0;
   private prevPlant0 = 1;
   private prevPlant1 = 1;
+  /** Smoothed bank (rad), idle-life weight and breathing clock (s, wrapped per cycle). */
+  private bank = 0;
+  private idleW = 0;
+  private breathT = 0;
   /** Per-update scalars (K_*), so the step methods exchange no doubles through calls (AN-M1-09). */
   private readonly k = new Float64Array(20);
   private readonly io = this.k.subarray(K_IO0, K_IO0 + 8);
@@ -224,6 +242,8 @@ export class AvatarAnimator {
     this.airTime = 0;
     this.accelFwd = 0;
     this.strafeTimer = 0;
+    this.bank = 0;
+    this.idleW = 0;
   }
 
   /** Convenience wrapper (tests / cold callers). The module sets input.dt / moonRadiusM and calls `step`. */
@@ -272,6 +292,7 @@ export class AvatarAnimator {
     const r = frame.right;
     const k = this.k;
     k[K_VUP] = v[0]! * u[0]! + v[1]! * u[1]! + v[2]! * u[2]!;
+    pose.vUp = k[K_VUP]!;
     const vF = v[0]! * f[0]! + v[1]! * f[1]! + v[2]! * f[2]!;
     const vR = v[0]! * r[0]! + v[1]! * r[1]! + v[2]! * r[2]!;
     k[K_VF] = vF;
@@ -407,8 +428,32 @@ export class AvatarAnimator {
     let bank = k[K_S]! * yawRate * LEAN.bankPerSpeedYawRate;
     bank = bank < -LEAN.bankMaxRad ? -LEAN.bankMaxRad : bank > LEAN.bankMaxRad ? LEAN.bankMaxRad : bank;
     const grounded = input.grounded;
-    pose.leanPitch = (pitch + this.landing.torsoPitch) * (grounded ? 1 : 0.5);
-    pose.leanBank = grounded ? bank : 0;
+    // Bank eases in and out (a lope carve reads as a lean, not a per-frame twitch).
+    const bankTarget = grounded ? bank : 0;
+    this.bank += (bankTarget - this.bank) * (1 - Math.exp(-dt / LEAN.bankTauS));
+    // Idle life: suit breathing while standing still with no tool stroke, faded by locomotion / air / work.
+    const idleTarget =
+      grounded && this.sm.base === BASE.locomotion ? pose.loco1D[LOCO_IDLE]! * (1 - this.tool.sweepWeight) : 0;
+    const fade = dt / IDLE.fadeS;
+    const iw = this.idleW;
+    this.idleW =
+      idleTarget > iw
+        ? iw + fade > idleTarget
+          ? idleTarget
+          : iw + fade
+        : iw - fade < idleTarget
+          ? idleTarget
+          : iw - fade;
+    // Each slot starts at its own breath phase so a crew never breathes in unison.
+    if (this.updates === 0) this.breathT = (this.slot * 0.61) % BREATH_PERIOD_S;
+    this.breathT += dt;
+    if (this.breathT >= BREATH_PERIOD_S) this.breathT -= BREATH_PERIOD_S;
+    const breath = Math.sin(2 * Math.PI * IDLE.breathHz * this.breathT);
+    pose.breath = breath;
+    pose.idleWeight = this.idleW;
+    pose.leanPitch =
+      (pitch + this.landing.torsoPitch) * (grounded ? 1 : 0.5) + breath * IDLE.breathPitchRad * this.idleW;
+    pose.leanBank = this.bank;
   }
 
   private stepTool(input: AvatarAnimInput): void {
@@ -479,7 +524,7 @@ export class AvatarAnimator {
       const d = d0 > d1 ? d0 : d1;
       if (d > this.maxLockDriftM) this.maxLockDriftM = d;
     }
-    pose.pelvisY = pose.gaitBounceY + this.landing.offset + ikPelvis;
+    pose.pelvisY = pose.gaitBounceY + this.landing.offset + ikPelvis + pose.breath * IDLE.breathM * pose.idleWeight;
     // Footfall events on plant rising edges while grounded and moving.
     if (grounded && k[K_MOVING]! > 0.05) {
       if (leg.plant[0]! > 0.5 && this.prevPlant0 <= 0.5) this.emitFoot(0);
@@ -506,7 +551,10 @@ export class AvatarAnimator {
     e.x = rt[0]! + fr.right[0]! * t[o]! + fr.up[0]! * t[o + 1]! + fr.fwd[0]! * t[o + 2]!;
     e.y = rt[1]! + fr.right[1]! * t[o]! + fr.up[1]! * t[o + 1]! + fr.fwd[1]! * t[o + 2]!;
     e.z = rt[2]! + fr.right[2]! * t[o]! + fr.up[2]! * t[o + 1]! + fr.fwd[2]! * t[o + 2]!;
-    e.value = this.pose.gaitRate > 1 ? 1 : this.pose.gaitRate;
+    // Footstep strength 0..1 follows ground speed (a shuffle puffs, a lope kicks a plume), not the playback rate, which
+    // sits near 1 at every locomotion node.
+    const sp = this.k[K_S]! * FOOT_INV_LOPE_MPS;
+    e.value = FOOT_STRENGTH_MIN + (1 - FOOT_STRENGTH_MIN) * (sp > 1 ? 1 : sp);
   }
 }
 

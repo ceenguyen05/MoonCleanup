@@ -10,20 +10,22 @@ import type { GameData } from "@moon-cleanup/game-data";
 import {
   createUniformPlotAttributes,
   WorldDustLedger,
+  PlotAttributeTables,
   type DustCoverSpec,
   type IcoPlotGrid,
-  type PlotAttributeTables,
 } from "@moon-cleanup/world";
 import { createSimConfig } from "../config/sim-config";
 import { landingApronPlots } from "../room/landing-apron";
 import { BOREAL_STAND_IN_OUTPOSTS } from "../room/moon-room-sim";
+import { homeBasePlots } from "./base-plots";
 
 export interface RoomDustLedgerOptions {
   /** Tick rate of the room (default: the contract's). Dust numbers do not depend on it; it only has to be valid. */
   readonly tickHz?: number;
   /**
-   * Dust class and area per plot. Default: every plot Highland with real areas (see `defaultPlotAttributes`), until
-   * the per-plot class bake exists. Every host of one Contract must pass the same table.
+   * Dust class and area per plot. Default: every plot Highland with real areas, except the home base's plots, which are
+   * Empty (see `defaultPlotAttributes`), until the per-plot class bake exists. Every host of one Contract must pass the
+   * same table.
    */
   readonly attributes?: PlotAttributes;
   /** Ledger slots allocated up front (default 64). Hosts with a tick budget reserve what they expect to need. */
@@ -60,16 +62,28 @@ let defaultGrid: IcoPlotGrid | undefined;
 let defaultTables: PlotAttributeTables | undefined;
 
 /**
- * Class and area per plot when no bake is given: areas are real (about 60 ms once per grid, then cached), every
- * plot is Highland and none is Empty. The per-plot class bake (WDS section 3.2 step 8) replaces the class table;
- * saves keep working because a restore recounts every ledger against the levels in force.
+ * Class and area per plot when no bake is given: areas are real (about 60 ms once per grid, then cached), every plot is
+ * Highland, and the plots CleanUp Crew HQ and the Vehicle Yard stand on are Empty (`homeBasePlots`). The per-plot class
+ * bake (WDS section 3.2 step 8) replaces the class table; saves keep working because a restore recounts every ledger
+ * against the levels in force.
  */
-export function defaultPlotAttributes(grid: IcoPlotGrid): PlotAttributeTables {
+export function defaultPlotAttributes(
+  grid: IcoPlotGrid,
+  data: GameData,
+  outposts: readonly { readonly x: number; readonly y: number; readonly z: number }[] = BOREAL_STAND_IN_OUTPOSTS,
+): PlotAttributeTables {
   if (defaultTables === undefined || defaultGrid !== grid) {
     defaultTables = createUniformPlotAttributes(grid, DustClass.Highland);
     defaultGrid = grid;
   }
-  return defaultTables;
+  const home = outposts[0];
+  if (home === undefined) return defaultTables;
+  const w = data.world;
+  const classes = defaultTables.classes.slice();
+  for (const p of homeBasePlots(grid, home, w.compoundRings, w.landingApron.plotsPerOutpost, w.moonRadiusM)) {
+    classes[p] = DustClass.Empty;
+  }
+  return new PlotAttributeTables(classes, defaultTables.areas);
 }
 
 /** Dust level per DustClass code (index = code) from the game-data terrain table; Empty is 0. */
@@ -90,7 +104,7 @@ export function createRoomDustLedger(
 ): WorldDustLedger {
   return new WorldDustLedger({
     grid,
-    attributes: options.attributes ?? defaultPlotAttributes(grid),
+    attributes: options.attributes ?? defaultPlotAttributes(grid, data, options.outposts),
     dustLevelByClass: dustLevelsByClass(data, options.tickHz),
     initialCover: landingApronCover(grid, data, options.outposts),
     kgPerM2PerLevel: createSimConfig(data, { tickHz: options.tickHz }).dustKgPerM2PerLevel,

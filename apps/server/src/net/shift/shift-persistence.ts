@@ -45,6 +45,16 @@ export interface ShiftSimMeta {
   readonly bytes: Uint8Array;
 }
 
+/**
+ * The server extras section of the room header (header flag bit4): social state (incident reports, cleanup orders,
+ * nextReportId, service-call day) and meta-ending state (ending played / paid, Showcase flag, Beacon Run bests), which
+ * the sim META section has no slot for. Opaque bytes here; `ShiftCore.captureSharedExtras` writes them.
+ */
+export interface ShiftSimExtras {
+  readonly version: number;
+  readonly bytes: Uint8Array;
+}
+
 /** Small shared room state persisted in the room header blob next to the dust chunks (interim "room-v3" header). */
 export interface ShiftRoomState {
   /** Shared Shift wallet in lumens. */
@@ -61,14 +71,16 @@ export interface ShiftRoomState {
    * blanks those fields and the room is dirty when the signature changed (review N7: a META-only change such as a free
    * purchase or a holster swap is then written with the next checkpoint, not only with the next chunk / wallet change).
    *
-   * N6 (note, no migration): a SIM_CHECKPOINT_META_VERSION bump makes `restoreSharedMeta` refuse every stored section
-   * (`unsupported_version`), which silently drops all purchased gear while the header wallet is kept. The room logs it
-   * (shift-room.ts). Bumping the version needs a META reader for the old layout first.
+   * N6: a build that does not read the stored META version refuses the section (`unsupported_version`), which drops all
+   * purchased gear while the header wallet is kept; the room logs it (shift-room.ts). Versions 1 and 2 (large bases) are
+   * both read. A new version needs a META reader for the old layouts first.
    */
   readonly simMeta?: ShiftSimMeta;
+  /** The social + meta-ending extras section (see `ShiftSimExtras`); written next to `simMeta`, read back by the room. */
+  readonly simExtras?: ShiftSimExtras;
 }
 
-/** META v1 layout (packages/sim room/checkpoint.ts): u16 tickHz, u8 toolCount, u8 dayPhase, u32 hash, u32 tickLo, u32 tickHi. */
+/** META v1 and v2 layout start (packages/sim room/checkpoint.ts): u16 tickHz, u8 toolCount, u8 dayPhase, u32 hash, u32 tickLo, u32 tickHi. */
 const META_V1_DAY_PHASE_AT = 3;
 const META_V1_TICK_AT = 8;
 const META_V1_TICK_END = 16;
@@ -81,7 +93,8 @@ export const SHIFT_META_PROBE_INTERVAL_MS = 5000;
  * offsets against the real sim (shift-persistence-hardening.test.ts).
  */
 export function metaSignature(meta: ShiftSimMeta | undefined): Uint8Array | null {
-  if (meta === undefined || meta.version !== 1 || meta.bytes.byteLength < META_V1_TICK_END) return null;
+  if (meta === undefined || (meta.version !== 1 && meta.version !== 2) || meta.bytes.byteLength < META_V1_TICK_END)
+    return null;
   const sig = meta.bytes.slice();
   sig[META_V1_DAY_PHASE_AT] = 0;
   sig.fill(0, META_V1_TICK_AT, META_V1_TICK_END);
@@ -102,11 +115,19 @@ function sameState(a: ShiftRoomState, b: ShiftRoomState): boolean {
   return a.walletLm === b.walletLm && (a.nearParcelsMask ?? 0) === (b.nearParcelsMask ?? 0);
 }
 
+function sameBytes(a: Uint8Array | undefined, b: Uint8Array | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return sameSignature(a, b);
+}
+
 function copyState(s: ShiftRoomState): ShiftRoomState {
   if (s.nearParcelsMask === undefined) return { walletLm: s.walletLm };
-  return s.simMeta === undefined
-    ? { walletLm: s.walletLm, nearParcelsMask: s.nearParcelsMask }
-    : { walletLm: s.walletLm, nearParcelsMask: s.nearParcelsMask, simMeta: s.simMeta };
+  return {
+    walletLm: s.walletLm,
+    nearParcelsMask: s.nearParcelsMask,
+    ...(s.simMeta === undefined ? {} : { simMeta: s.simMeta }),
+    ...(s.simExtras === undefined ? {} : { simExtras: s.simExtras }),
+  };
 }
 
 /** Port of the room's dust storage. Implementations must not throw synchronously; rejected promises are logged. */
@@ -210,6 +231,9 @@ export class ShiftDustPersistence {
   private storedState: ShiftRoomState | null = null;
   private stateProvider: (() => ShiftRoomState) | undefined;
   private metaProvider: (() => ShiftSimMeta | undefined) | undefined;
+  private extrasProvider: (() => ShiftSimExtras | undefined) | undefined;
+  /** Extras bytes last written (or, before the first write, the extras the room started with). */
+  private savedExtras: Uint8Array | undefined;
   private savedState: ShiftRoomState | null = null;
   /** `metaSignature` of the META last written (or, before the first write, the META the room started with). */
   private savedMetaSig: Uint8Array | null = null;
@@ -239,9 +263,15 @@ export class ShiftDustPersistence {
    * Gives the persistence the room state to write with each checkpoint (read at write time; call after `restore`). A
    * state that differs from the last stored one makes the room dirty even with no dirty chunk: a header-only checkpoint is written.
    */
-  setStateProvider(provider: () => ShiftRoomState, metaProvider?: () => ShiftSimMeta | undefined): void {
+  setStateProvider(
+    provider: () => ShiftRoomState,
+    metaProvider?: () => ShiftSimMeta | undefined,
+    extrasProvider?: () => ShiftSimExtras | undefined,
+  ): void {
     this.stateProvider = provider;
     this.metaProvider = metaProvider;
+    this.extrasProvider = extrasProvider;
+    this.savedExtras = this.captureExtras()?.bytes;
     // Baseline: what is stored, or (a Contract never saved) the state the room starts with, so an untouched wallet never
     // makes a pristine room write a header.
     // A skipped legacy wallet keeps the stored header as the baseline, so the next checkpoint rewrites it as room-v2.
@@ -264,11 +294,28 @@ export class ShiftDustPersistence {
 
   /** Re-checks the META signature (throttled unless `force`); sets `metaDirty` when it differs from the saved one. */
   private probeMeta(nowMs: number, force: boolean): void {
-    if (this.metaProvider === undefined || this.metaDirty) return;
+    if ((this.metaProvider === undefined && this.extrasProvider === undefined) || this.metaDirty) return;
     if (!force && nowMs - this.lastMetaProbeMs < SHIFT_META_PROBE_INTERVAL_MS) return;
     this.lastMetaProbeMs = nowMs;
-    const sig = this.captureMetaSignature();
-    if (sig !== null && !sameSignature(sig, this.savedMetaSig)) this.metaDirty = true;
+    if (this.metaProvider !== undefined) {
+      const sig = this.captureMetaSignature();
+      if (sig !== null && !sameSignature(sig, this.savedMetaSig)) this.metaDirty = true;
+    }
+    if (!this.metaDirty && this.extrasProvider !== undefined) {
+      const extras = this.captureExtras();
+      // An unreadable capture (undefined) is "unknown", never a change: only a real difference marks the room dirty.
+      if (extras !== undefined && !sameBytes(extras.bytes, this.savedExtras)) this.metaDirty = true;
+    }
+  }
+
+  /** The current extras section; a throwing provider is logged and counts as "absent" (never throws on the tick path). */
+  private captureExtras(): ShiftSimExtras | undefined {
+    try {
+      return this.extrasProvider?.();
+    } catch (err) {
+      this.logger?.warn({ code: codeOf(err) }, "shift room extras capture failed; social / ending state not written");
+      return undefined;
+    }
   }
 
   private stateDirty(): boolean {
@@ -297,9 +344,12 @@ export class ShiftDustPersistence {
       walletLm = SHIFT_RESTORED_WALLET_MAX_LM;
     }
     const nearParcelsMask = stored.nearParcelsMask & 0xff;
-    return stored.simMeta === undefined
-      ? { walletLm, nearParcelsMask }
-      : { walletLm, nearParcelsMask, simMeta: stored.simMeta };
+    return {
+      walletLm,
+      nearParcelsMask,
+      ...(stored.simMeta === undefined ? {} : { simMeta: stored.simMeta }),
+      ...(stored.simExtras === undefined ? {} : { simExtras: stored.simExtras }),
+    };
   }
 
   /** Restores the stored chunks into the (fresh) ledger in time-budgeted slices. Never throws; a failure starts clean. */
@@ -387,7 +437,28 @@ export class ShiftDustPersistence {
     }
   }
 
-  /** The room failed to start: releases the lease WITHOUT writing anything (the stored rows stay untouched). */
+  /**
+   * Final checkpoint that must not be lost (Return to solo; the room loop is stopped). Resolves `true` once everything is
+   * stored; `false` when a write failed. Never releases the lease and never throws: on `false` the dirty marks stay, the
+   * lease watch stays, and the periodic checkpoints go on with their backoff. After `true` the caller releases (`abort`).
+   */
+  async saveFinal(nowMs: number, simTick: number): Promise<boolean> {
+    // A periodic write still in flight settles first: if it fails it re-marks its chunks, which this attempt then writes.
+    if (this.saving !== null) await this.saving;
+    // Second pass: state that changed while the first one was being written (the social layer is not tick-driven). It
+    // writes nothing when nothing changed.
+    for (let pass = 0; pass < 2; pass++) {
+      const failures = this.counters.saveFailures;
+      await this.save(nowMs, simTick);
+      if (this.counters.saveFailures !== failures || this.ledger.dirtyChunkCount > 0) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Releases the lease WITHOUT writing anything (the stored rows stay untouched): the room failed to start, or
+   * `saveFinal` already stored everything.
+   */
   async abort(): Promise<void> {
     this.unsubscribe?.();
     this.unsubscribe = undefined;
@@ -430,7 +501,8 @@ export class ShiftDustPersistence {
           state !== undefined &&
           (this.savedState === null ||
             !sameState(state, this.savedState) ||
-            (sig !== null && !sameSignature(sig, this.savedMetaSig)));
+            (sig !== null && !sameSignature(sig, this.savedMetaSig)) ||
+            (state.simExtras !== undefined && !sameBytes(state.simExtras.bytes, this.savedExtras)));
         if (chunks.length === 0 && !stateChanged) return;
         let written: Promise<void>;
         try {
@@ -442,6 +514,7 @@ export class ShiftDustPersistence {
           () => {
             if (state !== undefined) this.savedState = copyState(state);
             if (sig !== null) this.savedMetaSig = sig;
+            if (state?.simExtras !== undefined) this.savedExtras = state.simExtras.bytes;
             this.metaDirty = false;
             this.counters.saves++;
             this.counters.chunksWritten += chunks.length;
@@ -474,7 +547,15 @@ export class ShiftDustPersistence {
     const out: StoredDustChunk[] = [];
     const base = this.stateProvider?.();
     const meta = base === undefined || base.nearParcelsMask === undefined ? undefined : this.metaProvider?.();
-    const state = base === undefined || meta === undefined ? base : { ...base, simMeta: meta };
+    const extras = base === undefined || base.nearParcelsMask === undefined ? undefined : this.captureExtras();
+    const state =
+      base === undefined || (meta === undefined && extras === undefined)
+        ? base
+        : {
+            ...base,
+            ...(meta === undefined ? {} : { simMeta: meta }),
+            ...(extras === undefined ? {} : { simExtras: extras }),
+          };
     let spentMs = 0;
     let sliceStart = performance.now();
     this.counters.encodeSlices++;

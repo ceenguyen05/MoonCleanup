@@ -319,6 +319,15 @@ export class TrundlePredictor {
     return true;
   }
 
+  /**
+   * Driver multipliers the room applies to this member (`MemberModifiers.vehicleSpeedMult` / `vehicleBoostMeterMult`,
+   * Driver Certification / Comfort Seat), so prediction matches the worker. Both default to 1.
+   */
+  setDriverMults(speedMult: number, boostCapMult: number): void {
+    this.intent.speedMult = speedMult > 0 ? speedMult : 1;
+    this.intent.boostCapMult = boostCapMult > 0 ? boostCapMult : 1;
+  }
+
   /** The driver's standing point (handle) of a sampled pose into `out[0..2]`. */
   handleOf(pose: VehicleCameraPose, out: Float64Array): void {
     out[0] = pose.px - pose.fx * this.handleBackM;

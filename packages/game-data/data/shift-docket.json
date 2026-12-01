@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "issueEveryActiveS": 1800,
+  "maxPerDay": 8,
+  "startAfter": "probation",
+  "goalsPerDocket": 3,
+  "goalRewardIncomeMinutes": 0.5,
+  "fullDocketBonusIncomeMinutes": 1,
+  "tierSteps": 3,
+  "tierTargetScale": 2,
+  "tierRewardScale": 1.5,
+  "rotateTemplates": true,
+  "stageBaseIncome": [
+    { "fromShineFrac": 0, "lmPerH": 40000 },
+    { "fromShineFrac": 0.001, "lmPerH": 400000 },
+    { "fromShineFrac": 0.01, "lmPerH": 1000000 },
+    { "fromShineFrac": 0.05, "lmPerH": 2000000 },
+    { "fromShineFrac": 0.1, "lmPerH": 4000000 },
+    { "fromShineFrac": 0.25, "lmPerH": 6500000 },
+    { "fromShineFrac": 0.5, "lmPerH": 8000000 },
+    { "fromShineFrac": 0.75, "lmPerH": 9500000 }
+  ],
+  "templates": [
+    {
+      "id": "docket.stamp_near_early",
+      "type": "stampPlotsNear",
+      "stageMinShine": 0,
+      "stageMaxShine": 0.25,
+      "amount": { "base": 4, "factor": 2 }
+    },
+    {
+      "id": "docket.stamp_near_late",
+      "type": "stampPlotsNear",
+      "stageMinShine": 0.1,
+      "stageMaxShine": 1,
+      "amount": { "base": 12, "factor": 4 }
+    },
+    {
+      "id": "docket.stamp_steep",
+      "type": "stampSteepByHand",
+      "stageMinShine": 0.05,
+      "stageMaxShine": 1,
+      "amount": { "base": 2, "factor": 1 }
+    },
+    {
+      "id": "docket.deliver_machines",
+      "type": "deliverToMachines",
+      "stageMinShine": 0.01,
+      "stageMaxShine": 1,
+      "amount": { "base": 400, "factor": 300 }
+    },
+    {
+      "id": "docket.visit_outpost",
+      "type": "visitOutpost",
+      "stageMinShine": 0,
+      "stageMaxShine": 1,
+      "amount": { "base": 1, "factor": 0 },
+      "tiers": 1
+    },
+    {
+      "id": "docket.find_stray_cargo",
+      "type": "findStrayCargo",
+      "stageMinShine": 0,
+      "stageMaxShine": 0.5,
+      "amount": { "base": 3, "factor": 1 }
+    },
+    {
+      "id": "docket.resite_roosts",
+      "type": "resiteRoosts",
+      "stageMinShine": 0.01,
+      "stageMaxShine": 1,
+      "amount": { "base": 1, "factor": 1 }
+    },
+    {
+      "id": "docket.work_front_plots",
+      "type": "workFrontPlots",
+      "stageMinShine": 0.01,
+      "stageMaxShine": 1,
+      "amount": { "base": 10, "factor": 5 }
+    },
+    {
+      "id": "docket.beacon_run",
+      "type": "beaconRun",
+      "stageMinShine": 0.1,
+      "stageMaxShine": 1,
+      "amount": { "base": 1, "factor": 0 },
+      "tiers": 1
+    }
+  ]
+}

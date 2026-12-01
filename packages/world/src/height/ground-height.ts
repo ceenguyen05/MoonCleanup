@@ -15,7 +15,7 @@
 //            the wavelength), smoothstep-weighted trilinear. 3D instead of face space so it has no cube seams.
 //   hash     PCG-style 32-bit integer hash (pcgHash); identical in JS (Math.imul) and TSL (uint ops).
 //   pads     detail amplitude x 0 within the outpost pad radius, smoothstep over the blend ring.
-// Detail numbers are [R] defaults (look owned by technical-artist); they are data, passed in, never hard-coded at call
+// Detail numbers are [R] defaults (look owned by art); they are data, passed in, never hard-coded at call
 // sites.
 
 import type { UnitDirection } from "@moon-cleanup/shared";

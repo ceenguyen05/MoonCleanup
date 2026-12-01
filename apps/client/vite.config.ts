@@ -4,12 +4,24 @@
 // `vite --port <5173+N>` in the package script.
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
+import { basisWorker } from "./vite/basis-worker.ts";
+import { deploymentPolicy } from "./vite/deployment-policy.ts";
+import { preloadHints } from "./vite/preload-hints.ts";
 import { terrainAssets } from "./vite/terrain-assets.ts";
 
 export default defineConfig({
   envPrefix: "VITE_",
   // Serves and ships the baked terrain from assets/terrain (manifest + hashed payloads only), M0-W3-T06.
-  plugins: [terrainAssets(fileURLToPath(new URL("../../", import.meta.url)))],
+  // preloadHints: index.html resource hints for the terrain cube, early GLBs and the Basis transcoder (load-path audit).
+  plugins: [
+    deploymentPolicy(),
+    basisWorker(),
+    terrainAssets(fileURLToPath(new URL("../../", import.meta.url))),
+    preloadHints(
+      fileURLToPath(new URL("../../", import.meta.url)),
+      fileURLToPath(new URL("./public/", import.meta.url)),
+    ),
+  ],
   build: {
     outDir: "dist",
     // Default: no source maps in dist (Vercel publishes all of dist, so any .map would be publicly fetchable).

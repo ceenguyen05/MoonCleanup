@@ -5,9 +5,9 @@
 // Hierarchy: `object` (caller: feet position + tangent frame) > yaw group (heading) > body (bob, lean, roll) >
 // LOD meshes and anchors. `handAnchor` follows the right forearm rotation so the tool stays in the glove.
 
-import { Group, LOD, Mesh, Object3D, type Vector3 } from "three/webgpu";
+import { Group, LOD, Mesh, Object3D, Vector3 } from "three/webgpu";
 import type { AssetSocket, LoadedAsset } from "./assets";
-import { createShading, type CustodianMaterial, type CustodianShading } from "./material";
+import { createShading, WRIST_FROM_HAND, type CustodianMaterial, type CustodianShading } from "./material";
 import { CustodianMotion } from "./motion";
 import { playerSlot, PLAYER_COLORS, srgbHexToLinear } from "./palette";
 
@@ -20,6 +20,13 @@ export const DUSTER_CULL_M = 40;
 const PALM_CLASS = 1;
 const BROOM_CLASS = 3;
 const BAR_CLASS = 4;
+const COMB_CLASS = 5;
+const CURTAIN_CLASS = 6;
+/**
+ * Held-tool shift in the hand frame (x toward the body centre, metres) per tool class: the Lane Broom's T-bar sits
+ * off-centre in the right glove so the left glove has room on the bar's inner end. Contacts include it.
+ */
+export const TOOL_GRIP_OFFSET_X: readonly number[] = [0, 0, 0, 0, 0.05, 0, 0, 0];
 
 export interface BlockoutCustodianOptions {
   readonly custodian: LoadedAsset;
@@ -74,6 +81,8 @@ export class BlockoutCustodian {
   private readonly hand: AssetSocket;
   private readonly elbowR: Vector3;
   private readonly shoulderR: Vector3;
+  /** Right wrist pivot (derived from the hand socket). */
+  private readonly wristR = new Vector3();
 
   constructor(options: BlockoutCustodianOptions) {
     const { custodian, duster, material } = options;
@@ -99,6 +108,8 @@ export class BlockoutCustodian {
     this.hand = socket(custodian, "socket_hand_R");
     this.elbowR = socket(custodian, "pivot_elbow_R").position;
     this.shoulderR = socket(custodian, "pivot_shoulder_R").position;
+    const hp = this.hand.position;
+    this.wristR.set(hp.x + WRIST_FROM_HAND[0], hp.y + WRIST_FROM_HAND[1], hp.z + WRIST_FROM_HAND[2]);
     const tag = socket(custodian, "socket_nametag");
     this.nameTagAnchor.name = "mc:custodian-nametag";
     this.nameTagAnchor.position.copy(tag.position);
@@ -114,7 +125,8 @@ export class BlockoutCustodian {
     for (const [cls, asset] of assets) {
       const tool = new LOD();
       tool.name = `mc:tool-${asset.id}`;
-      const long = cls === BROOM_CLASS || cls === BAR_CLASS;
+      // Long-handled tools (broom, bar, comb, curtain) keep detail and stay visible farther out.
+      const long = cls === BROOM_CLASS || cls === BAR_CLASS || cls === COMB_CLASS || cls === CURTAIN_CLASS;
       asset.levels.forEach((geometry, i) => {
         const mesh = new Mesh(geometry, material.material);
         mesh.name = `mc:tool-${asset.id}-lod${i}`;
@@ -122,12 +134,14 @@ export class BlockoutCustodian {
         const d = DUSTER_LOD_DISTANCES[i] ?? 8 * i;
         tool.addLevel(mesh, long ? d * 4 : d, 0.1);
       });
+      const shift = TOOL_GRIP_OFFSET_X[cls] ?? 0;
+      tool.position.x = shift;
       tool.addLevel(new Object3D(), long ? DUSTER_CULL_M * 2 : DUSTER_CULL_M, 0.1);
       tool.visible = false;
       this.handAnchor.add(tool);
       this.tools.set(cls, tool);
       const contact = asset.sockets.get("socket_contact");
-      if (contact !== undefined) this.contacts.set(cls, contact.position);
+      if (contact !== undefined) this.contacts.set(cls, contact.position.clone().setX(contact.position.x + shift));
     }
     this.tool = this.tools.get(PALM_CLASS) ?? null;
     const palmContact = this.contacts.get(PALM_CLASS);
@@ -212,26 +226,48 @@ export class BlockoutCustodian {
     arms.y = m.shoulderR;
     arms.z = m.elbowL;
     arms.w = m.elbowR;
-    // Right hand: the shader's forearm transform (about the elbow, then the shoulder; forward = negative about X).
+    const hands = this.shading.hands;
+    hands.x = m.wristL;
+    hands.y = m.wristR;
+    hands.z = m.gripL;
+    hands.w = m.gripR;
+    const add = this.shading.adduct;
+    add.x = m.adductL;
+    add.y = m.adductR;
+    // Right wrist: the shader's forearm transform (about the elbow, then the shoulder; forward = negative about X),
+    // then the shoulder adduction about the forward axis.
     const e = this.elbowR;
     const sh = this.shoulderR;
+    const w = this.wristR;
     const h = this.hand.position;
     let c = Math.cos(-m.elbowR);
     let s = Math.sin(-m.elbowR);
-    let y = h.y - e.y;
-    let z = h.z - e.z;
+    let y = w.y - e.y;
+    let z = w.z - e.z;
     let y2 = y * c - z * s + e.y - sh.y;
     let z2 = y * s + z * c + e.z - sh.z;
     c = Math.cos(-m.shoulderR);
     s = Math.sin(-m.shoulderR);
-    y = y2 * c - z2 * s + sh.y;
+    y = y2 * c - z2 * s;
     z = y2 * s + z2 * c + sh.z;
+    const x0 = w.x - sh.x;
+    c = Math.cos(m.adductR);
+    s = Math.sin(m.adductR);
+    const wx = x0 * c - y * s + sh.x;
+    const wy = x0 * s + y * c + sh.y;
+    // Tool hand: the socket hangs off the wrist at the hand orientation (shoulder + elbow + wrist about X). The held
+    // tool ignores the adduction roll (two-handed tools are aimed by the poser; the closed glove hides the twist).
+    const phi = m.shoulderR + m.elbowR + m.wristR;
+    c = Math.cos(-phi);
+    s = Math.sin(-phi);
+    const dy = h.y - w.y;
+    const dz = h.z - w.z;
     const hp = this.handAnchor.position;
-    hp.x = h.x;
-    hp.y = y;
-    hp.z = z;
-    // Orientation: rotation about X by -(shoulder + elbow), then the socket's bind rotation.
-    const half = -0.5 * (m.shoulderR + m.elbowR);
+    hp.x = wx + h.x - w.x;
+    hp.y = wy + dy * c - dz * s;
+    hp.z = z + dy * s + dz * c;
+    // Orientation: rotation about X by -(shoulder + elbow + wrist), then the socket's bind rotation.
+    const half = -0.5 * phi;
     const ax = Math.sin(half);
     const aw = Math.cos(half);
     const q = this.hand.quaternion;

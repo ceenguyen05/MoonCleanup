@@ -14,9 +14,9 @@
     {
       "id": "gear.hop_pack",
       "levels": [
-        { "costLm": 2500, "effects": [{ "stat": "hopBursts", "op": "add", "value": 1 }] },
-        { "costLm": 10000, "effects": [{ "stat": "hopBursts", "op": "add", "value": 2 }] },
-        { "costLm": 38000, "effects": [{ "stat": "hopBursts", "op": "add", "value": 3 }] }
+        { "costLm": 2500, "effects": [{ "stat": "hopBursts", "op": "add", "value": 2 }] },
+        { "costLm": 10000, "effects": [{ "stat": "hopBursts", "op": "add", "value": 3 }] },
+        { "costLm": 38000, "effects": [{ "stat": "hopBursts", "op": "add", "value": 4 }] }
       ]
     },
     {

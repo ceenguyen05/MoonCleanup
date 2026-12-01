@@ -1,4 +1,7 @@
-// @contract audio/cues v1.1
+// @contract audio/cues v1.2
+// v1.2 (additive): the 52 extension cues of ./cues-ext (ext tools/suit/travel, v2 vehicle recipes, robots, logistics,
+// production, building) are folded into AudioCueParamMap / AUDIO_CUE_DEFS / AUDIO_CUE_IDS. `AUDIO_CUE_IDS_CORE` and
+// `AudioCueIdCore` keep the original v1 set. Consumers: apps/client/src/audio drops its local registries.
 // @consumers apps/client/src/audio (implements cue playback, the mix buses, voice limits and the event-to-cue wiring),
 //   apps/client/src/{gameplay,ui,visuals} (play cues directly for non-event sounds such as Clock In), tools/audio-pack
 //   (asset manifest: one entry per cue id), this package's events/gameplay (event names used by AUDIO_EVENT_CUES)
@@ -22,6 +25,7 @@
 
 import type { EventName } from "../events";
 import type { Metres } from "../units";
+import { AUDIO_CUE_DEFS_EXT, AUDIO_CUE_IDS_EXT, type AudioCueIdExt, type AudioCueParamMapExt } from "./cues-ext";
 
 // ---- Buses and channels -------------------------------------------------------------------------------------------
 
@@ -118,7 +122,7 @@ export type MusicSet = (typeof MUSIC_SETS)[number];
  * Cue id -> the parameters it takes beyond `AudioCueParams`. Every name below is a 0..1 float unless its type says
  * otherwise. `unknown` means "no extra parameters". Parameter meaning follows audio-direction section 2.
  */
-export interface AudioCueParamMap {
+export interface AudioCueParamMap extends AudioCueParamMapExt {
   // Hand tools (bus tools; contact channel for the own tool, suit relay for others').
   /** Sweep loop. `speed01` drives swirl rate and gain, `grime01` the grime/clean timbre, `fill01` the Cell hiss pitch. */
   "tool.sweep": {
@@ -222,8 +226,11 @@ export interface AudioCueParamMap {
   "music.stinger_fulfilled": unknown;
 }
 
-/** Identifier of an audio cue. */
+/** Identifier of an audio cue (the v1 catalog plus the v1.2 extension cues of ./cues-ext). */
 export type AudioCueId = keyof AudioCueParamMap;
+
+/** The original v1 cue ids (everything except the v1.2 extension set). */
+export type AudioCueIdCore = Exclude<AudioCueId, AudioCueIdExt>;
 
 /** What a caller passes to play cue `K`: the common parameters plus the cue's own. */
 export type AudioCuePlay<K extends AudioCueId> = AudioCueParams & AudioCueParamMap[K];
@@ -821,10 +828,11 @@ export const AUDIO_CUE_DEFS = {
     cooldownMs: 500,
     maxDistanceM: null,
   },
+  ...AUDIO_CUE_DEFS_EXT,
 } as const satisfies Record<AudioCueId, AudioCueDef>;
 
-/** The cue catalog: every cue id exactly once (audio-pack builds one manifest entry per id). */
-export const AUDIO_CUE_IDS = [
+/** The v1 cue ids, each exactly once (the client's `CUE_RECIPES` table is keyed by exactly these). */
+export const AUDIO_CUE_IDS_CORE = [
   "tool.sweep",
   "cell.fill_hiss",
   "cell.near_full",
@@ -888,7 +896,10 @@ export const AUDIO_CUE_IDS = [
   "music.stinger_unlock",
   "music.stinger_shine",
   "music.stinger_fulfilled",
-] as const satisfies readonly AudioCueId[];
+] as const satisfies readonly AudioCueIdCore[];
+
+/** The cue catalog: every cue id exactly once (audio-pack builds one manifest entry per id). */
+export const AUDIO_CUE_IDS = [...AUDIO_CUE_IDS_CORE, ...AUDIO_CUE_IDS_EXT] as const satisfies readonly AudioCueId[];
 
 // ---- Event wiring -------------------------------------------------------------------------------------------------
 

@@ -85,3 +85,44 @@ export function dominantAxis(x: number, y: number, z: number): 0 | 1 | 2 {
  * plain terrain, 2 about 1.4 ms less; the grazing-view fade already removes detail where 8 would help.
  */
 export const TERRAIN_DETAIL_ANISOTROPY = 2;
+
+/**
+ * Opposition surge / heiligenschein (VT-M3-01): albedo gain around the antisolar point as seen from the camera. `core` is
+ * the peak extra gain inside `coreCos` (about 3 degrees), `skirt` a broader smooth shoulder out to `skirtCos` (about 8.5
+ * degrees); together about +25 % at the peak, fading smoothly to 0. Dust surges more than clean ground (`cleanShare`).
+ */
+export const OPPOSITION_SURGE = {
+  enabled: true,
+  core: 0.14,
+  skirt: 0.11,
+  coreCos: Math.cos((3.5 * Math.PI) / 180),
+  skirtCos: Math.cos((8.5 * Math.PI) / 180),
+  cleanShare: 0.6,
+} as const;
+
+/**
+ * Clean / dust hue contrast of the game terrain (visual review 2026-11-19): swept ground is a cool ivory with a hair of
+ * cyan, dust a warm umber-grey (the Grimy umber / Polished ivory state language of visual-target.md, at ground scale).
+ * Luma-normalised (Rec.709 = 1), so the calibrated albedos stay as they are; only the hue moves.
+ */
+export const TERRAIN_CLEAN_TINT = lumaOne([0.9, 1.0, 1.12]);
+// M4 fidelity (2026-11-20): with the darker dust (ALBEDO_GRIME 0.036) the old warmth (1.17 / 1.0 / 0.78) read neutral grey
+// in game (rgb 104,103,104 at luma 101), so the umber is pushed further to keep the warm-dust / cool-clean contrast.
+export const TERRAIN_GRIME_TINT = lumaOne([1.42, 1.0, 0.55]);
+
+/**
+ * Mid-distance regolith mottling (visual review 2026-11-19): ALU value noise, no texture fetch, two octaves in cells of
+ * the period (`cells` per REGOLITH_PERIOD_M, so the wrap never shows). Each octave fades out by the LONG axis of the pixel
+ * footprint (`fadeCells` of its cell size), so it never aliases into along-view streaks; past the last fade the branch
+ * skips it entirely. `albedo`: tone swing (+- albedo / 2); `amplitudeM`: relief for an analytic-gradient normal.
+ */
+export const MOTTLE = {
+  fine: { cells: 2560, albedo: 0.14, amplitudeM: 0 },
+  coarse: { cells: 800, albedo: 0.18, amplitudeM: 0.16 },
+  fadeCells: [0.18, 0.55],
+} as const;
+
+function lumaOne(rgb: readonly [number, number, number]): readonly [number, number, number] {
+  const l = rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+  return [rgb[0] / l, rgb[1] / l, rgb[2] / l];
+}

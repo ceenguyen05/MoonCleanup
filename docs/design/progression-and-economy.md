@@ -185,6 +185,7 @@ Area rate = width × cruise speed × 0.8 coverage ÷ passes (Moon mix). The duty
 
 **Motor Pool parts:**
 - **Motor Pool** 1,000 LM (garage; recalls, stores and upgrades any vehicle; **includes one Dump Plate**). v1 double-counted that Dump Plate in the Trundle step; the opening now costs 3,100 (Motor Pool + Trundle). *Retuned 2026-11-14 (M1-W2-T05 balance review): Trundle 1,800 → 2,100 so the nominal efficient solo first Roost clears the 1.5 h floor (1.47 → 1.54 h); Trundle stays in band at 1.16 h. The MVP slice has the Motor Pool pre-built, so only the Trundle price applies there.*
+  *Retuned 2026-11-19 (M1-W8-T03 pacing pass): Roost base price 4,500 → 6,000 (robots.json `roost.basePriceLm` + build-pieces `piece.roost`; #2 6,900, #3 7,935). At 4,500 the solo first Roost sat on the band floor (nominal 1.54 h, Monte Carlo P10 1.43 h, below 1.5 h). Income after the Trundle arrives in lumpy haul payouts, so 5,000 and 5,500 did not move it (1.54 / 1.56 h); 6,000 lands at nominal 1.64 h, P10/P50/P90 1.57 / 1.73 / 2.01 h, 4 players 0.75 h (< 1 h). Ratio: about 2.9× the Trundle, roughly 29 min of Trundle-era income. Open issue: the v1.0 derivation (§ Roost at 2.0 h, 4,700 with rail allowance) predates this and will run later; recheck when the v1.0 simulator lands.*
 - Extra **Dump Plate** 200 (unload pad; a Dump Plate placed against a Gate pays directly).
 - **Dust Vault** 1,500 (20 t buffer; outputs Puck Stacks to a rail or through a Bale Chute face into an adjacent Gate).
 

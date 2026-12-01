@@ -13,6 +13,7 @@ import {
   type AudioCueParamMap,
   type AudioCuePlay,
 } from "./cues";
+import { AUDIO_CUE_IDS_EXT } from "./cues-ext";
 
 describe("audio cue catalog v1", () => {
   it("lists every cue id once, in step with the definitions", () => {
@@ -41,7 +42,7 @@ describe("audio cue catalog v1", () => {
   });
 
   it("names every cue <domain>.<name> in lower snake case", () => {
-    for (const id of AUDIO_CUE_IDS) expect(id).toMatch(/^[a-z]+\.[a-z][a-z_]*$/);
+    for (const id of AUDIO_CUE_IDS) expect(id).toMatch(/^[a-z0-9_]+\.[a-z][a-z0-9_]*$/);
   });
 
   it("routes every cue to a known bus and channel with sane limits", () => {
@@ -67,7 +68,9 @@ describe("audio cue catalog v1", () => {
       if (def.bus === "voice") expect(def.priority).toBe(1);
       if (def.bus === "ui") expect(def.maxDistanceM).toBeNull();
       // Nothing is heard from far away: relay cues stay within 25 m except the Railshot charge.
-      if (def.channel === "relay" && id !== "railshot.charge") expect(def.maxDistanceM).toBeLessThanOrEqual(25);
+      // (The v1.2 extension cues carry their own ranges, up to 40 m for robots.)
+      if (def.channel === "relay" && id !== "railshot.charge" && !(AUDIO_CUE_IDS_EXT as readonly string[]).includes(id))
+        expect(def.maxDistanceM).toBeLessThanOrEqual(25);
       if (def.channel === "ground") expect(def.maxDistanceM ?? 60).toBeLessThanOrEqual(300);
       // Loops and beds are never stingers and stingers play once.
       if (def.kind === "stinger") expect(def.maxVoices).toBe(1);

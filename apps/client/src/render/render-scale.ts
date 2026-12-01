@@ -21,11 +21,23 @@ export class RenderScale {
   private min: number;
   private max: number;
   private pin: RenderScalePin | null;
-  private readonly range = { scaleMin: 0, scaleMax: 1 };
+  private readonly range = { scaleMin: 0, scaleMax: 1, emergencyMin: 0 };
 
-  constructor(range: Pick<DynresQuality, "scaleMin" | "scaleMax">, pin: RenderScalePin | null = null) {
-    this.min = range.scaleMin;
-    this.max = range.scaleMax;
+  /**
+   * `minFloor`: the lowest scale any preset range may reach (the render module derives it from the output scale so the
+   * total effective resolution, output x render scale, never drops below `EFFECTIVE_SCALE_FLOOR`). The ceiling is raised
+   * to the floor when the preset's ceiling is lower. `emergencyFloor`: the lowest scale the dynamic-resolution controller
+   * may request in an emergency (`set(scale, true)`); never above the range floor. 0 = no emergency range.
+   */
+  constructor(
+    range: Pick<DynresQuality, "scaleMin" | "scaleMax">,
+    pin: RenderScalePin | null = null,
+    private readonly minFloor = 0,
+    private readonly nativeCeiling = false,
+    private readonly emergencyFloor = 0,
+  ) {
+    this.min = Math.max(range.scaleMin, minFloor);
+    this.max = nativeCeiling ? 1 : Math.max(range.scaleMax, this.min);
     this.pin = pin;
     this.current = this.resting();
   }
@@ -37,8 +49,8 @@ export class RenderScale {
 
   /** New preset range: the scale restarts at the ceiling (or the pinned end). */
   setRange(range: Pick<DynresQuality, "scaleMin" | "scaleMax">): void {
-    this.min = range.scaleMin;
-    this.max = range.scaleMax;
+    this.min = Math.max(range.scaleMin, this.minFloor);
+    this.max = this.nativeCeiling ? 1 : Math.max(range.scaleMax, this.min);
     this.current = this.resting();
   }
 
@@ -47,11 +59,20 @@ export class RenderScale {
     this.current = this.resting();
   }
 
-  /** Requests a scale (dynamic-resolution controller). Returns the scale in effect. */
-  set(scale: number): number {
+  /**
+   * Requests a scale. Returns the scale in effect. `emergency` (the dynamic-resolution controller only) lets it go down to
+   * the emergency floor; everyone else is clamped to the range.
+   */
+  set(scale: number, emergency = false): number {
+    const floor = emergency ? this.emergencyMin : this.min;
     if (this.pin === null)
-      this.current = Number.isFinite(scale) ? Math.min(this.max, Math.max(this.min, scale)) : this.max;
+      this.current = Number.isFinite(scale) ? Math.min(this.max, Math.max(floor, scale)) : this.max;
     return this.current;
+  }
+
+  /** Lowest scale of an emergency (equals `scaleMin` when there is no emergency range). */
+  get emergencyMin(): number {
+    return this.emergencyFloor > 0 ? Math.min(this.min, this.emergencyFloor) : this.min;
   }
 
   /** Range of the current preset. */
@@ -64,9 +85,10 @@ export class RenderScale {
   }
 
   /** The range as an object (kept and updated in place: no allocation). */
-  rangeOf(): Pick<DynresQuality, "scaleMin" | "scaleMax"> {
+  rangeOf(): Pick<DynresQuality, "scaleMin" | "scaleMax"> & { readonly emergencyMin: number } {
     this.range.scaleMin = this.min;
     this.range.scaleMax = this.max;
+    this.range.emergencyMin = this.emergencyMin;
     return this.range;
   }
 

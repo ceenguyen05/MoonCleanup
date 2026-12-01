@@ -240,6 +240,12 @@ export function parseServerEnv(source: Readonly<Record<string, string | undefine
   }
   const { origins, problems } = parseOrigins(raw.ALLOWED_ORIGINS);
   issues.push(...problems);
+  if (raw.ENV_NAME !== "local" && origins.some((origin) => !origin.startsWith("https://"))) {
+    issues.push("ALLOWED_ORIGINS: hosted environments require HTTPS origins");
+  }
+  if (raw.ENV_NAME !== "local" && [raw.JWT_SECRET, raw.JWT_SECRET_PREVIOUS].includes(raw.REFRESH_TOKEN_PEPPER)) {
+    issues.push("REFRESH_TOKEN_PEPPER: use a separate secret from JWT signing keys");
+  }
 
   const commit = raw.RENDER_GIT_COMMIT?.trim();
   const buildCandidate = raw.BUILD_VERSION?.trim() ?? (commit ? commit.slice(0, 12) : "dev");

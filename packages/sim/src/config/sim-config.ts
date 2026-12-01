@@ -204,6 +204,66 @@ export interface CargoTuning {
   readonly throwHeightM: number;
 }
 
+/**
+ * Ballast Soles Earth-feel set (movement.json `ballast` + suit-gear `ballastGravityMps2`), resolved to sim units.
+ * Null when the data has no ballast table or the gear line (the toggle then does nothing).
+ */
+export interface BallastTuning {
+  readonly gravityMps2: number;
+  /** Gravity multiplier against lunar gravity at full blend. */
+  readonly gravityMult: number;
+  /** Jump launch speed multiplier against the lunar jump (sqrt of apex x gravity ratio). */
+  readonly jumpV0Mult: number;
+  readonly groundAccelMps2: number;
+  readonly groundDecelMps2: number;
+  readonly airAccelMps2: number;
+  readonly airBrakeMps2: number;
+  readonly hopBurstMult: number;
+  readonly hopMaxUpMps: number;
+  /** Ticks for the gravity blend from lunar to Earth-feel (and back). */
+  readonly blendTicks: number;
+}
+
+/** Full suit power in sim units (integer micro-units: 1 000 000 = 100 %). */
+export const SUIT_POWER_FULL = 1_000_000;
+
+/**
+ * Suit power (movement.json `suitPower`, M4-07) resolved to integer units per tick. Null without data (power then
+ * stays full and nothing warns).
+ */
+export interface SuitPowerTuning {
+  readonly lopeDrainPerTick: number;
+  readonly toolDrainPerTick: number;
+  readonly stillRechargePerTick: number;
+  readonly stillDelayTicks: number;
+  readonly vehicleRechargePerTick: number;
+  readonly outpostRechargePerTick: number;
+  /** cos(outpostRadiusM / moonRadius) by Taylor series: a unit position dot pad direction >= this is "at the Outpost". */
+  readonly outpostMinDot: number;
+  /** Warning thresholds in units, strictly decreasing. */
+  readonly warnUnits: readonly number[];
+  /** Thresholds as % (event payload). */
+  readonly warnPcts: readonly number[];
+  /** Re-arm level of each threshold in units (threshold + hysteresis). */
+  readonly rearmUnits: readonly number[];
+  readonly brownoutSpeedMult: number;
+  readonly brownoutClearUnits: number;
+  readonly brownoutClearPct: number;
+}
+
+/** Micrometeor showers (movement.json `micrometeor`, M4-21) in ticks / suit power units. Null without data or suit power. */
+export interface MicrometeorTuning {
+  readonly firstDelayTicks: number;
+  readonly gapMinTicks: number;
+  readonly gapSpanTicks: number;
+  readonly warnTicks: number;
+  readonly warnS: number;
+  readonly durationTicks: number;
+  readonly hitIntervalTicks: number;
+  readonly hitDrainUnits: number;
+  readonly hitFloorUnits: number;
+}
+
 export interface SimConfig {
   readonly tickHz: number;
   readonly snapshotHz: number;
@@ -258,6 +318,14 @@ export interface SimConfig {
   readonly cellLevelMult: readonly number[];
   /** `hopBursts` per Hop Pack level (index 0 = not owned). */
   readonly hopBurstsByLevel: readonly number[];
+  /** Ballast Soles Earth-feel set, or null without data. */
+  readonly ballast: BallastTuning | null;
+  /** Suit power hazard (M4-07), or null without data. */
+  readonly suitPower: SuitPowerTuning | null;
+  /** Micrometeor showers (M4-21), or null (needs suit power). */
+  readonly micrometeor: MicrometeorTuning | null;
+  /** Night penalty points one Crown Lamp level removes, as a level count that clears the whole penalty (Lowlight Visor). */
+  readonly fullReliefLampLevel: number;
   readonly dayTicks: number;
   readonly daylightTicks: number;
   readonly twilightTicks: number;
@@ -275,6 +343,10 @@ export interface SimConfig {
   readonly chargeFinishMult: number;
   /** Shine milestones as fractions of the plot count (plot-bonus.json; celebrations only, ascending). */
   readonly shineMilestonesFrac: readonly number[];
+  /** Spot Check ping range before Finisher Certification (economy.json v1.3 `spotCheck.baseRangeM`), metres. */
+  readonly spotCheckBaseRangeM: number;
+  /** Next Requisition tracker ping fractions (economy.json v1.3 `requisitionPingFracs`, strictly increasing). */
+  readonly requisitionPingFracs: readonly number[];
   readonly dustKgPerM2PerLevel: number;
   /** Dust level per terrain id. */
   readonly terrainDustLevel: Readonly<Record<string, number>>;
@@ -325,6 +397,8 @@ export function createSimConfig(data: GameData, options: SimConfigOptions = {}):
     const laneMult = tool.traitId === "trait.lane_lock" ? Number(trait?.params["sweepSpeedMult"] ?? 1) : 1;
     const traitSteep = trait?.params["steepSweepMult"];
     const steepSweepMult = typeof traitSteep === "number" ? traitSteep : w.steepSweepMult;
+    // Twin Pass (Ion Curtain): the two staggered heads cover `effectiveWidthMult` x the nominal width.
+    const widthMult = Number(trait?.params["effectiveWidthMult"] ?? 1);
     const vMax = T.sweepVMaxMps * laneMult;
     const pushM = T.pushK * vMax * tool.strokeS + T.pushPadM;
     return {
@@ -333,7 +407,7 @@ export function createSimConfig(data: GameData, options: SimConfigOptions = {}):
       tier: tool.tier,
       cleans: tool.tier > 0,
       priceLm: tool.priceLm,
-      widthCm: Math.max(1, Math.round(tool.widthM * 100)),
+      widthCm: Math.max(1, Math.round(tool.widthM * 100 * widthMult)),
       depthLevels: tool.depthLevels,
       reachM: tool.reachM,
       periodMs: Math.max(stepMs, periodMs),
@@ -356,6 +430,7 @@ export function createSimConfig(data: GameData, options: SimConfigOptions = {}):
     for (const e of level.effects) if ("stat" in e && e.stat === "hopBursts") bursts = e.value;
     hopBurstsByLevel.push(bursts);
   }
+  const ballast = resolveBallast(data, w.gravityMps2, m.jumpApexM, ticks);
   const turn = turnStep(F.turnRateDegPerS, dt);
   const sweepTurn = turnStep(T.sweepTurnRateDegPerS, dt);
   const dayTicks = Math.round(w.dayLengthS * tickHz);
@@ -405,6 +480,11 @@ export function createSimConfig(data: GameData, options: SimConfigOptions = {}):
     cargo: resolveCargo(data, tickHz, ticks),
     cellLevelMult: Object.freeze([...data["dust-cells"].levelMult]),
     hopBurstsByLevel: Object.freeze(hopBurstsByLevel),
+    ballast,
+    suitPower: resolveSuitPower(data, tickHz, w.moonRadiusM),
+    micrometeor: resolveMicrometeor(data, tickHz),
+    fullReliefLampLevel:
+      m.lampPenaltyReliefFrac > 0 ? Math.ceil(m.nightPenaltyFrac / m.lampPenaltyReliefFrac - 1e-9) : 0,
     dayTicks,
     daylightTicks,
     twilightTicks: Math.round(daylightTicks * TWILIGHT_FRAC_OF_DAYLIGHT),
@@ -420,8 +500,80 @@ export function createSimConfig(data: GameData, options: SimConfigOptions = {}):
     stampPremiumMult: Object.freeze([...data["plot-bonus"].stampPremiumMult]),
     chargeFinishMult: data["plot-bonus"].chargeFinishMult,
     shineMilestonesFrac: Object.freeze([...data["plot-bonus"].shineMilestonesFrac].sort((x, y) => x - y)),
+    spotCheckBaseRangeM: data.economy.spotCheck.baseRangeM,
+    requisitionPingFracs: Object.freeze([...data.economy.requisitionPingFracs].sort((x, y) => x - y)),
     dustKgPerM2PerLevel: w.dustKgPerM2PerLevel,
     terrainDustLevel: Object.freeze(terrainDustLevel),
+  });
+}
+
+function resolveBallast(
+  data: GameData,
+  lunarG: number,
+  lunarApexM: number,
+  ticks: (s: number) => number,
+): BallastTuning | null {
+  const b = data.movement.ballast;
+  if (b === undefined) return null;
+  let gravity = 0;
+  const line = data["suit-gear"].lines.find((l) => l.id === "gear.ballast_soles");
+  for (const level of line?.levels ?? []) {
+    for (const e of level.effects) if ("stat" in e && e.stat === "ballastGravityMps2") gravity = e.value;
+  }
+  if (!(gravity > 0)) return null;
+  return Object.freeze({
+    gravityMps2: gravity,
+    gravityMult: gravity / lunarG,
+    jumpV0Mult: Math.sqrt((gravity * b.jumpApexM) / (lunarG * lunarApexM)),
+    groundAccelMps2: b.groundAccelMps2,
+    groundDecelMps2: b.groundDecelMps2,
+    airAccelMps2: b.airAccelMps2,
+    airBrakeMps2: b.airBrakeMps2,
+    hopBurstMult: b.hopBurstMult,
+    hopMaxUpMps: b.hopMaxUpMps,
+    blendTicks: b.blendS > 0 ? ticks(b.blendS) : 1,
+  });
+}
+
+function resolveSuitPower(data: GameData, tickHz: number, moonRadiusM: number): SuitPowerTuning | null {
+  const p = data.movement.suitPower;
+  if (p === undefined) return null;
+  const unitsPerPct = SUIT_POWER_FULL / 100;
+  const perTick = (pctPerS: number): number => Math.round((pctPerS * unitsPerPct) / tickHz);
+  const units = (pct: number): number => Math.round(pct * unitsPerPct);
+  const th2 = (p.outpostRadiusM / moonRadiusM) ** 2;
+  return Object.freeze({
+    lopeDrainPerTick: perTick(p.lopeDrainPctPerS),
+    toolDrainPerTick: perTick(p.toolDrainPctPerS),
+    stillRechargePerTick: perTick(p.stillRechargePctPerS),
+    stillDelayTicks: Math.round(p.stillDelayS * tickHz),
+    vehicleRechargePerTick: perTick(p.vehicleRechargePctPerS),
+    outpostRechargePerTick: perTick(p.outpostRechargePctPerS),
+    outpostMinDot: 1 - th2 / 2 + (th2 * th2) / 24,
+    warnUnits: Object.freeze(p.warnPcts.map(units)),
+    warnPcts: Object.freeze([...p.warnPcts]),
+    rearmUnits: Object.freeze(p.warnPcts.map((w) => Math.min(SUIT_POWER_FULL, units(w + p.warnHysteresisPct)))),
+    brownoutSpeedMult: p.brownoutSpeedMult,
+    brownoutClearUnits: units(p.brownoutClearPct),
+    brownoutClearPct: p.brownoutClearPct,
+  });
+}
+
+function resolveMicrometeor(data: GameData, tickHz: number): MicrometeorTuning | null {
+  const m = data.movement.micrometeor;
+  if (m === undefined || data.movement.suitPower === undefined) return null;
+  const t = (s: number): number => Math.max(1, Math.round(s * tickHz));
+  const unitsPerPct = SUIT_POWER_FULL / 100;
+  return Object.freeze({
+    firstDelayTicks: t(m.firstDelayS),
+    gapMinTicks: t(m.gapMinS),
+    gapSpanTicks: Math.max(0, t(m.gapMaxS) - t(m.gapMinS)),
+    warnTicks: Math.round(m.warnS * tickHz),
+    warnS: m.warnS,
+    durationTicks: t(m.durationS),
+    hitIntervalTicks: t(m.hitIntervalS),
+    hitDrainUnits: Math.round(m.hitDrainPct * unitsPerPct),
+    hitFloorUnits: Math.round(m.hitFloorPct * unitsPerPct),
   });
 }
 

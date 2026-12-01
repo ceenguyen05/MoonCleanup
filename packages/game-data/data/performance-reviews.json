@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "reviews": [
+    {
+      "id": "review.r1",
+      "shineFrac": 0.01,
+      "commendations": 2,
+      "brief": [
+        { "id": "brief.r1_1", "type": "stampPlotsByHand", "amount": 25 },
+        { "id": "brief.r1_2", "type": "deliverToMachines", "amount": 1000, "materialId": "material.glass_beads" }
+      ],
+      "freeIssue": [
+        { "kind": "piece", "refId": "piece.roost", "count": 1 },
+        { "kind": "robot", "refId": "robot.sandpiper", "count": 1 }
+      ],
+      "sealTenureXp": 50,
+      "unlockFeatureIds": ["work_front"],
+      "unlockNodeIds": ["flight.keen_beak.l2", "flight.tailwind.l1"]
+    },
+    {
+      "id": "review.r2",
+      "shineFrac": 0.05,
+      "commendations": 3,
+      "brief": [
+        { "id": "brief.r2_1", "type": "stampSteepByHand", "amount": 5 },
+        { "id": "brief.r2_2", "type": "runKilnNight", "amount": 1 }
+      ],
+      "freeIssue": [{ "kind": "piece", "refId": "piece.field_gate", "count": 1 }],
+      "sealTenureXp": 100,
+      "unlockFeatureIds": ["carryall_convoy", "remote_assay"],
+      "unlockNodeIds": ["grade.l2", "flight.deep_crop.l2", "flight.keen_beak.l3", "flight.wide_wing.l1"]
+    },
+    {
+      "id": "review.r3",
+      "shineFrac": 0.1,
+      "commendations": 4,
+      "brief": [
+        { "id": "brief.r3_1", "type": "stampSteepByHand", "amount": 10 },
+        { "id": "brief.r3_2", "type": "visitOutposts", "amount": 3 }
+      ],
+      "freeIssue": [{ "kind": "piece", "refId": "piece.nest", "count": 2 }],
+      "sealTenureXp": 150,
+      "unlockFeatureIds": ["core_samples"],
+      "unlockNodeIds": ["refit.l1", "flight.tailwind.l2", "flight.keen_beak.l4", "flight.deep_crop.l3"]
+    },
+    {
+      "id": "review.r4",
+      "shineFrac": 0.25,
+      "commendations": 5,
+      "brief": [
+        { "id": "brief.r4_1", "type": "recoverCoreSamples", "amount": 5 },
+        { "id": "brief.r4_2", "type": "workFrontPlots", "amount": 50 }
+      ],
+      "freeIssue": [{ "kind": "grade", "refId": "piece.bead_kiln", "count": 1 }],
+      "sealTenureXp": 200,
+      "unlockFeatureIds": ["flock_formations"],
+      "unlockNodeIds": ["refit.l2", "grade.l3", "flight.keen_beak.l5", "flight.tailwind.l3", "flight.wide_wing.l2"]
+    },
+    {
+      "id": "review.r5",
+      "shineFrac": 0.5,
+      "commendations": 6,
+      "brief": [
+        { "id": "brief.r5_1", "type": "recoverCoreSamples", "amount": 10 },
+        { "id": "brief.r5_2", "type": "feedSinterersInDay", "amount": 50000 }
+      ],
+      "freeIssue": [{ "kind": "grade", "refId": "piece.bead_kiln", "count": 1 }],
+      "sealTenureXp": 250,
+      "unlockFeatureIds": [],
+      "unlockNodeIds": ["refit.l3", "flight.homing.l1"]
+    },
+    {
+      "id": "review.r6",
+      "shineFrac": 0.75,
+      "commendations": 8,
+      "brief": [
+        { "id": "brief.r6_1", "type": "stampSteepByHand", "amount": 25 },
+        { "id": "brief.r6_2", "type": "beaconRun", "amount": 1 }
+      ],
+      "freeIssue": [],
+      "sealTenureXp": 300,
+      "unlockFeatureIds": ["final_walkthrough", "closing_bonus"],
+      "unlockNodeIds": ["flight.homing.l2"]
+    }
+  ],
+  "fulfilled": {
+    "commendations": 20,
+    "tenureBonusXp": 1000,
+    "featureIds": ["showcase_moon"]
+  },
+  "rewardEligibility": {
+    "minCreditedPlots": 10,
+    "minActiveS": 1800
+  }
+}

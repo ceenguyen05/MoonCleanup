@@ -2,17 +2,19 @@
 // `purchaseDeskItem` and nothing else. The server answers through the same slices (levelOwned, wallet, desk.pending).
 
 import { Backpack, Brush, Eraser, Info, Lamp, Package } from "lucide-react";
-import { type ReactElement } from "react";
+import { useEffect, type ReactElement } from "react";
 import { LumenIcon } from "../icons/custom";
 import { Icon, type IconComponent } from "../icons/Icon";
 import { formatString, STRINGS } from "../strings";
 import { useUiSelector } from "../ui-context";
+import { setDeskFocus, shelfItems, useDeskFocus } from "./desk-focus";
 import { availableLm, deskRowStatus, groupDesk, itemBlurb, itemName, lm, replacedToolName } from "./menu-model";
 import { useUiIntents } from "./intents";
 import { MenuRow } from "./MenuRow";
 import styles from "./Menus.module.css";
 
 const D = STRINGS.menus.desk;
+const TRACK = { off: D.track, on: D.trackOn, aria: D.trackAria } as const;
 
 const ICONS: Readonly<Record<string, IconComponent>> = {
   "tool.desk_duster": Brush,
@@ -27,8 +29,12 @@ export function RequisitionsDesk(): ReactElement {
   const wallet = useUiSelector((state) => state.wallet);
   const holster = useUiSelector((state) => state.holster);
   const intents = useUiIntents();
+  const trackedId = useUiSelector((state) => state.nextReq.itemId);
   const available = availableLm(wallet);
-  const groups = groupDesk(items);
+  const focus = useDeskFocus();
+  const groups = groupDesk(shelfItems(items, focus));
+  // Closing the Desk forgets the shelf, so the Shift menu opens on everything.
+  useEffect(() => () => setDeskFocus(null), []);
 
   return (
     <div className={styles["body"]}>
@@ -73,12 +79,32 @@ export function RequisitionsDesk(): ReactElement {
                   labels={D}
                   level={item.levelOwned}
                   onAct={() => intents.purchaseDeskItem(item.itemId)}
+                  {...(intents.trackRequisition !== undefined && (status.kind === "buy" || status.kind === "short")
+                    ? {
+                        track: {
+                          label: trackedId === item.itemId ? TRACK.on : TRACK.off,
+                          ariaLabel: formatString(TRACK.aria, { name }),
+                          on: trackedId === item.itemId,
+                          onToggle: () => intents.trackRequisition?.(trackedId === item.itemId ? null : item.itemId),
+                        },
+                      }
+                    : {})}
                 />
               );
             })}
           </ul>
         </section>
       ))}
+      {focus !== null && (
+        <button
+          type="button"
+          className={styles["showAll"]}
+          data-testid="desk-show-all"
+          onClick={() => setDeskFocus(null)}
+        >
+          {D.showAll}
+        </button>
+      )}
     </div>
   );
 }

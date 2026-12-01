@@ -1,0 +1,310 @@
+/* Brightside Program surfaces: whole-px sizes from tokens, no scale() on text, hairline rings via box-shadow, focus ring
+   from tokens.css. Panels reuse Meta.module.css (scrim, panel, rows). The left column sits under the crew area. */
+.col {
+  position: absolute;
+  left: var(--mc-safe);
+  bottom: calc(var(--mc-rail-base) + var(--mc-rail-step) * 3); /* grows upward from above the Travel slot */
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--mc-sp-2);
+  max-width: round(calc(280px * var(--mc-hud-scale)), var(--mc-px));
+  pointer-events: none;
+}
+
+.tracker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-1);
+  padding: var(--mc-sp-2) var(--mc-sp-3);
+  color: var(--mc-text-1);
+  background: var(--mc-glass-bg);
+  border-radius: var(--mc-r-md);
+  box-shadow:
+    var(--mc-e-1),
+    inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+  pointer-events: auto;
+}
+
+.trackerTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--mc-sp-1);
+  margin: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--mc-ivory);
+}
+
+.tasks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  row-gap: var(--mc-sp-1);
+  column-gap: var(--mc-sp-2);
+}
+
+.task[data-done="true"] .taskText {
+  color: var(--mc-ok);
+}
+
+.taskText {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mc-sp-1);
+  color: var(--mc-text-2);
+}
+
+.taskCount {
+  color: var(--mc-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.task .bar {
+  grid-column: 1 / -1;
+}
+
+.bar {
+  display: block;
+  height: var(--mc-sp-1);
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--mc-r-sm);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.barFill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--mc-teal-hi);
+  /* Non-text bar: scaleX from the left edge (compositor only, no layout per change). */
+  transform-origin: left center;
+  transition: transform var(--mc-dur-bar) var(--mc-ease-out);
+}
+
+.pins {
+  display: flex;
+  gap: var(--mc-sp-1);
+}
+
+/* Core Sample status grid: one cell per sample; a check (found) or hollow ring (open), never colour alone. */
+.coreGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mc-sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.coreCell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--mc-sp-6);
+  height: var(--mc-sp-6);
+  color: var(--mc-text-2);
+  border-radius: var(--mc-r-sm);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+}
+
+.coreCell[data-found="true"] {
+  color: #04201d;
+  background: var(--mc-teal-hi);
+}
+
+.pin {
+  min-width: var(--mc-hit);
+  min-height: var(--mc-hit);
+  color: var(--mc-text-1);
+  background: transparent;
+  border: 0;
+  border-radius: var(--mc-r-sm);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pin[aria-pressed="true"] {
+  color: #04201d;
+  background: var(--mc-teal-hi);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mc-sp-1);
+  padding: var(--mc-sp-1) var(--mc-sp-3);
+  color: var(--mc-text-1);
+  background: var(--mc-glass-bg);
+  border-radius: var(--mc-r-md);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+  pointer-events: auto;
+}
+
+.chipSub {
+  color: var(--mc-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.dock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--mc-sp-2);
+}
+
+.strong {
+  margin: 0;
+  color: var(--mc-ivory);
+  font-weight: 600;
+}
+
+.unlocks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--mc-text-1);
+}
+
+.unlocks li {
+  display: flex;
+  align-items: center;
+  gap: var(--mc-sp-2);
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mc-sp-1);
+}
+
+/* Keyed per tab so a switch remounts it and the global tabpanel fade plays; same column rhythm as the panel. */
+.tabPanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-2);
+  min-width: 0;
+}
+
+.tab {
+  min-height: var(--mc-hit);
+  padding: var(--mc-sp-1) var(--mc-sp-3);
+  color: var(--mc-text-1);
+  background: transparent;
+  border: 0;
+  border-radius: var(--mc-r-md);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+  font: inherit;
+  cursor: pointer;
+}
+
+.tab[aria-selected="true"] {
+  color: #04201d;
+  background: var(--mc-teal-hi);
+}
+
+.beacons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mc-sp-1);
+}
+
+.beacon {
+  min-width: var(--mc-hit);
+  min-height: var(--mc-hit);
+  color: var(--mc-text-1);
+  background: transparent;
+  border: 0;
+  border-radius: var(--mc-r-sm);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.beacon[aria-pressed="true"] {
+  color: #04201d;
+  background: var(--mc-teal-hi);
+}
+
+.tiers {
+  display: flex;
+  gap: var(--mc-sp-1);
+}
+
+.tier {
+  width: var(--mc-sp-4);
+  height: var(--mc-sp-2);
+  border-radius: var(--mc-r-sm);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+}
+
+.tier[data-on="true"] {
+  background: var(--mc-teal-hi);
+  box-shadow: none;
+}
+
+/* Review moment: an inspector's "Filed" stamp thumps onto the card (transform + opacity only, CSS only). The word is the cue;
+   the ring and tilt are decoration. Under reduced motion it just fades in. */
+.stamp {
+  margin-inline-start: auto;
+  padding: var(--mc-sp-1) var(--mc-sp-3);
+  color: var(--mc-ok);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border-radius: var(--mc-r-sm);
+  box-shadow: inset 0 0 0 2px currentColor;
+  transform: rotate(-6deg);
+  transform-origin: center;
+  opacity: 0;
+  animation: stampThump 420ms cubic-bezier(0.2, 1.4, 0.4, 1) 320ms forwards;
+}
+
+@keyframes stampThump {
+  0% {
+    opacity: 0;
+    transform: rotate(-6deg) translateY(-12px);
+  }
+  60% {
+    opacity: 1;
+    transform: rotate(-6deg) translateY(2px);
+  }
+  100% {
+    opacity: 1;
+    transform: rotate(-6deg) translateY(0);
+  }
+}
+
+@keyframes stampFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+:global(#mc-ui[data-motion="reduced"]) .stamp {
+  animation: stampFade 160ms linear 120ms forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stamp {
+    animation: stampFade 160ms linear 120ms forwards;
+  }
+}

@@ -513,6 +513,9 @@ describe("ShiftDust hardening (server dust review follow-ups)", () => {
     const after = core.dust.moonWide();
     expect(core.dust.counters.moonWideBuilds).toBe(builds + 1);
     expect(after.opened.length).toBe(0);
-    expect(after.states.every((b) => b === 0)).toBe(true);
+    // Nothing but the home base's Empty plots (state 3 of the 2-bit pack) is set on a fresh moon.
+    let set = 0;
+    for (const b of after.states) for (let k = 0; k < 8; k += 2) if (((b >> k) & 3) !== 0) set++;
+    expect(set).toBe(core.ledger.emptyTotal);
   });
 });

@@ -37,7 +37,7 @@
     {
       "id": "piece.roost",
       "tab": "services",
-      "priceLm": 4500,
+      "priceLm": 6000,
       "footprint": {
         "widthM": 6,
         "depthM": 6
@@ -263,14 +263,7 @@
         "depthM": 1.732
       },
       "snap": "hex",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_hex_s_t050",
@@ -281,14 +274,7 @@
         "depthM": 1.732
       },
       "snap": "hex",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_hex_s_t100",
@@ -299,14 +285,7 @@
         "depthM": 1.732
       },
       "snap": "hex",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_hex_m_t025",
@@ -317,14 +296,7 @@
         "depthM": 3.464
       },
       "snap": "hex",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_hex_m_t050",
@@ -335,14 +307,7 @@
         "depthM": 3.464
       },
       "snap": "hex",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_hex_m_t100",
@@ -353,14 +318,7 @@
         "depthM": 3.464
       },
       "snap": "hex",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_hex_l_t025",
@@ -371,14 +329,7 @@
         "depthM": 6.928
       },
       "snap": "hex",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_hex_l_t050",
@@ -389,14 +340,7 @@
         "depthM": 6.928
       },
       "snap": "hex",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_hex_l_t100",
@@ -407,14 +351,7 @@
         "depthM": 6.928
       },
       "snap": "hex",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_square_1m_t025",
@@ -425,14 +362,7 @@
         "depthM": 1
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_square_1m_t050",
@@ -443,14 +373,7 @@
         "depthM": 1
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_square_1m_t100",
@@ -461,14 +384,7 @@
         "depthM": 1
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_square_2m_t025",
@@ -479,14 +395,7 @@
         "depthM": 2
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_square_2m_t050",
@@ -497,14 +406,7 @@
         "depthM": 2
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_square_2m_t100",
@@ -515,14 +417,7 @@
         "depthM": 2
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_square_4m_t025",
@@ -533,14 +428,7 @@
         "depthM": 4
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_square_4m_t050",
@@ -551,14 +439,7 @@
         "depthM": 4
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_square_4m_t100",
@@ -569,14 +450,7 @@
         "depthM": 4
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_triangle_t025",
@@ -587,14 +461,7 @@
         "depthM": 1.732
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_triangle_t050",
@@ -605,14 +472,7 @@
         "depthM": 1.732
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_triangle_t100",
@@ -623,14 +483,7 @@
         "depthM": 1.732
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_quarter_round_t025",
@@ -641,14 +494,7 @@
         "depthM": 2
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_quarter_round_t050",
@@ -659,14 +505,7 @@
         "depthM": 2
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_quarter_round_t100",
@@ -677,14 +516,7 @@
         "depthM": 2
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_ramp15_1m_t025",
@@ -695,14 +527,7 @@
         "depthM": 4
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_ramp15_1m_t050",
@@ -713,14 +538,7 @@
         "depthM": 4
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_ramp15_1m_t100",
@@ -731,14 +549,7 @@
         "depthM": 4
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_ramp15_2m_t025",
@@ -749,14 +560,7 @@
         "depthM": 4
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_ramp15_2m_t050",
@@ -767,14 +571,7 @@
         "depthM": 4
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_ramp15_2m_t100",
@@ -785,14 +582,7 @@
         "depthM": 4
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_ramp15_4m_t025",
@@ -803,14 +593,7 @@
         "depthM": 4
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_ramp15_4m_t050",
@@ -821,14 +604,7 @@
         "depthM": 4
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_ramp15_4m_t100",
@@ -839,14 +615,7 @@
         "depthM": 4
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_ramp30_1m_t025",
@@ -857,14 +626,7 @@
         "depthM": 2
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_ramp30_1m_t050",
@@ -875,14 +637,7 @@
         "depthM": 2
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_ramp30_2m_t025",
@@ -893,14 +648,7 @@
         "depthM": 2
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_ramp30_2m_t050",
@@ -911,14 +659,7 @@
         "depthM": 2
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_ramp30_4m_t025",
@@ -929,14 +670,7 @@
         "depthM": 2
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.deck_ramp30_4m_t050",
@@ -947,14 +681,7 @@
         "depthM": 2
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_catwalk_straight_2m",
@@ -965,14 +692,7 @@
         "depthM": 1.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_catwalk_straight_4m",
@@ -983,14 +703,7 @@
         "depthM": 1.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_catwalk_corner_2m",
@@ -1001,14 +714,7 @@
         "depthM": 1.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_catwalk_corner_4m",
@@ -1019,14 +725,7 @@
         "depthM": 1.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_catwalk_t_2m",
@@ -1037,14 +736,7 @@
         "depthM": 1.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_catwalk_t_4m",
@@ -1055,14 +747,7 @@
         "depthM": 1.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_catwalk_cross_2m",
@@ -1073,14 +758,7 @@
         "depthM": 1.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_catwalk_cross_4m",
@@ -1091,14 +769,7 @@
         "depthM": 1.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_stairs_2m",
@@ -1109,14 +780,7 @@
         "depthM": 1.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_stairs_4m",
@@ -1127,14 +791,7 @@
         "depthM": 1.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_ladder_2m",
@@ -1145,14 +802,7 @@
         "depthM": 1.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_ladder_4m",
@@ -1163,14 +813,7 @@
         "depthM": 1.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_post_2m",
@@ -1181,14 +824,7 @@
         "depthM": 0.4
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_post_4m",
@@ -1199,14 +835,7 @@
         "depthM": 0.4
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_post_6m",
@@ -1217,14 +846,7 @@
         "depthM": 0.4
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_post_8m",
@@ -1235,14 +857,7 @@
         "depthM": 0.4
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_landing_2m",
@@ -1253,14 +868,7 @@
         "depthM": 2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_landing_4m",
@@ -1271,14 +879,7 @@
         "depthM": 4
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_bridge_8m",
@@ -1289,14 +890,7 @@
         "depthM": 1.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.gantry_spiral_stairs",
@@ -1307,14 +901,7 @@
         "depthM": 2.5
       },
       "snap": "grid",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.handrail_2m",
@@ -1325,14 +912,7 @@
         "depthM": 0.1
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.handrail_4m",
@@ -1343,14 +923,7 @@
         "depthM": 0.1
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.handrail_corner_post",
@@ -1361,14 +934,7 @@
         "depthM": 0.1
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.handrail_swing_gate",
@@ -1379,14 +945,7 @@
         "depthM": 0.1
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.handrail_end_post",
@@ -1397,14 +956,7 @@
         "depthM": 0.1
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.handrail_grab_bar",
@@ -1415,14 +967,7 @@
         "depthM": 0.1
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.panel_solid_2m",
@@ -1433,14 +978,7 @@
         "depthM": 0.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.panel_solid_4m",
@@ -1451,14 +989,7 @@
         "depthM": 0.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.panel_porthole_2m",
@@ -1469,14 +1000,7 @@
         "depthM": 0.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.panel_porthole_4m",
@@ -1487,14 +1011,7 @@
         "depthM": 0.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.panel_archway_2m",
@@ -1505,14 +1022,7 @@
         "depthM": 0.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.panel_archway_4m",
@@ -1523,14 +1033,7 @@
         "depthM": 0.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.panel_louvre_2m",
@@ -1541,14 +1044,7 @@
         "depthM": 0.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.panel_louvre_4m",
@@ -1559,14 +1055,7 @@
         "depthM": 0.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.panel_shine_display_4m",
@@ -1577,14 +1066,7 @@
         "depthM": 0.2
       },
       "snap": "edge",
-      "finishes": [
-        "finish.brushed",
-        "finish.regolith_cast",
-        "finish.anodised",
-        "finish.enamel",
-        "finish.patina",
-        "finish.chrome"
-      ]
+      "finishes": ["finish.brushed", "finish.tread", "finish.mesh", "finish.glow", "finish.chevron"]
     },
     {
       "id": "piece.brightside_banner",
@@ -1603,19 +1085,16 @@
       "id": "finish.brushed"
     },
     {
-      "id": "finish.regolith_cast"
+      "id": "finish.tread"
     },
     {
-      "id": "finish.anodised"
+      "id": "finish.mesh"
     },
     {
-      "id": "finish.enamel"
+      "id": "finish.glow"
     },
     {
-      "id": "finish.patina"
-    },
-    {
-      "id": "finish.chrome"
+      "id": "finish.chevron"
     }
   ],
   "noBuildRadiusM": 15,

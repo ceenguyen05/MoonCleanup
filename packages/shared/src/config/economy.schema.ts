@@ -6,6 +6,8 @@
 //
 // v1.1 (additive): optional `trickComboMult`.
 // v1.2 (breaking for data): `trickComboMult` is required.
+// v1.3 (additive, defaulted): `spotCheck.baseRangeM` (Appendix A, 300 m before Finisher Certification) and
+//   `requisitionPingFracs` (Next Requisition tracker pings, section 18.4).
 
 import { z } from "zod";
 import {
@@ -52,6 +54,10 @@ export const EconomySchema = z
     trickCapPerShiftLm: LmAmountSchema,
     trickCapWindowS: PositiveNumberSchema,
     trickDriverOnly: z.boolean(),
+    /** Spot Check ping range before Finisher Certification raises it (`spotCheckRangeM` stat). */
+    spotCheck: z.strictObject({ baseRangeM: PositiveNumberSchema }).default({ baseRangeM: 300 }),
+    /** Funded fractions at which the Next Requisition tracker pings; strictly increasing. */
+    requisitionPingFracs: z.array(FracSchema).default([0.25, 0.5, 0.75]),
   })
   .superRefine((economy, ctx) => {
     if (economy.standardIssueMaxTier >= economy.repeatRequisitionMinTier) {
@@ -61,6 +67,16 @@ export const EconomySchema = z
         path: ["standardIssueMaxTier"],
       });
     }
+    economy.requisitionPingFracs.forEach((frac, index) => {
+      const previous = economy.requisitionPingFracs[index - 1];
+      if (previous !== undefined && frac <= previous) {
+        ctx.addIssue({
+          code: "custom",
+          message: "requisitionPingFracs must be strictly increasing",
+          path: ["requisitionPingFracs", index],
+        });
+      }
+    });
     if (economy.trickCapPerDriverLm > economy.trickCapPerShiftLm) {
       ctx.addIssue({
         code: "custom",

@@ -30,6 +30,8 @@ export const PREDICTION_MAX_REPLAY = 16;
 export const PREDICTION_HISTORY = 64;
 /** Render offset half-life after a correction (ms). */
 export const CORRECTION_HALF_LIFE_MS = 80;
+/** Bit position of the Lope button (branch-free Lope Training pick). */
+const LOPE_SHIFT = 31 - Math.clz32(INPUT_BUTTON_MASK.lope);
 
 /** The input fields prediction reads (an encoded INPUT's decoded form). */
 export interface PredictInput {
@@ -112,6 +114,14 @@ export class OwnAvatarPredictor {
   private lastSeq = -1;
   private toolCode = 0;
   private started = false;
+  /** Suit brownout speed (x1, or x brownoutSpeedMult while the server's `suit.warning` brownout is in force). */
+  private suitSpeedMult = 1;
+  /** Board ground speed (stepActor `mods.moveSpeedMult`: Cadence, Second Wind); x1 without those nodes. */
+  private moveSpeedMult = 1;
+  /** [x1, x Lope Training] indexed by the Lope button bit (stepActor `mLope`, Lope only). */
+  private readonly lopePick = new Float64Array([1, 1]);
+  /** A cleaning tool worked on the newest stepped input (suit power drain; read right after `predict`). */
+  toolOn = false;
 
   constructor(cfg: SimConfig, ground: SimGround, maxReplay: number = PREDICTION_MAX_REPLAY) {
     this.cfg = cfg;
@@ -127,6 +137,25 @@ export class OwnAvatarPredictor {
   /** Equipped tool code (Schema `equippedTool`): speed multipliers and face-aim follow it. */
   setTool(toolCode: number): void {
     this.toolCode = toolCode;
+  }
+
+  /**
+   * Suit brownout speed multiplier (MoonRoomSim.stepActor `brownoutPick`), from the authoritative `suit.warning` events
+   * (net/suit-power-mirror.ts). Applies to the next predicted step and every replay, so the unacknowledged inputs are
+   * re-predicted at the server's speed on the next reconcile.
+   */
+  setSuitSpeedMult(mult: number): void {
+    this.suitSpeedMult = mult;
+  }
+
+  /** Board ground speed multiplier (`boardMoveSpeedMult` of the Schema `sharedUpgrades`), stepActor `mods.moveSpeedMult`. */
+  setMoveSpeedMult(mult: number): void {
+    this.moveSpeedMult = mult;
+  }
+
+  /** Lope Training multiplier of the own member (`member.modifiers_changed` `lopeSpeedMult`); applies while Loping. */
+  setLopeSpeedMult(mult: number): void {
+    this.lopePick[1] = mult;
   }
 
   /** Starts from the first authoritative Self (join or resync keyframe). `hopMaxCharges` from the suit gear. */
@@ -261,6 +290,12 @@ export class OwnAvatarPredictor {
     mi.sweeping = sweeping || detailing;
     mi.faceAim = sweeping || detailing;
     let speedMult = detailing ? cfg.toolFeel.detailingSpeedMult : laneLocked ? tool!.laneLockBonus : 1;
+    // Same factors in the same order as stepActor (float products are order-sensitive): board move speed, suit
+    // brownout, then Lope Training picked branch-free by the Lope bit. Each is x1 (exact) when it does not apply.
+    speedMult *= this.moveSpeedMult;
+    speedMult *= this.suitSpeedMult;
+    speedMult *= this.lopePick[(b >>> LOPE_SHIFT) & 1]!;
+    this.toolOn = sweeping || detailing;
     // Steep rule, same as stepActor and SoloPredictor: sweeping (not Detailing) on ground steeper than
     // world.steepSlopeDeg runs at the tool's Steep multiplier; the probe is skipped when the multiplier is 1 (Sure
     // Footing / Charge). Measured before the move, into a reused buffer.

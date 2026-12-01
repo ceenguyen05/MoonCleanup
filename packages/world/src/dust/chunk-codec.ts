@@ -669,7 +669,7 @@ const ESTIMATE_CAP_SHARE = 0.25;
  * unoptimised call of each kind in a fresh process on an i7-8650U, Node 26, about one and a half times what a quiet
  * machine measures (prepare 0.43 to 0.58, scan 0.30 to 0.41, reset 0.30 to 0.38, open 0.16 to 0.19, mask 0.50 to
  * 0.55, texels 0.30 to 0.37, check and log together 0.66 to 0.78). With ESTIMATE_MARGIN these keep two expensive
- * first calls from sharing a slice. See docs/agent-reports/M1-restore-slices-terrain-dust-engineer.md.
+ * first calls from sharing a slice.
  */
 const COLD_STEP_ESTIMATE_MS: readonly number[] = [0.7, 0.5, 0.5, 0.3, 0.8, 0.5, 0.5, 0.6];
 
@@ -708,7 +708,7 @@ export interface DustRestoreResult {
  * A restored chunk replaces whatever the ledger held for that chunk. Stamp / Opened queues are left as they were
  * (no event is replayed); the chunk ends clean (not dirty) unless something had to be repaired.
  *
- * Slicing (measured, docs/agent-reports/M1-restore-slices-terrain-dust-engineer.md). The work is cut into steps of a
+ * Slicing (measured). The work is cut into steps of a
  * few microseconds each once the code is optimised (a plot record is 8 steps; rebuilding its ownership mask is most
  * of the cost and is itself cut into 4), and the first, unoptimised call of any step stays well below a millisecond.
  * `run(budgetMs, now)` reads the clock after every step, keeps a decaying maximum of the cost per step kind and stops

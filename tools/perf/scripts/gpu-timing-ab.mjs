@@ -1,4 +1,4 @@
-// GPU timestamp-query cost A/B on a PRODUCTION build (M0 perf rerun, performance-profiler).
+// GPU timestamp-query cost A/B on a PRODUCTION build (M0 perf rerun, profiling).
 //   MC_BASE=http://localhost:4183/ node gpu-timing-ab.mjs --out <dir> [--rounds 3] [--warm 8] [--windows 5] [--scale 0.75]
 //        [--query "scene=typical&preset=low&backend=webgpu"]
 // Variants (production: no debug module, no __mcStats):

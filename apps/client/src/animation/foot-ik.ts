@@ -192,6 +192,7 @@ export class FootIk {
   private readonly mid = new Float64Array(3);
   private readonly end = new Float64Array(3);
   private pelvisInit = false;
+  private stanceInit = false;
   private readonly lens = new Float64Array(3);
 
   reset(): void {
@@ -205,6 +206,11 @@ export class FootIk {
     this.weight[1] = 0;
     this.pelvisOffset = 0;
     this.pelvisInit = false;
+    this.stanceInit = false;
+    this.pelvisShift[0] = 0;
+    this.pelvisShift[1] = 0;
+    this.slopeLean[0] = 0;
+    this.slopeLean[1] = 0;
   }
 
   /** Local sample points (x, z) for 6 probes and their local ground heights (spec 4.3: 6 per avatar). */
@@ -328,23 +334,32 @@ export class FootIk {
     const slope = Math.acos(my > 1 ? 1 : my);
     const over = slope - FOOT_IK.slopeStartRad;
     const hl = Math.sqrt(mx * mx + mz * mz);
+    let sx = 0;
+    let sz = 0;
+    let lp = 0;
+    let lr = 0;
     if (over > 0 && hl > 1e-6 && leg.weightCap > 0) {
       let shift = over * FOOT_IK.slopeShiftPerRad;
       if (shift > FOOT_IK.slopeShiftMaxM) shift = FOOT_IK.slopeShiftMaxM;
       let lean = over * FOOT_IK.slopeLeanPerRad;
       if (lean > FOOT_IK.slopeLeanMaxRad) lean = FOOT_IK.slopeLeanMaxRad;
       // Normal's horizontal part points downhill.
-      this.pelvisShift[0] = (mx / hl) * shift;
-      this.pelvisShift[1] = (mz / hl) * shift;
+      sx = (mx / hl) * shift;
+      sz = (mz / hl) * shift;
       // Lean uphill: pitch back when downhill is forward (+z), roll toward uphill side.
-      this.slopeLean[0] = -(mz / hl) * lean;
-      this.slopeLean[1] = -(mx / hl) * lean;
-    } else {
-      this.pelvisShift[0] = 0;
-      this.pelvisShift[1] = 0;
-      this.slopeLean[0] = 0;
-      this.slopeLean[1] = 0;
+      lp = -(mz / hl) * lean;
+      lr = -(mx / hl) * lean;
     }
+    // The probes ride the stepping feet over crater relief, so the raw stance flickers frame to frame: ease it (the
+    // first solve after a reset snaps).
+    const ks = this.stanceInit ? 1 - Math.exp(-dt / FOOT_IK.stanceTauS) : 1;
+    this.stanceInit = true;
+    const ps = this.pelvisShift;
+    const sl = this.slopeLean;
+    ps[0] = ps[0]! + (sx - ps[0]!) * ks;
+    ps[1] = ps[1]! + (sz - ps[1]!) * ks;
+    sl[0] = sl[0]! + (lp - sl[0]!) * ks;
+    sl[1] = sl[1]! + (lr - sl[1]!) * ks;
     // 4) per-foot target, lock, alignment, two-bone solve.
     const v = this.v;
     const w = this.w;
@@ -353,8 +368,11 @@ export class FootIk {
       const wk = this.weight[k]!;
       const gh = this.groundH[k]!;
       const ay = sole[o + 1]!;
-      const unplantedY = ay + this.pelvisOffset;
       const plantedY = gh + (ay > 0 ? ay : 0);
+      let unplantedY = ay + this.pelvisOffset;
+      // On the ground (not in the air) a swinging foot clears the terrain under it: uphill strides lift over the slope
+      // instead of dragging through it.
+      if (leg.weightCap >= 1 && unplantedY < plantedY) unplantedY = plantedY;
       let tx = sole[o]! + this.pelvisShift[0]!;
       let ty = unplantedY + (plantedY - unplantedY) * wk;
       let tz = sole[o + 2]! + this.pelvisShift[1]!;

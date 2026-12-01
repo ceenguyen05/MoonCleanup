@@ -95,18 +95,23 @@ async function join(i: number) {
 
 const localRoom = (id: string) => matchMaker.getLocalRoomById(id) as unknown as ShiftRoom;
 
+let attempts = 0;
+
 describe("ShiftRoom co-op", () => {
   it("join-in-progress, Holder kick and session ban, held-seat kick, and seat cap", async () => {
+    // A kick blocks the player for the session, so every vitest attempt (retry) uses fresh guest ids.
+    const offset = 50 * attempts++;
+    const guest = (n: number) => n + offset;
     const holder = await join(0);
     const room = localRoom(holder.room.roomId);
-    const a = await join(1);
+    const a = await join(guest(1));
     for (let k = 0; k < 20; k++) await sleep(50); // the shift is running
-    const late = await join(2); // join in progress
+    const late = await join(guest(2)); // join in progress
     expect(late.room.roomId).toBe(holder.room.roomId);
     expect(room.core.activeSeats).toBe(3);
 
     // Staff cannot kick; nobody can kick the Holder or self.
-    a.room.send(MESSAGE_CATALOG.KICK.id, { playerId: pid(2), reasonCode: "other" });
+    a.room.send(MESSAGE_CATALOG.KICK.id, { playerId: pid(guest(2)), reasonCode: "other" });
     holder.room.send(MESSAGE_CATALOG.KICK.id, { playerId: pid(0), reasonCode: "other" });
     await sleep(300);
     expect(a.messages.get(MESSAGE_CATALOG.ERROR.id)?.[0]).toMatchObject({ code: "FORBIDDEN" });
@@ -115,36 +120,37 @@ describe("ShiftRoom co-op", () => {
     await sleep(200);
     expect(room.core.activeSeats).toBe(3);
 
-    // Holder kicks (no ban): 4102 + notice, seat freed, the player may rejoin.
-    holder.room.send(MESSAGE_CATALOG.KICK.id, { playerId: pid(2), reasonCode: "griefing" });
-    await expect.poll(() => late.closed(), { timeout: 3000 }).toBe(CloseCode.KICKED);
+    // Holder kicks (no ban): 4102 + notice, seat freed; a short kick block (SOCIAL_RULES.ban.kickBlockS) refuses a rejoin.
+    holder.room.send(MESSAGE_CATALOG.KICK.id, { playerId: pid(guest(2)), reasonCode: "griefing" });
+    await expect.poll(() => late.closed(), { timeout: 10_000 }).toBe(CloseCode.KICKED);
     expect(late.messages.get(MESSAGE_CATALOG.KICK_NOTICE.id)?.[0]).toMatchObject({
       by: "holder",
       reasonCode: "griefing",
     });
-    await expect.poll(() => room.core.activeSeats, { timeout: 3000 }).toBe(2);
-    const back = await join(2);
+    await expect.poll(() => room.core.activeSeats, { timeout: 10_000 }).toBe(2);
+    await expect(join(guest(2))).rejects.toMatchObject({ code: CloseCode.KICKED });
+    const back = await join(guest(30));
     expect(room.core.activeSeats).toBe(3);
 
     // Ban: closed 4103 and the same player cannot join again this session.
-    holder.room.send(MESSAGE_CATALOG.KICK.id, { playerId: pid(2), reasonCode: "harassment", ban: true });
-    await expect.poll(() => back.closed(), { timeout: 3000 }).toBe(CloseCode.BANNED);
-    await expect(join(2)).rejects.toMatchObject({ code: CloseCode.BANNED });
-    await expect.poll(() => room.core.activeSeats, { timeout: 3000 }).toBe(2);
+    holder.room.send(MESSAGE_CATALOG.KICK.id, { playerId: pid(guest(30)), reasonCode: "harassment", ban: true });
+    await expect.poll(() => back.closed(), { timeout: 10_000 }).toBe(CloseCode.BANNED);
+    await expect(join(guest(30))).rejects.toMatchObject({ code: CloseCode.BANNED });
+    await expect.poll(() => room.core.activeSeats, { timeout: 10_000 }).toBe(2);
 
     // Seat cap: fill to 6, the 7th distinct player is refused.
     const rest: Awaited<ReturnType<typeof join>>[] = [];
-    for (let i = 3; i < 3 + (MAX_PLAYERS_PER_ROOM - 2); i++) rest.push(await join(i));
+    for (let i = 3; i < 3 + (MAX_PLAYERS_PER_ROOM - 2); i++) rest.push(await join(guest(i)));
     expect(room.core.activeSeats).toBe(MAX_PLAYERS_PER_ROOM);
-    await expect(join(20)).rejects.toMatchObject({ code: CloseCode.ROOM_FULL });
+    await expect(join(guest(20))).rejects.toMatchObject({ code: CloseCode.ROOM_FULL });
 
     // Held-seat kick: a dropped player's seat is freed by a kick and the late reconnect is refused.
     const victim = rest[0]!;
     victim.room.reconnection.enabled = false;
     (victim.room.connection as unknown as { transport: { ws: { close(c: number): void } } }).transport.ws.close(4010);
-    await expect.poll(() => room.core.isHeld(room.seatOf(victim.room.sessionId)), { timeout: 3000 }).toBe(true);
-    holder.room.send(MESSAGE_CATALOG.KICK.id, { playerId: pid(3), reasonCode: "other" });
-    await expect.poll(() => room.core.activeSeats, { timeout: 3000 }).toBe(MAX_PLAYERS_PER_ROOM - 1);
+    await expect.poll(() => room.core.isHeld(room.seatOf(victim.room.sessionId)), { timeout: 10_000 }).toBe(true);
+    holder.room.send(MESSAGE_CATALOG.KICK.id, { playerId: pid(guest(3)), reasonCode: "other" });
+    await expect.poll(() => room.core.activeSeats, { timeout: 10_000 }).toBe(MAX_PLAYERS_PER_ROOM - 1);
 
     await Promise.all([holder, a, ...rest.slice(1)].map((c) => c.room.leave()));
     await sleep(100);

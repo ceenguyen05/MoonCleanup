@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { InitialFacing, simHeadingBearingDeg } from "./initial-facing";
 
 const stations = [
-  { kind: "desk", x: 0, y: 0, z: 1 },
+  { kind: "sweeper_rack", x: 0, y: 0, z: 1 },
   { kind: "assay_counter", x: 1, y: 0, z: 0 }, // east of the pole-facing spawn at (0,1,0)? use equator spawn below
 ];
 

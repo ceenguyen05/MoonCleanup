@@ -3,7 +3,7 @@
 
 import { Group, Vector3, type PerspectiveCamera, type WebGPURenderer } from "three/webgpu";
 import { DEFAULT_LOOK_KNOBS, type LookKnobs, type SkyDomeMode, type SkyPart } from "../look-knobs";
-import { EARTH_DIAMETER_DEG } from "./sky-math";
+import { EARTH_DIAMETER_DEG, sunriseGlint } from "./sky-math";
 import { Earth } from "./earth";
 import { SkyDome } from "./sky-dome";
 import { StarField } from "./star-field";
@@ -30,6 +30,8 @@ export interface SkyFrame {
   readonly earthFullness?: number;
   /** Local up of the scene's site (world, unit): the backdrop's horizon band follows it. Default world +Y. */
   readonly siteUp?: Vector3 | null;
+  /** Cosmetic sky clock (seconds; Earth spin, clouds, libration). Default: the wall clock. */
+  readonly timeSeconds?: number;
 }
 
 const WORLD_UP = new Vector3(0, 1, 0);
@@ -42,6 +44,7 @@ export class SkyRig {
   readonly sun: SunDisk;
 
   private starScale = 1;
+  private glint = 0;
   private readonly parts: Readonly<Record<SkyPart, boolean>>;
   private readonly _light = new Vector3();
 
@@ -89,7 +92,13 @@ export class SkyRig {
     this.root.position.copy(camera.position);
     this.dome.mesh.scale.setScalar(distance * 1.06);
     this.dome.orient(frame.siteUp ?? WORLD_UP);
-    this.dome.update(frame.sunDirection, frame.skyLevel ?? 1, frame.sunVisible);
+    // Thermal-glint hour: envelope of the sun's elevation over the site horizon (0 with the sun hidden or below it).
+    const up = frame.siteUp ?? WORLD_UP;
+    const sunElevationDeg = (Math.asin(Math.min(1, Math.max(-1, frame.sunDirection.dot(up)))) * 180) / Math.PI;
+    this.glint = frame.sunVisible ? sunriseGlint(sunElevationDeg) : 0;
+    this.dome.update(frame.sunDirection, frame.skyLevel ?? 1, frame.sunVisible, this.glint);
+    this.sun.setWarmth(this.glint);
+    this.earth.setTime(frame.timeSeconds ?? performance.now() / 1000);
     this.starScale = distance;
     const earthDiameterDeg = frame.earthDiameterDeg ?? EARTH_DIAMETER_DEG;
     // The stars hide behind the Earth's disk themselves only when the Earth is actually drawn.
@@ -112,6 +121,11 @@ export class SkyRig {
     }
     this.sun.mesh.visible = frame.sunVisible;
     if (frame.sunVisible) this.sun.place(frame.sunDirection, distance * 0.98, camera);
+  }
+
+  /** Sunrise glint envelope (0..1) of the current frame: for materials that ramp their hardware glints in (VT-M3-09). */
+  get sunriseGlint01(): number {
+    return this.glint;
   }
 
   get distanceM(): number {

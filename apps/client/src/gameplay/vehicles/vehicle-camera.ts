@@ -7,11 +7,13 @@
 // - Speed FOV: +0.4 degrees per m/s above 5 m/s (cap +5) plus the boost kick, total offset capped at +10. Reduced
 //   motion: chase rate halved, no FOV offsets, no look-ahead.
 // - Enter / exit blend: 0.35 s ease-in-out cubic (`blend01`) for the caller to mix with the avatar camera.
+// - The home base's walls and roofs pull the eye in (camera/shell-clamp.ts): a vehicle backed against one, or in a bay.
 // - In the air the horizon stays level (no roll) and the view follows the velocity heading, never the body.
 //
 // The rig only reads the vehicle state the sim owns (`vehicleBasis`); render mapping stays a port like the avatar rig.
 
-import { vehicleBasis, type VehiclePoseLike } from "@moon-cleanup/sim";
+import { vehicleBasis, type SimGround, type VehiclePoseLike } from "@moon-cleanup/sim";
+import { ShellCameraClamp } from "../camera/shell-clamp";
 
 /** What the rig reads of the vehicle: the sim's VehicleState satisfies it, and so does a pose rebuilt from a frame. */
 export interface VehicleCameraPose extends VehiclePoseLike {
@@ -70,6 +72,8 @@ export interface VehicleCameraSettings {
   reducedMotion: boolean;
   /** Free Look: never auto-align. */
   freeLook: boolean;
+  /** Certification `vehicleCameraSteady` (`member.modifiers_changed`): no look-ahead, boost kick or speed FOV; chase rate unchanged. */
+  steady: boolean;
 }
 
 /** Live look change this frame (objects, not doubles, cross the call). */
@@ -87,7 +91,7 @@ function easeInOutCubic(t: number): number {
 }
 
 export class VehicleCameraRig {
-  readonly settings: VehicleCameraSettings = { reducedMotion: false, freeLook: false };
+  readonly settings: VehicleCameraSettings = { reducedMotion: false, freeLook: false, steady: false };
   spec: VehicleCameraSpec = VEHICLE_CAMERA_SPECS["vehicle.trundle"]!;
   /** Outputs, valid after `update`. */
   readonly eye = new Float64Array(3);
@@ -109,6 +113,12 @@ export class VehicleCameraRig {
   private readonly pivot = new Float64Array(3);
   private readonly heading = new Float64Array(3);
   private readonly lookAhead = new Float64Array(3);
+  private readonly clamp = new ShellCameraClamp();
+
+  /** Ground of the sim (its base shell keeps the eye out of walls and roofs); null turns the check off. */
+  setGround(ground: SimGround | null): void {
+    this.clamp.shell = ground?.obstacles?.shell ?? null;
+  }
 
   /** Switches to the camera spec of `vehicleId` (falls back to the Trundle). */
   setVehicle(vehicleId: string): void {
@@ -119,6 +129,7 @@ export class VehicleCameraRig {
   setActive(on: boolean): void {
     if (on && !this.active) {
       this.has = false;
+      this.clamp.reset();
       this.yawOffsetRad = 0;
       this.pitchOffsetRad = 0;
       this.idleS = 0;
@@ -141,6 +152,7 @@ export class VehicleCameraRig {
     const dt = t.dt;
     const s = this.spec;
     const reduced = this.settings.reducedMotion;
+    const steady = reduced || this.settings.steady;
     const lk = look ?? NO_LOOK;
 
     // Blend (ease-in-out cubic over 0.35 s).
@@ -176,7 +188,7 @@ export class VehicleCameraRig {
     let laX = 0;
     let laY = 0;
     let laZ = 0;
-    if (!reduced) {
+    if (!steady) {
       let la = hl * s.lookAheadS;
       if (la > s.lookAheadCapM) la = s.lookAheadCapM;
       laX = hx * la;
@@ -199,10 +211,6 @@ export class VehicleCameraRig {
       pivot[0] = pivot[0]! + (tx - pivot[0]!) * alpha;
       pivot[1] = pivot[1]! + (ty - pivot[1]!) * alpha;
       pivot[2] = pivot[2]! + (tz - pivot[2]!) * alpha;
-      // The heading eases too (so the swing behind a turn reads as a swing, not a snap).
-      head[0] = head[0]! + (hx - head[0]!) * alpha;
-      head[1] = head[1]! + (hy - head[1]!) * alpha;
-      head[2] = head[2]! + (hz - head[2]!) * alpha;
       las[0] = las[0]! + (laX - las[0]!) * alpha;
       las[1] = las[1]! + (laY - las[1]!) * alpha;
       las[2] = las[2]! + (laZ - las[2]!) * alpha;
@@ -222,17 +230,28 @@ export class VehicleCameraRig {
       sy /= sl;
       sz /= sl;
     }
+    // Rotate on the tangent plane. Blending opposite vectors stalls or flips when the driver reverses.
+    const sideX = ny * sz - nz * sy;
+    const sideY = nz * sx - nx * sz;
+    const sideZ = nx * sy - ny * sx;
+    const side = hx * sideX + hy * sideY + hz * sideZ;
+    const ahead = hx * sx + hy * sy + hz * sz;
+    const angle = Math.atan2(Math.abs(side) < 1e-12 ? 0 : side, ahead) * alpha;
+    const c = Math.cos(angle);
+    const sTurn = Math.sin(angle);
+    sx = sx * c + sideX * sTurn;
+    sy = sy * c + sideY * sTurn;
+    sz = sz * c + sideZ * sTurn;
     head[0] = sx;
     head[1] = sy;
     head[2] = sz;
 
     // Look input and Chase auto-align.
     if (lk.yawRad !== 0 || lk.pitchRad !== 0) {
-      this.yawOffsetRad += lk.yawRad;
+      const yaw = this.yawOffsetRad + lk.yawRad;
+      this.yawOffsetRad = Math.atan2(Math.sin(yaw), Math.cos(yaw));
       this.pitchOffsetRad += lk.pitchRad;
-      const lim = 80 * DEG - s.pitchDeg * DEG * -1; // keep the total pitch inside +-80 degrees
-      if (this.pitchOffsetRad > lim) this.pitchOffsetRad = lim;
-      else if (this.pitchOffsetRad < -lim) this.pitchOffsetRad = -lim;
+      this.pitchOffsetRad = Math.max((-80 - s.pitchDeg) * DEG, Math.min((80 - s.pitchDeg) * DEG, this.pitchOffsetRad));
       this.idleS = 0;
     } else {
       this.idleS += dt;
@@ -271,14 +290,15 @@ export class VehicleCameraRig {
     this.eye[0] = pivot[0]! + las[0]! - fx * boom;
     this.eye[1] = pivot[1]! + las[1]! - fy * boom;
     this.eye[2] = pivot[2]! + las[2]! - fz * boom;
+    if (this.clamp.shell !== null) this.clamp.apply(pivot, this.eye, t, reduced);
 
     // FOV: speed term + boost kick, capped; none under reduced motion.
-    const boostTarget = v.boosting && !reduced ? 1 : 0;
+    const boostTarget = v.boosting && !steady ? 1 : 0;
     const bs = boostTarget > this.boostBlend ? dt / BOOST_IN_S : -dt / BOOST_OUT_S;
     this.boostBlend += bs;
     if (boostTarget > 0 ? this.boostBlend > 1 : this.boostBlend < 0) this.boostBlend = boostTarget;
     let offset = 0;
-    if (!reduced) {
+    if (!steady) {
       const over = (v.speed < 0 ? -v.speed : v.speed) - SPEED_FOV_START_MPS;
       if (over > 0) offset += Math.min(SPEED_FOV_CAP_DEG, over * SPEED_FOV_DEG_PER_MPS);
       // Ease-out on the way in.

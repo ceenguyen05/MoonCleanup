@@ -1,0 +1,98 @@
+{
+  "achievement.first_light": { "description": "Make your first stroke.", "flavor": "The Moon flinched. Slightly." },
+  "achievement.new_equipment_smell": {
+    "description": "Buy your first tool upgrade.",
+    "flavor": "Smells like plastic and ambition."
+  },
+  "achievement.assay_approved": {
+    "description": "Sell dust at the Assay Counter.",
+    "flavor": "Ka-ching. You are now on the books."
+  },
+  "achievement.grime_time": { "description": "Open a plot.", "flavor": "One plot down from Grimy. Many to go." },
+  "achievement.stamped": {
+    "description": "Get your first Inspector's Stamp.",
+    "flavor": "The Inspector used the good ink."
+  },
+  "achievement.lint_trap": { "description": "Clean 10 kg of dust.", "flavor": "A respectable pocketful." },
+  "achievement.century_mark": {
+    "description": "Clean 100 kg of dust.",
+    "flavor": "About one Brightside executive, by weight."
+  },
+  "achievement.forklift_certified": {
+    "description": "Clean 1 tonne of dust.",
+    "flavor": "No forklift was involved. Do not tell HR."
+  },
+  "achievement.heavy_industry": { "description": "Clean 10 tonnes of dust.", "flavor": "You are now a line item." },
+  "achievement.plot_twist": { "description": "Polish 10 plots.", "flavor": "Nobody saw it coming. Except the plan." },
+  "achievement.neighborhood_watch": {
+    "description": "Polish 100 plots.",
+    "flavor": "The neighbourhood is spotless and still empty."
+  },
+  "achievement.district_manager": {
+    "description": "Polish 1,000 plots.",
+    "flavor": "Business cards are on back order."
+  },
+  "achievement.hemisphere_hero": {
+    "description": "Polish 10,000 plots.",
+    "flavor": "Visible from Earth with a decent telescope."
+  },
+  "achievement.first_railshot": {
+    "description": "Fire your first Railshot.",
+    "flavor": "Thoom. Earth has received your dust."
+  },
+  "achievement.salvo": { "description": "Fire 10 Railshots.", "flavor": "Orbit is getting crowded. Not our problem." },
+  "achievement.rail_riders": {
+    "description": "Deliver cargo by Glide Rail.",
+    "flavor": "The pucks are travelling first class."
+  },
+  "achievement.hard_hat": {
+    "description": "Place your first build piece.",
+    "flavor": "Safety first. Building second."
+  },
+  "achievement.tire_tracks": {
+    "description": "Clean with a vehicle.",
+    "flavor": "Push harder. The brush drum believes in you."
+  },
+  "achievement.loop_de_loop": {
+    "description": "Send a puck around a full rail loop.",
+    "flavor": "It came back. It always comes back."
+  },
+  "achievement.tip_jar": { "description": "Earn 1,000 LM.", "flavor": "Do not spend it all on squeegees." },
+  "achievement.five_figures": {
+    "description": "Earn 10,000 LM.",
+    "flavor": "Accounts has started returning your calls."
+  },
+  "achievement.bonus_season": {
+    "description": "Earn 100,000 LM.",
+    "flavor": "Brightside's shareholders send a polite nod."
+  },
+  "achievement.lumen_magnate": { "description": "Earn 1,000,000 LM.", "flavor": "Brighter than the bright side." },
+  "achievement.big_spender": { "description": "Spend 10,000 LM.", "flavor": "The Requisitions Desk knows your name." },
+  "achievement.capital_projects": {
+    "description": "Spend 100,000 LM.",
+    "flavor": "This is called investing. Allegedly."
+  },
+  "achievement.megaproject": {
+    "description": "Spend 1,000,000 LM.",
+    "flavor": "Brightside will name a cupboard after you."
+  },
+  "achievement.counter_culture": {
+    "description": "Pour at the Assay Counter 100 times.",
+    "flavor": "The scale has started to recognise your boots."
+  },
+  "achievement.known_by_name": {
+    "description": "Pour at the Assay Counter 1,000 times.",
+    "flavor": "The Counter now greets you personally."
+  },
+  "achievement.glimmer": { "description": "Reach Shine 1%.", "flavor": "A glimmer. Technically measurable." },
+  "achievement.gleam": { "description": "Reach Shine 10%.", "flavor": "Astronomers have filed a mild complaint." },
+  "achievement.equinox": { "description": "Reach Shine 50%.", "flavor": "Half bright, half pending." },
+  "achievement.contract_fulfilled": {
+    "description": "Reach Shine 100%.",
+    "flavor": "The slide deck was right. Nobody is more surprised than the slide deck."
+  },
+  "achievement.shift_work": {
+    "description": "Play a shift with at least 2 cleaners.",
+    "flavor": "Many hands make clean Moon."
+  }
+}

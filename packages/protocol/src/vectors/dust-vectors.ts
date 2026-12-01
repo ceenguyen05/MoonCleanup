@@ -1,6 +1,6 @@
 // Golden bytes of the dust bytes messages (layouts: header of codec/dust-messages.ts). Each vector was produced by the
 // codec, then verified by hand and by the independent reference bit packer in dust-messages.test.ts. Changing a byte is
-// a PROTOCOL_VERSION change. Shared with terrain-dust-engineer (stroke chain bytes are inside DUST_LOG).
+// a PROTOCOL_VERSION change. Shared with terrain (stroke chain bytes are inside DUST_LOG).
 
 export const DUST_REQUEST_PLOTS_VECTOR = {
   /** plotIds [1, 163841] */

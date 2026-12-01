@@ -36,7 +36,7 @@ import { createRoomDustLedger } from "@moon-cleanup/sim";
 import { loadGameData } from "@moon-cleanup/game-data";
 import {
   DustRestoreJob,
-  createPlotGrid,
+  sharedPlotGrid,
   type IcoPlotGrid,
   type StrokeLogStore,
   type WorldDustLedger,
@@ -50,6 +50,11 @@ export interface DustLedgerReadView {
   readonly levelOf: Uint8Array;
   readonly texels: Uint8Array;
   readonly log: StrokeLogStore | null;
+  /** Remaining fraction 0 .. 255 per plot (progress of the plot outlines). */
+  readonly frac: Uint8Array;
+  /** The plot starts with dust on only part of its texels (Landing Apron), and which ones. */
+  hasPartialCover(plot: number): boolean;
+  isCoverTexel(plot: number, texelIndex: number): boolean;
 }
 
 /** Who consumes the strokes (`DustTileAtlas` satisfies it). */
@@ -133,6 +138,15 @@ class FrontLedger implements DustLedgerReadView {
   get log(): StrokeLogStore | null {
     return this.owner.front.log;
   }
+  get frac(): Uint8Array {
+    return this.owner.front.frac;
+  }
+  hasPartialCover(plot: number): boolean {
+    return this.owner.front.hasPartialCover(plot);
+  }
+  isCoverTexel(plot: number, texelIndex: number): boolean {
+    return this.owner.front.isCoverTexel(plot, texelIndex);
+  }
 }
 
 export class SoloDustView {
@@ -203,7 +217,7 @@ export class SoloDustView {
   private readonly dustFn = (s: SimDustState): void => this.onDustState(s);
 
   constructor(options: SoloDustViewOptions = {}) {
-    this.grid = options.grid ?? createPlotGrid(STANDARD_GRID_PARAMS);
+    this.grid = options.grid ?? sharedPlotGrid(STANDARD_GRID_PARAMS);
     this.budgetMs = options.restoreBudgetMs ?? 1;
     this.now = options.now ?? ((): number => performance.now());
     this.front = this.createLedger();

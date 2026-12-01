@@ -8,12 +8,18 @@ import {
   SERVICE_KEYS,
   type ContractId,
   type ControlIntent,
+  type ControlIntentV2Added,
+  type TravelIntent,
+  type VehicleRequestIntent,
   type LocalCheckpointMeta,
   type LocalRoomHost,
   type RemoteRoomHost,
   type RoomHost,
   type RoomHostFrame,
   type RoomHostService,
+  type CustomProgressionIntent,
+  type MetaEndingIntent,
+  type SocialIntent,
   type RoomHostState,
   type RoomSimEvent,
   type ServiceTypes,
@@ -53,7 +59,17 @@ describe("client/room-host v1", () => {
     expectTypeOf<RemoteRoomHost["rttMs"]>().toEqualTypeOf<number | null>();
     expectTypeOf<LocalRoomHost["checkpoint"]>().returns.toEqualTypeOf<Promise<LocalCheckpointMeta>>();
     expectTypeOf<RoomHost["sendInput"]>().parameter(0).toEqualTypeOf<SimInputCommand>();
-    expectTypeOf<RoomHost["sendIntent"]>().parameter(0).toEqualTypeOf<ControlIntent>();
+    expectTypeOf<RoomHost["sendIntent"]>()
+      .parameter(0)
+      .toEqualTypeOf<
+        | ControlIntent
+        | ControlIntentV2Added
+        | TravelIntent
+        | VehicleRequestIntent
+        | CustomProgressionIntent
+        | MetaEndingIntent
+        | SocialIntent
+      >();
     expectTypeOf<RoomHost["onStateChange"]>().returns.toEqualTypeOf<Unsubscribe>();
     expectTypeOf<ShiftStateView["tick"]>().toEqualTypeOf<Tick>();
     expectTypeOf<RoomSimEvent["name"]>().toBeString();

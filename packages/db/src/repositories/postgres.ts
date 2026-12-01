@@ -4,7 +4,7 @@
 // from the DATABASE clock (`select now()`, data-model.md section 1) unless a test injects `clock`. Queries never touch
 // contract_saves.blob. No string-built SQL: identifiers and values go through drizzle's operators and bound parameters.
 
-import { and, asc, desc, eq, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { uuidv7 } from "../ids.ts";
 import * as schema from "../schema/index.ts";
@@ -18,11 +18,15 @@ import {
   profiles,
   refreshTokens,
 } from "../schema/index.ts";
+import { nextRenewalName } from "./renewal-name.ts";
 import { decideRotation, type TokenRowView } from "./rotation.ts";
 import { fromSignedCrc, pickOlderSlot, pickOlderVersion, toSignedCrc } from "./save-rules.ts";
 import {
   REFRESH_RETENTION_DAYS,
   TOUCH_INTERVAL_S,
+  type AddMemberResult,
+  type RenewContractInput,
+  type RenewContractResult,
   type ContractRoleName,
   type ContractView,
   type CreateContractInput,
@@ -50,6 +54,7 @@ import {
   type SaveOriginKindName,
   type SaveSlotName,
   type SaveSlotRow,
+  type SetMemberRoleResult,
   type ShiftTypeName,
 } from "./types.ts";
 
@@ -182,6 +187,7 @@ export function createPostgresRepository(db: PgDb, options: PostgresRepositoryOp
     lifetimePlotsPolished: row.lifetimePlotsPolished,
     cosmeticsOwned: row.cosmeticsOwned,
     equippedCosmetics: row.equippedCosmetics,
+    ...(row.meta === null ? {} : { meta: row.meta }),
     version: row.version,
   });
 
@@ -213,7 +219,10 @@ export function createPostgresRepository(db: PgDb, options: PostgresRepositoryOp
     const [row] = await executor
       .select({ n: sql<number>`count(*)::int` })
       .from(contracts)
-      .where(and(eq(contracts.ownerPlayerId, playerId), ne(contracts.status, "deleted")));
+      // A Renewed (fulfilled) Contract no longer holds a quota slot: its successor takes over that slot.
+      .where(
+        and(eq(contracts.ownerPlayerId, playerId), ne(contracts.status, "deleted"), ne(contracts.status, "fulfilled")),
+      );
     return row?.n ?? 0;
   };
 
@@ -362,6 +371,16 @@ export function createPostgresRepository(db: PgDb, options: PostgresRepositoryOp
       }
       const [guest] = await db.select({ isGuest: players.isGuest }).from(players).where(eq(players.id, playerId));
       return { kind: "updated", profile: mapProfile(updated, guest?.isGuest ?? true) };
+    },
+
+    async patchProfileMeta(playerId, patch) {
+      // jsonb `||` merges top-level keys; version is deliberately not bumped (rooms never conflict with PATCH /v1/me).
+      const rows = await db
+        .update(profiles)
+        .set({ meta: sql`coalesce(${profiles.meta}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb` })
+        .where(eq(profiles.playerId, playerId))
+        .returning({ id: profiles.playerId });
+      return rows.length > 0;
     },
 
     async touchPlayer(playerId) {
@@ -636,6 +655,122 @@ export function createPostgresRepository(db: PgDb, options: PostgresRepositoryOp
           status: r.status as "active" | "banned",
         })),
       };
+    },
+
+    async setMemberRole(input): Promise<SetMemberRoleResult> {
+      // One conditional UPDATE on the (contract_id, player_id) primary key: only an active staff / supervisor row whose
+      // role differs changes, so a Holder, Temp or banned row can never be written through here.
+      const updated = await db
+        .update(contractMembers)
+        .set({ role: input.role })
+        .where(
+          and(
+            eq(contractMembers.contractId, input.contractId),
+            eq(contractMembers.playerId, input.playerId),
+            eq(contractMembers.status, "active"),
+            inArray(contractMembers.role, ["staff", "supervisor"]),
+            ne(contractMembers.role, input.role),
+          ),
+        )
+        .returning({ playerId: contractMembers.playerId });
+      if (updated.length > 0) return { kind: "updated" };
+      const row = await memberRow(db, input.contractId, input.playerId);
+      if (row === undefined) return { kind: "not_found" };
+      return row.status === "active" && row.role === input.role ? { kind: "unchanged" } : { kind: "not_changeable" };
+    },
+
+    async markContractFulfilled(contractId): Promise<boolean> {
+      const updated = await db
+        .update(contracts)
+        .set({ status: "fulfilled" })
+        .where(and(eq(contracts.id, contractId), ne(contracts.status, "deleted")))
+        .returning({ id: contracts.id });
+      return updated.length > 0;
+    },
+
+    async addMemberToContract(contractId, playerId, role): Promise<AddMemberResult> {
+      return db.transaction(async (tx): Promise<AddMemberResult> => {
+        const at = await now(tx);
+        const [contract] = await tx
+          .select({ status: contracts.status })
+          .from(contracts)
+          .where(eq(contracts.id, contractId))
+          .for("update");
+        if (contract === undefined || contract.status === "deleted") return { kind: "not_found" };
+        const [player] = await tx.select({ id: players.id }).from(players).where(eq(players.id, playerId));
+        if (player === undefined) return { kind: "not_found" };
+        const inserted = await tx
+          .insert(contractMembers)
+          .values({ contractId, playerId, role, joinedAt: at, lastSeenAt: at })
+          .onConflictDoNothing()
+          .returning({ playerId: contractMembers.playerId });
+        return inserted.length > 0 ? { kind: "added" } : { kind: "existing" };
+      });
+    },
+
+    async renewContract(input: RenewContractInput): Promise<RenewContractResult> {
+      try {
+        return await db.transaction(async (tx): Promise<RenewContractResult> => {
+          const at = await now(tx);
+          const [old] = await tx
+            .select(viewColumns)
+            .from(contracts)
+            .where(eq(contracts.id, input.oldContractId))
+            .for("update");
+          // Only this method makes a Contract `fulfilled`, so under the row lock anything but `active` means "already
+          // renewed" (or deleted): a second successor would bypass the owned quota.
+          if (old === undefined || old.status !== "active") return { kind: "not_found" };
+          const code = old.shiftType === "solo" ? null : input.inviteCode;
+          const oldMembers = await tx
+            .select({ playerId: contractMembers.playerId, role: contractMembers.role })
+            .from(contractMembers)
+            .where(and(eq(contractMembers.contractId, old.id), eq(contractMembers.status, "active")))
+            .orderBy(
+              desc(sql`(${contractMembers.role} = 'holder')`),
+              asc(contractMembers.joinedAt),
+              asc(contractMembers.playerId),
+            )
+            .limit(64);
+          await tx.update(contracts).set({ status: "fulfilled" }).where(eq(contracts.id, old.id));
+          const [created] = await tx
+            .insert(contracts)
+            .values({
+              id: input.newContractId,
+              ownerPlayerId: old.ownerPlayerId,
+              name: nextRenewalName(old.name),
+              shiftType: old.shiftType as ShiftTypeName,
+              maxPlayers: old.maxPlayers,
+              gridM: old.gridM,
+              plotCount: old.plotCount,
+              seed: toSignedSeed(input.seed),
+              inviteCode: code,
+              inviteCodeRotatedAt: code === null ? null : at,
+              createdAt: at,
+              lastPlayedAt: at,
+            })
+            .returning(viewColumns);
+          if (created === undefined) return { kind: "not_found" };
+          if (oldMembers.length > 0) {
+            await tx.insert(contractMembers).values(
+              oldMembers.map((m) => ({
+                contractId: created.id,
+                playerId: m.playerId,
+                role: m.role,
+                joinedAt: at,
+                lastSeenAt: at,
+              })),
+            );
+          }
+          return {
+            kind: "renewed",
+            contract: toView(created, "holder"),
+            members: oldMembers.map((m) => ({ playerId: m.playerId, role: m.role as ContractRoleName })),
+          };
+        });
+      } catch (error) {
+        if (uniqueViolation(error) === "contracts_invite_code_uq") return { kind: "invite_code_taken" };
+        throw error;
+      }
     },
 
     // ---- saves (data-model.md 3.7, 3.7b, 3.7c) -------------------------------------------------------------------

@@ -4,7 +4,7 @@
 // layout is the shared contract, so moving it changes no bytes.
 
 import {
-  SAVE_FORMAT_VERSION,
+  isReadableSaveFormatVersion,
   SAVE_HEADER_FIXED_BYTES,
   SAVE_HEADER_LAYOUT,
   SAVE_MAGIC,
@@ -114,7 +114,7 @@ export function decodeSaveEnvelope(bytes: Uint8Array): DecodedSaveEnvelope {
   const end = bytes.length - SAVE_TRAILER_BYTES;
   if (v.getUint32(end, true) !== crc32(bytes, 0, end)) throw new SaveEnvelopeError("bad crc");
   const version = v.getUint16(L.saveFormatVersion.offset, true);
-  if (version !== SAVE_FORMAT_VERSION) throw new SaveEnvelopeError(`unsupported saveFormatVersion ${version}`);
+  if (!isReadableSaveFormatVersion(version)) throw new SaveEnvelopeError(`unsupported saveFormatVersion ${version}`);
   const originCode = bytes[L.originKind.offset];
   const count = v.getUint16(L.sectionCount.offset, true);
   const sections: SaveSectionEntry[] = [];
@@ -164,8 +164,14 @@ export function gzip(bytes: Uint8Array): Promise<Uint8Array> {
   return pipe(bytes, new CompressionStream("gzip"));
 }
 
-export function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
-  return pipe(bytes, new DecompressionStream("gzip"));
+/**
+ * Ceiling of a gunzipped save (security hardening 2026-11-19). Stored and imported saves come from the player's disk
+ * and are not trusted: a few KB of gzip can expand to gigabytes and take the tab down. Real saves are a small fraction.
+ */
+export const GUNZIP_DEFAULT_MAX_BYTES = 256 * 1024 * 1024;
+
+export function gunzip(bytes: Uint8Array, maxBytes: number = GUNZIP_DEFAULT_MAX_BYTES): Promise<Uint8Array> {
+  return decompressCapped(bytes, "gzip", maxBytes);
 }
 
 // ---- deflate (DUST_CHUNK_CODEC) -----------------------------------------------------------------------------------
@@ -179,8 +185,12 @@ export function deflate(bytes: Uint8Array): Promise<Uint8Array> {
  * Inflates a stored dust chunk, giving up as soon as the output passes `maxBytes` (the bytes come from the player's
  * disk and are not trusted: a tiny stream may expand without bound). Throws on a bad stream or an oversize result.
  */
-export async function inflateCapped(bytes: Uint8Array, maxBytes: number): Promise<Uint8Array> {
-  const body = new Blob([bytes as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream("deflate"));
+export function inflateCapped(bytes: Uint8Array, maxBytes: number): Promise<Uint8Array> {
+  return decompressCapped(bytes, "deflate", maxBytes);
+}
+
+async function decompressCapped(bytes: Uint8Array, format: "gzip" | "deflate", maxBytes: number): Promise<Uint8Array> {
+  const body = new Blob([bytes as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream(format));
   const reader = body.getReader();
   const parts: Uint8Array[] = [];
   let total = 0;

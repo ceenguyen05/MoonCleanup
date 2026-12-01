@@ -9,6 +9,32 @@
       "sha256": "ed50b1f0f1714d2acdc8c4740427277716a08b4b08bdba3eb96ac02d99d93472",
       "source": "assets/models/outpost/boreal_hero_kit.py",
       "textureFormat": "ktx2"
+    },
+    "boreal_railshot": {
+      "file": "boreal_railshot.e42d837aab35.glb",
+      "class": "outpostRailshot",
+      "bytes": 601924,
+      "sha256": "e42d837aab355cf33f359fde0e30b6e8dbe792c52cc06d3df7a3e16cf624a90e",
+      "source": "assets/models/outpost/boreal_railshot.py",
+      "textureFormat": "none"
+    },
+    "boreal_service_kit": {
+      "file": "boreal_service_kit.12a3e2da5823.glb",
+      "class": "outpostModule",
+      "bytes": 1026304,
+      "sha256": "12a3e2da58236d741d76533711c5fc248af77acf31c8759fe36a41419bdd0d70",
+      "source": "assets/models/outpost/boreal_service_kit.py",
+      "textureFormat": "none"
+    },
+    "boreal_hab_module": {
+      "file": "boreal_hab_module.f657586766da.glb",
+      "class": "outpostModule",
+      "bytes": 1153704,
+      "sha256": "f657586766da59f0bb64c2a570a4e6f8032dd9a13694c0864f72d104d9bf7399",
+      "source": "assets/models/outpost/boreal_hab_module.py",
+      "textureFormat": "ktx2",
+      "placeholder": true,
+      "replaceBy": "M1-W6 (Boreal outpost kit, art-direction 13.5)"
     }
   }
 }

@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "enabled": true,
+  "modules": {
+    "reviews": true,
+    "flightPlan": true,
+    "refit": true,
+    "workFront": true,
+    "formations": true,
+    "grades": true,
+    "remoteAssay": true,
+    "convoy": true,
+    "coreSamples": true,
+    "endgame": true,
+    "docket": true,
+    "meta": true,
+    "monument": true
+  },
+  "tuning": {
+    "remoteAssay": {
+      "valueFrac": 0.9,
+      "uplinkS": 10,
+      "cooldownS": 60
+    },
+    "coreSampleRecoverRadiusM": 12,
+    "convoy": {
+      "recordSpacingM": 25,
+      "minRouteM": 60,
+      "maxPoints": 64,
+      "maxRoutes": 2,
+      "throttle": 0.75,
+      "arriveRadiusM": 8,
+      "dwellS": 6,
+      "cargoIntervalS": 0.5,
+      "stuckS": 8
+    }
+  }
+}

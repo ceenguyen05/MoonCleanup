@@ -15,6 +15,7 @@ import {
   CHECKPOINT_PART_MAX_BYTES,
   DEFAULT_SIM_TICK_HZ,
   DUST_CHUNK_PAYLOAD_MAX_BYTES,
+  isReadableSaveFormatVersion,
   SAVE_FORMAT_VERSION,
   SAVE_HEADER_CODEC,
   SAVE_HEADER_MAX_BYTES,
@@ -185,6 +186,10 @@ export function createCheckpointService(ctx: ApiContext, options: CheckpointOpti
   }
 
   async function upload(playerId: string, contractId: string, request: HttpRequest, now: Date) {
+    // 0. Database near its limit (M4-09): refuse before reading the body. Solo play is local first, so the client keeps its
+    // own checkpoint and retries later; nothing else is affected.
+    const storage = ctx.storage();
+    if (storage === "full" || storage === "emergency") return fail("STORAGE_FULL", "cloud saves are paused");
     // 1. Cheap checks first. Body = u16 LE metaLen | metadata JSON | MCCK package (api/rest v0.4.0). The split never copies:
     // `raw` is a view of the package inside the request body.
     const body = request.rawBody;
@@ -280,7 +285,8 @@ export function createCheckpointService(ctx: ApiContext, options: CheckpointOpti
     if (env.saveFormatVersion > SAVE_FORMAT_VERSION) {
       return fail("SAVE_VERSION_UNSUPPORTED", "save format is newer than this server");
     }
-    if (env.saveFormatVersion !== SAVE_FORMAT_VERSION || env.saveFormatVersion !== meta.saveFormatVersion) {
+    // v1 envelopes are still readable (v1 -> v2 is a no-op upgrade, shared save/format migration note).
+    if (!isReadableSaveFormatVersion(env.saveFormatVersion) || env.saveFormatVersion !== meta.saveFormatVersion) {
       return rejected(ctx, playerId, "bad_envelope");
     }
     if (env.originKind !== "solo") return rejected(ctx, playerId, "bad_envelope");

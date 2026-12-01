@@ -4,6 +4,13 @@ import { REDACTED, isSecretKey, redactString, redactValue } from "./redact";
 
 const JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.c2lnbmF0dXJlLXZhbHVl";
 
+it("masks seat reservations and private contract invitations in structured logs", () => {
+  expect(redactValue({ reservation: { sessionId: "example" }, invite_code: "example" })).toEqual({
+    reservation: { sessionId: REDACTED },
+    invite_code: REDACTED,
+  });
+});
+
 describe("redactString", () => {
   it("scrubs credentials in connection URIs and drops the query", () => {
     const out = redactString(

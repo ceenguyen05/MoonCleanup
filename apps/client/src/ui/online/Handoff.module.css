@@ -1,0 +1,84 @@
+/* Settings > Shift sharing. Reuses the menu group / field / button styles; only the invite row, status and failure line are
+   new. Text plus glyph, never colour alone; nothing animates. */
+.titleLine {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mc-sp-2);
+}
+
+.invite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mc-sp-3);
+  padding: var(--mc-sp-3) var(--mc-sp-4);
+  background: var(--mc-glass-highlight);
+  border: var(--mc-hairline) solid var(--mc-glass-border);
+  border-radius: var(--mc-r-md);
+}
+
+.inviteLabel {
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  letter-spacing: var(--mc-caption-tracking);
+  text-transform: uppercase;
+  color: var(--mc-text-2);
+}
+
+.inviteCode {
+  font-family: var(--mc-font-mono);
+  font-size: var(--mc-fs-value);
+  line-height: var(--mc-lh-value);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--mc-text-1);
+  user-select: all;
+}
+
+.copy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mc-sp-2);
+  min-height: var(--mc-hit);
+  padding: 0 var(--mc-sp-4);
+  font: inherit;
+  font-size: var(--mc-fs-body);
+  font-weight: 600;
+  color: var(--mc-text-1);
+  background: transparent;
+  border: var(--mc-hairline) solid var(--mc-glass-border);
+  border-radius: var(--mc-r-md);
+  cursor: pointer;
+}
+
+.copy:hover {
+  background: var(--mc-glass-highlight);
+}
+
+.copy:focus-visible {
+  outline: var(--mc-focus-width) solid var(--mc-focus);
+  outline-offset: var(--mc-focus-offset);
+}
+
+.status {
+  min-height: var(--mc-lh-caption);
+  margin: 0;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-teal-hi);
+}
+
+.failure {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--mc-sp-2);
+  margin: 0;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  font-weight: 600;
+  color: var(--mc-warn);
+}
+
+.failure > svg {
+  flex: none;
+}

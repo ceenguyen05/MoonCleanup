@@ -27,12 +27,14 @@ export function OnlineEntry({
   const conn = useUiSelector((state) => state.session.conn);
   const rttMs = useUiSelector((state) => state.session.rttMs);
   const closeCode = useUiSelector((state) => state.session.closeCode);
+  const myRole = useUiSelector((state) => state.shift.myRole);
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const active = isOnlineActive(conn);
   const pendingInvite = active ? null : invite;
   const view = connView(conn, rttMs);
-  const lostReason = conn === "lost" ? failureOfCloseCode(closeCode) : null;
+  const holderReturned = port.holderReturned?.() ?? myRole !== "holder";
+  const lostReason = conn === "lost" ? failureOfCloseCode(closeCode, holderReturned) : null;
 
   const close = useCallback(() => {
     setOpen(false);

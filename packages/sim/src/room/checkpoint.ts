@@ -28,6 +28,9 @@
 //   toolCount x i32 copiesBought
 //   u8  gearCount, then per entry: u8 keyBytes, key (printable ASCII), u8 level
 //
+// META v2 ("wide"): the same layout with a u16 gearCount and larger limits. Written only when the entries do not fit
+// v1, so a small save keeps its v1 bytes; both versions are read.
+//
 // PLAYERS v1
 //   u8 count, u8 toolCount, then `count` records of simCheckpointPlayerRecordBytes(toolCount) bytes, ascending slot:
 //   u8  slot
@@ -58,18 +61,40 @@ import { FNV_OFFSET, FNV_PRIME } from "../math/quantize";
 import { AvatarState, LAND_FACEPLANT, MOVE_HOPPING } from "../movement/avatar";
 import { cellCapGrams, ToolState } from "../tools/tool";
 
-/** Section version of the META body written by this codec. */
+/** Section version of a META body that fits the v1 limits. */
 export const SIM_CHECKPOINT_META_VERSION = 1;
+/** Section version of a META body past the v1 limits (large bases). */
+export const SIM_CHECKPOINT_META_WIDE_VERSION = 2;
 /** Section version of the PLAYERS body written by this codec. */
 export const SIM_CHECKPOINT_PLAYERS_VERSION = 1;
 /** Hard size limits of the two bodies; anything longer is rejected before a single byte is parsed. */
 export const SIM_CHECKPOINT_META_MAX_BYTES = 8192;
+export const SIM_CHECKPOINT_META_WIDE_MAX_BYTES = 262_144;
 export const SIM_CHECKPOINT_PLAYERS_MAX_BYTES = 8192;
 /** Tool ownership is a 32-bit mask by tool code; the codec supports tables of up to 31 tools. */
 export const SIM_CHECKPOINT_MAX_TOOLS = 31;
 /** Suit-gear entries and key length accepted in META. */
-export const SIM_CHECKPOINT_MAX_GEAR = 64;
+export const SIM_CHECKPOINT_MAX_GEAR = 192;
+export const SIM_CHECKPOINT_WIDE_MAX_GEAR = 4096;
+/** META keys with this prefix are data keys (robots/room-robots `rb:`): passed through to the owning module. */
+export const CHECKPOINT_DATA_KEY_PREFIX = "rb:";
+/** Logistics data keys (logistics/room-logistics `lg:`; additive, M2-W6). */
+export const CHECKPOINT_LOGISTICS_KEY_PREFIX = "lg:";
+/** Production / power data keys (production/room-production `pd:`; additive, M2-W7). */
+export const CHECKPOINT_PRODUCTION_KEY_PREFIX = "pd:";
+/** Building data keys (building/room-building `zb:`; additive, M2-W8). */
+export const CHECKPOINT_BUILDING_KEY_PREFIX = "zb:";
+/** Brightside custom progression data keys (reviews/brightside `cp:`; additive, M2-CP-T03). */
+export const CHECKPOINT_CUSTOM_KEY_PREFIX = "cp:";
+/** Flare Beacon plots (one data key: 12 base-36 plot ids joined by `.`, empty = not placed; additive). */
+export const CHECKPOINT_BEACON_KEY_PREFIX = "fb:";
+/** Beacon Run room records (beacon-run/controller `bt:`; additive, M3-W1-T03). */
+export const CHECKPOINT_BEACON_RUN_KEY_PREFIX = "bt:";
+/** Break Room board + notices (break-room/controller `br:`; additive, M3-W3-T04). */
+export const CHECKPOINT_BREAK_ROOM_KEY_PREFIX = "br:";
 export const SIM_CHECKPOINT_MAX_GEAR_KEY_BYTES = 64;
+/** Longest key of a wide (v2) META body. */
+export const SIM_CHECKPOINT_WIDE_MAX_GEAR_KEY_BYTES = 72;
 
 /** The two section bodies of one sim checkpoint, with their section versions. */
 export interface SimCheckpoint {
@@ -83,6 +108,12 @@ export interface SimCheckpoint {
    */
   readonly pucksVersion?: number;
   readonly pucks?: Uint8Array;
+  /**
+   * STRUCTURES section body (building/checkpoint.ts, SIM_CHECKPOINT_STRUCTURES_VERSION). Optional: absent (older
+   * saves, or hosts that only persist META) restores the structures from the META `zb:` copy, which is still written.
+   */
+  readonly structuresVersion?: number;
+  readonly structures?: Uint8Array;
 }
 
 /** Why a checkpoint was rejected. */
@@ -321,8 +352,20 @@ export interface CheckpointMetaSource {
   readonly suitGear: Readonly<Record<string, number>>;
 }
 
+/** True when this build reads META bodies of `version`. */
+export function isMetaVersion(version: unknown): version is number {
+  return version === SIM_CHECKPOINT_META_VERSION || version === SIM_CHECKPOINT_META_WIDE_VERSION;
+}
+
+/** Size limit of a META body of `version`. */
+export function metaMaxBytes(version: number): number {
+  return version === SIM_CHECKPOINT_META_WIDE_VERSION
+    ? SIM_CHECKPOINT_META_WIDE_MAX_BYTES
+    : SIM_CHECKPOINT_META_MAX_BYTES;
+}
+
 function isGearKey(key: string): boolean {
-  if (key.length < 1 || key.length > SIM_CHECKPOINT_MAX_GEAR_KEY_BYTES) return false;
+  if (key.length < 1 || key.length > SIM_CHECKPOINT_WIDE_MAX_GEAR_KEY_BYTES) return false;
   for (let k = 0; k < key.length; k++) {
     const c = key.charCodeAt(k);
     if (c < 0x21 || c > 0x7e) return false;
@@ -330,8 +373,14 @@ function isGearKey(key: string): boolean {
   return true;
 }
 
-/** Writes the META body. Suit-gear entries are written in sorted key order (canonical bytes). */
-export function encodeCheckpointMeta(cfg: SimConfig, src: CheckpointMetaSource): Uint8Array {
+/**
+ * Writes the META body: v1 when the entries fit its limits, else v2. Suit-gear entries are written in sorted key order
+ * (canonical bytes).
+ */
+export function encodeCheckpointMeta(
+  cfg: SimConfig,
+  src: CheckpointMetaSource,
+): { readonly version: number; readonly bytes: Uint8Array } {
   const toolCount = cfg.tools.length;
   if (toolCount > SIM_CHECKPOINT_MAX_TOOLS)
     throw new RangeError(`checkpoint supports ${SIM_CHECKPOINT_MAX_TOOLS} tools`);
@@ -339,10 +388,22 @@ export function encodeCheckpointMeta(cfg: SimConfig, src: CheckpointMetaSource):
   for (const key of Object.keys(src.suitGear).sort()) {
     const level = src.suitGear[key];
     if (!isGearKey(key) || level === undefined || !Number.isInteger(level) || level < 0 || level > 255) continue;
-    if (keys.length < SIM_CHECKPOINT_MAX_GEAR) keys.push(key);
+    keys.push(key);
   }
   let size = META_FIXED_BYTES + 4 * toolCount + 1;
-  for (const key of keys) size += 1 + key.length + 1;
+  let longest = 0;
+  for (const key of keys) {
+    size += 1 + key.length + 1;
+    if (key.length > longest) longest = key.length;
+  }
+  const wide =
+    keys.length > SIM_CHECKPOINT_MAX_GEAR ||
+    size > SIM_CHECKPOINT_META_MAX_BYTES ||
+    longest > SIM_CHECKPOINT_MAX_GEAR_KEY_BYTES;
+  if (wide) size += 1;
+  // Every section is bounded by its own table caps, far below these; a body that cannot be read back is never written.
+  if (keys.length > SIM_CHECKPOINT_WIDE_MAX_GEAR || size > SIM_CHECKPOINT_META_WIDE_MAX_BYTES)
+    throw new RangeError(`checkpoint META too large: ${keys.length} entries, ${size} bytes`);
   const w = new CheckpointWriter(size);
   w.u16(cfg.tickHz);
   w.u8(toolCount);
@@ -354,17 +415,47 @@ export function encodeCheckpointMeta(cfg: SimConfig, src: CheckpointMetaSource):
   w.f64(src.walletLm);
   w.u32(src.standardIssueOwned >>> 0);
   for (let k = 0; k < toolCount; k++) w.i32(src.copiesBought[k] ?? 0);
-  w.u8(keys.length);
+  if (wide) w.u16(keys.length);
+  else w.u8(keys.length);
   for (const key of keys) {
     w.u8(key.length);
     for (let k = 0; k < key.length; k++) w.u8(key.charCodeAt(k));
     w.u8(src.suitGear[key] ?? 0);
   }
-  return w.finish();
+  return {
+    version: wide ? SIM_CHECKPOINT_META_WIDE_VERSION : SIM_CHECKPOINT_META_VERSION,
+    bytes: w.finish(),
+  };
+}
+
+/**
+ * Room left in a wide META body for more data keys of `keyBytes` after `suitGear` (the building stream takes what the
+ * other sections leave, so the body never exceeds the wide limits).
+ */
+export function checkpointMetaFreeKeys(
+  cfg: SimConfig,
+  suitGear: Readonly<Record<string, number>>,
+  keyBytes: number,
+): number {
+  let size = META_FIXED_BYTES + 4 * cfg.tools.length + 2;
+  let n = 0;
+  for (const key of Object.keys(suitGear)) {
+    if (!isGearKey(key)) continue;
+    size += 1 + key.length + 1;
+    n++;
+  }
+  const byBytes = Math.floor((SIM_CHECKPOINT_META_WIDE_MAX_BYTES - size) / (keyBytes + 2));
+  return Math.max(0, Math.min(byBytes, SIM_CHECKPOINT_WIDE_MAX_GEAR - n));
 }
 
 /** Parses a META body (shape only; `validateCheckpointMeta` checks the values). */
-export function decodeCheckpointMeta(bytes: Uint8Array): CheckpointMeta | CheckpointFail {
+export function decodeCheckpointMeta(
+  bytes: Uint8Array,
+  version: number = SIM_CHECKPOINT_META_VERSION,
+): CheckpointMeta | CheckpointFail {
+  const wide = version === SIM_CHECKPOINT_META_WIDE_VERSION;
+  const maxGear = wide ? SIM_CHECKPOINT_WIDE_MAX_GEAR : SIM_CHECKPOINT_MAX_GEAR;
+  const maxKeyBytes = wide ? SIM_CHECKPOINT_WIDE_MAX_GEAR_KEY_BYTES : SIM_CHECKPOINT_MAX_GEAR_KEY_BYTES;
   const r = new CheckpointReader(bytes);
   const tickHz = r.u16();
   const toolCount = r.u8();
@@ -379,15 +470,15 @@ export function decodeCheckpointMeta(bytes: Uint8Array): CheckpointMeta | Checkp
   if (tickHi >= TICK_HI_LIMIT) return new CheckpointFail("out_of_range", "meta.tick");
   const copiesBought = new Int32Array(toolCount);
   for (let k = 0; k < toolCount; k++) copiesBought[k] = r.i32();
-  const gearCount = r.u8();
+  const gearCount = wide ? r.u16() : r.u8();
   if (r.failed) return new CheckpointFail("malformed", "meta.length");
-  if (gearCount > SIM_CHECKPOINT_MAX_GEAR) return new CheckpointFail("malformed", "meta.gearCount");
+  if (gearCount > maxGear) return new CheckpointFail("malformed", "meta.gearCount");
   const gearKeys: string[] = [];
   const gearLevels: number[] = [];
+  const seen = new Set<string>();
   for (let g = 0; g < gearCount; g++) {
     const n = r.u8();
-    if (r.failed || n < 1 || n > SIM_CHECKPOINT_MAX_GEAR_KEY_BYTES)
-      return new CheckpointFail("malformed", "meta.gearKey");
+    if (r.failed || n < 1 || n > maxKeyBytes) return new CheckpointFail("malformed", "meta.gearKey");
     let key = "";
     for (let k = 0; k < n; k++) {
       const c = r.u8();
@@ -396,7 +487,8 @@ export function decodeCheckpointMeta(bytes: Uint8Array): CheckpointMeta | Checkp
     }
     const level = r.u8();
     if (r.failed) return new CheckpointFail("malformed", "meta.length");
-    if (gearKeys.includes(key)) return new CheckpointFail("malformed", "meta.gearKey");
+    if (seen.has(key)) return new CheckpointFail("malformed", "meta.gearKey");
+    seen.add(key);
     gearKeys.push(key);
     gearLevels.push(level);
   }
@@ -445,6 +537,20 @@ export function validateCheckpointMeta(
     const key = meta.gearKeys[g]!;
     const max = gearMaxLevel.get(key);
     if (max === undefined) {
+      // Data keys (robots: the key text carries the records; the owning module validates them on restore).
+      if (
+        key.startsWith(CHECKPOINT_DATA_KEY_PREFIX) ||
+        key.startsWith(CHECKPOINT_LOGISTICS_KEY_PREFIX) ||
+        key.startsWith(CHECKPOINT_PRODUCTION_KEY_PREFIX) ||
+        key.startsWith(CHECKPOINT_BUILDING_KEY_PREFIX) ||
+        key.startsWith(CHECKPOINT_CUSTOM_KEY_PREFIX) ||
+        key.startsWith(CHECKPOINT_BEACON_KEY_PREFIX) ||
+        key.startsWith(CHECKPOINT_BEACON_RUN_KEY_PREFIX) ||
+        key.startsWith(CHECKPOINT_BREAK_ROOM_KEY_PREFIX)
+      ) {
+        gearOut[key] = meta.gearLevels[g]!;
+        continue;
+      }
       tally.ignoredGear++;
       continue;
     }

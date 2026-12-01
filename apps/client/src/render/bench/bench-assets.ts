@@ -1,6 +1,6 @@
 // Stand-in content of the bench (M0-W2-T02): rocks, avatar proxies, ~40 outpost props, sky bodies. Geometry and
 // materials are plain three / TSL node materials; every object has one owner (`BenchContent`) and one `dispose()`.
-// Stand-ins, not art: technical-artist's assets replace them (swap point listed in the report).
+// Stand-ins, not art: art's assets replace them (swap point listed in the report).
 
 import { cos, mix, normalLocal, positionLocal, sin, smoothstep, step, vec3, vec4 } from "three/tsl";
 import {

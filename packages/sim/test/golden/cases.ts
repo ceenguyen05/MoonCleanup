@@ -42,6 +42,10 @@ export const GOLDEN_REPLAY = { stateHash: 1076468633, strokeHash: 4164540033, st
  * 1838396500, gramsCollected 66455, dustHash 2469925789. strokeHash 4164540033, strokes 4023, ledgers 24 and
  * polished 0 did not change (strokes do not depend on the ledger). GOLDEN_REPLAY above did not change.
  *
+ * Re-baselined for the dust-free home base (2026-11-24): the plots under CleanUp Crew HQ and the Vehicle Yard garage are
+ * Empty (dust/base-plots.ts), so the script's strokes there are skipped. Values before: stateHash 1159199513, strokeHash
+ * 4164540033, strokes 4023, gramsCollected 65689, dustHash 3306081474, ledgers 24. GOLDEN_REPLAY above did not change.
+ *
  * What changed against GOLDEN_REPLAY (same inputs, same sim code) and why:
  * - gramsCollected 55661 -> 66779 and stateHash: the two ledgers remove different amounts for the same stroke. The
  *   stand-in charged swept length x width x depth against one milligram budget of the anchor plot; the real ledger
@@ -52,13 +56,15 @@ export const GOLDEN_REPLAY = { stateHash: 1076468633, strokeHash: 4164540033, st
  * - dustHash, ledgers, polished are new (the stand-in had no texels to hash). `polished` is 0: two actors wandering
  *   for 500 s finish no plot, so this replay does not cover the Inspector's Stamp (packages/world's ledger vectors do).
  */
+// 2026-11-24 re-baseline: a stroke centred on an Empty base plot now sweeps the dusty plots it reaches (it was dropped
+// whole): strokes 3639 -> 3643, grams 61129 -> 61158.
 export const GOLDEN_REPLAY_WORLD_LEDGER = {
-  stateHash: 1159199513,
-  strokeHash: 4164540033,
-  strokes: 4023,
-  gramsCollected: 65689,
-  dustHash: 3306081474,
-  ledgers: 24,
+  stateHash: 1929775861,
+  strokeHash: 2031381634,
+  strokes: 3643,
+  gramsCollected: 61158,
+  dustHash: 912551490,
+  ledgers: 18,
   polished: 0,
 };
 

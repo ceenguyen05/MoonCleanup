@@ -70,6 +70,38 @@ const card = (over: Partial<PlotCardOut> = {}): PlotCardOut => ({
   ...over,
 });
 
+describe("ReadoutWriter suit power", () => {
+  it("writes suit.power only below 100 %, null when full, and reflects brownout", () => {
+    const actions: UiAction[] = [];
+    const w = new ReadoutWriter({ store: { dispatch: (a) => void actions.push(a) }, mySlot: () => 0 });
+    const { src } = fake();
+    const power = { enabled: true, power01: 1, pct: 100, warnLevel: -1, brownout: false, charging: false };
+    src.suitReadout = (_slot, out) => {
+      out.ballastOwned = false;
+      out.ballastOn = false;
+      out.visorOwned = false;
+      out.visorOn = false;
+      out.lampMode = 0;
+      Object.assign(out.power!, power);
+      return true;
+    };
+    w.setSource(src);
+    w.pump(0);
+    expect(actions[0]).toMatchObject({ patch: { power: null } });
+    power.pct = 18;
+    power.warnLevel = 0;
+    w.pump(500);
+    expect(actions[1]).toMatchObject({ patch: { power: { pct: 18, warnLevel: 0, brownout: false } } });
+    power.pct = 0;
+    power.brownout = true;
+    w.pump(1000);
+    expect(actions[2]).toMatchObject({ patch: { power: { pct: 0, brownout: true } } });
+    const n = actions.length;
+    w.pump(1500); // unchanged: nothing written
+    expect(actions.length).toBe(n);
+  });
+});
+
 describe("ReadoutWriter", () => {
   it("writes Hop gauge and lamp mode only on change, at HUD_WRITE_HZ, and hides the gauge without a Hop Pack", () => {
     const actions: UiAction[] = [];
@@ -106,7 +138,10 @@ describe("ReadoutWriter", () => {
     expect(actions[3]).toMatchObject({ patch: { hop: null } });
     // Detach clears the slice once.
     w.setSource(null);
-    expect(actions[4]).toEqual({ type: "suit.set", patch: { lampLevel: 0, lampMode: "off", hop: null } });
+    expect(actions[4]).toEqual({
+      type: "suit.set",
+      patch: { lampLevel: 0, lampMode: "off", hop: null, ballast: null, power: null },
+    });
   });
 
   it("feeds the Plot Card from pickPlot only while inspecting, on change, and closes it when the pick ends", () => {
@@ -260,7 +295,10 @@ describe("the sim as a read source", () => {
     w.setSource(asSource(sim));
     w.pump(0);
     // No Hop Pack and no lamp at the start of a shift: gauge hidden, lamp off.
-    expect(actions[0]).toEqual({ type: "suit.set", patch: { lampLevel: 0, lampMode: "off", hop: null } });
+    expect(actions[0]).toEqual({
+      type: "suit.set",
+      patch: { lampLevel: 0, lampMode: "off", hop: null, ballast: null, power: null },
+    });
     const tool = data.tools.tools.find((t) => t.priceLm > 0)!;
     expect(asSource(sim).quotePriceLm(0, tool.id)).toBeGreaterThanOrEqual(0);
     expect(asSource(sim).quotePriceLm(0, "tool.does_not_exist")).toBe(-1);

@@ -235,6 +235,7 @@ describe("restore CLI argument parsing", () => {
       kind: "restore",
       contractId: C,
       archiveId: A,
+      latest: false,
       apply: false,
       replaceLive: false,
     });
@@ -245,6 +246,19 @@ describe("restore CLI argument parsing", () => {
     expect(
       parseRestoreArgs(["restore", "--contract", C, "--archive", A, "--replace-live", "--apply", "--confirm", A]),
     ).toMatchObject({ kind: "restore", apply: true, replaceLive: true });
+  });
+  it("--latest picks the newest archive in a dry run only", () => {
+    expect(parseRestoreArgs(["restore", "--contract", C, "--latest"])).toEqual({
+      kind: "restore",
+      contractId: C,
+      archiveId: "",
+      latest: true,
+      apply: false,
+      replaceLive: false,
+    });
+    expect(parseRestoreArgs(["restore", "--contract", C, "--latest", "--apply", "--confirm", A]).kind).toBe("invalid");
+    expect(parseRestoreArgs(["restore", "--contract", C, "--latest", "--archive", A]).kind).toBe("invalid");
+    expect(parseRestoreArgs(["list", "--contract", C, "--latest"]).kind).toBe("invalid");
   });
   it("rejects bad ids, unknown flags and a stray --confirm; list and help work", () => {
     expect(parseRestoreArgs(["restore", "--contract", "nope", "--archive", A]).kind).toBe("invalid");

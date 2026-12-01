@@ -6,6 +6,7 @@ import { Check, CircleDashed, CircleDot, Sparkles } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { memo, type ReactElement } from "react";
 import { GlassPanel } from "../components/GlassPanel";
+import { TickTemplate } from "../components/TickNumber";
 import { Icon, type IconComponent } from "../icons/Icon";
 import { fadeTransition } from "../motion/presets";
 import { formatString, STRINGS } from "../strings";
@@ -61,7 +62,9 @@ export const PlotCard = memo(function PlotCard(): ReactElement {
             >
               <span className={styles["plotFill"]} style={{ transform: `scaleX(${remaining / 100})` }} />
             </span>
-            <p className={styles["plotLine"]}>{formatString(P.remaining, { pct: remaining })}</p>
+            <p className={styles["plotLine"]}>
+              <TickTemplate template={P.remaining} slot="pct" value={remaining} values={{}} />
+            </p>
             {credited != null && (
               <p className={styles["plotLine"]}>{formatString(P.creditedTo, { name: credited.name })}</p>
             )}

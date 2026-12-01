@@ -27,11 +27,18 @@ export class SeatedTrundle {
   private predictor: TrundlePredictor | null = null;
   private entityId = -1;
   private kindId = "";
+  private speedMult = 1;
+  private boostCapMult = 1;
 
   constructor(private readonly ownSlot = 0) {}
 
   get ready(): boolean {
     return this.predictor !== null && this.predictor.ready;
+  }
+
+  /** Latest predicted sim vehicle state (ground slope, air state) while ready; null otherwise. Read-only for visuals. */
+  get vehicleState(): Readonly<TrundlePredictor["state"]> | null {
+    return this.predictor !== null && this.predictor.ready ? this.predictor.state : null;
   }
 
   get stats(): TrundlePredictor["stats"] | null {
@@ -41,7 +48,18 @@ export class SeatedTrundle {
   /** The predictor once the sim config and tuning are loaded (lazy chunk). Starts at once if already seated. */
   attach(predictor: TrundlePredictor | null): void {
     this.predictor = predictor;
+    predictor?.setDriverMults(this.speedMult, this.boostCapMult);
     if (predictor !== null && this.entityId >= 0) predictor.begin(this.kindId);
+  }
+
+  /**
+   * The own member's driver multipliers (`member.modifiers_changed`: `vehicleSpeedMult`, `vehicleBoostMeterMult`), kept
+   * across attach / seat changes so the prediction matches the worker's `driverIntent`.
+   */
+  setDriverMults(speedMult: number, boostCapMult: number): void {
+    this.speedMult = Number.isFinite(speedMult) && speedMult > 0 ? speedMult : 1;
+    this.boostCapMult = Number.isFinite(boostCapMult) && boostCapMult > 0 ? boostCapMult : 1;
+    this.predictor?.setDriverMults(this.speedMult, this.boostCapMult);
   }
 
   /** `vehicle.entered` / `vehicle.exited` of the own actor. Returns true when the seat changed. */

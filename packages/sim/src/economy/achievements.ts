@@ -62,15 +62,21 @@ export class AchievementTracker {
   }
 
   add(actor: number, stat: number, delta: number): void {
-    const k = actor * ACHIEVEMENT_STATS.length + stat;
-    this.set(actor, stat, this.counts[k]! + delta);
+    // No double crosses a call boundary here (a non-inlined `set(value)` boxed one per stroke: alloc guard).
+    this.counts[actor * ACHIEVEMENT_STATS.length + stat]! += delta;
+    this.check(actor, stat);
   }
 
   set(actor: number, stat: number, value: number): void {
     this.counts[actor * ACHIEVEMENT_STATS.length + stat] = value;
+    this.check(actor, stat);
+  }
+
+  private check(actor: number, stat: number): void {
     const done = this.announced[actor]!;
+    const at = actor * ACHIEVEMENT_STATS.length + stat;
     for (let i = 0; i < this.ids.length; i++) {
-      if (this.statOf[i] !== stat || (done >>> i) & 1 || value < this.threshold[i]!) continue;
+      if (this.statOf[i] !== stat || (done >>> i) & 1 || this.counts[at]! < this.threshold[i]!) continue;
       this.announced[actor] = this.announced[actor]! | (1 << i);
       this.onUnlock(actor, this.ids[i]!);
     }

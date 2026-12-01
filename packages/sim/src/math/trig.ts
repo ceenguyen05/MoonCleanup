@@ -96,6 +96,19 @@ export function cosTurn(units: number): number {
   return sinTurn(units + TURN_UNITS / 4);
 }
 
+/**
+ * Writes `sinTurn(units)` into `out[o]` (bit-identical; `cosTurn(u)` is `sinTurnInto(u + TURN_UNITS / 4, ...)`).
+ * Hot paths use this form: a float64 return value of a call V8 does not inline is boxed into a fresh HeapNumber.
+ */
+export function sinTurnInto(units: number, out: Float64Array, o: number): void {
+  let u = units % TURN_UNITS;
+  if (u < 0) u += TURN_UNITS;
+  const f = u / UNITS_PER_ENTRY;
+  const i = Math.floor(f);
+  const a = SIN_TABLE[i]!;
+  out[o] = a + (SIN_TABLE[i + 1]! - a) * (f - i);
+}
+
 /** Radians to turn units. */
 export function radiansToTurn(rad: number): number {
   return (rad * TURN_UNITS) / TWO_PI;

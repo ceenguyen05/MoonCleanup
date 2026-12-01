@@ -234,6 +234,8 @@ describe("TrundlePredictor", () => {
       lockPressed = false;
       lightsPressed = false;
       cycleIntakePressed = false;
+      speedMult = 1;
+      boostCapMult = 1;
     })();
     vehicleIntentFromInput({ moveX: -127, moveY: 127, buttons: M.holsterNext | M.boost }, 0, intent);
     expect(intent).toMatchObject({ throttle: 1, steer: -1, boost: true, cycleIntakePressed: true });

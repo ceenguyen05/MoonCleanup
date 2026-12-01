@@ -1,0 +1,464 @@
+/* W9 UI: Shine milestones, milestone stamp, Spot Check, Requisition pings, vehicle upgrade time effects.
+   Whole-device-pixel sizes from the tokens; positions on text use margin offsets from even widths (never translate(-50%));
+   transforms only on decorative shapes (diamonds, rings, bars), never on text or icons for sizing. Pointer-transparent. */
+
+/* ---- Milestones card (under the Shine panel) ---- */
+.milestones {
+  /* Track grows with Larger text so the evenly stepped labels keep room; the card is track plus side padding. */
+  --mc-ms-track: round(calc(192px * var(--mc-hud-scale) * (1 + (var(--mc-text-boost) - 1) * 0.6)), 12px);
+  --mc-ms-label: round(down, calc(var(--mc-ms-track) / 6), 2px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-2);
+  width: calc(var(--mc-ms-track) + var(--mc-sp-4) * 2);
+  max-width: 100%;
+  padding: var(--mc-sp-2) var(--mc-sp-4);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--mc-sp-2);
+}
+
+.caption {
+  margin: 0;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  font-weight: 500;
+  letter-spacing: var(--mc-caption-tracking);
+  text-transform: uppercase;
+  color: var(--mc-text-2);
+}
+
+.next {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  font-weight: 700;
+  color: var(--mc-state-polished);
+  font-variant-numeric: tabular-nums;
+}
+
+.track {
+  position: relative;
+  width: var(--mc-ms-track);
+  height: var(--mc-sp-2);
+  border-radius: var(--mc-r-pill);
+  background: var(--mc-state-grimy);
+  box-shadow: inset 0 0 0 var(--mc-hairline) rgba(255, 255, 255, 0.18);
+}
+
+.fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--mc-state-opened), var(--mc-state-polished));
+  transform-origin: left center;
+  transition: transform var(--mc-dur-hover-in) var(--mc-ease-out);
+}
+
+/* Milestone diamond: filled = reached, hollow ring = not yet (shape, not only colour). Sits on the bar. */
+.tick {
+  position: absolute;
+  top: 50%;
+  left: round(calc(var(--mc-ms-track) * var(--f)), var(--mc-px));
+  width: var(--mc-sp-3);
+  height: var(--mc-sp-3);
+  margin: calc(var(--mc-sp-3) / -2) 0 0 calc(var(--mc-sp-3) / -2);
+  list-style: none;
+}
+
+.diamond {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--mc-glass-bg-strong);
+  box-shadow: inset 0 0 0 calc(var(--mc-hairline) * 2) var(--mc-text-3);
+  border-radius: var(--mc-r-xs);
+}
+
+.tick[data-reached="true"] .diamond {
+  background: var(--mc-state-polished);
+  box-shadow: 0 0 0 var(--mc-hairline) var(--mc-glass-bg-strong);
+}
+
+.ticks {
+  margin: 0;
+  padding: 0;
+}
+
+.tickLabels {
+  position: relative;
+  width: var(--mc-ms-track);
+  height: var(--mc-lh-caption);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tickLabel {
+  position: absolute;
+  top: 0;
+  left: round(calc(var(--mc-ms-track) * var(--f)), var(--mc-px));
+  width: var(--mc-ms-label);
+  margin-left: calc(var(--mc-ms-label) / -2);
+  text-align: center;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  font-weight: 500;
+  color: var(--mc-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.tickLabel[data-reached="true"] {
+  color: var(--mc-state-polished);
+  font-weight: 700;
+}
+
+.crew {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mc-sp-1) var(--mc-sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.crewChip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mc-sp-1);
+  padding: 0 var(--mc-sp-2);
+  border-radius: var(--mc-r-pill);
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-text-2);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The local player's chip is bold with a solid dot; others carry a hollow dot. */
+.crewChip[data-local="true"] {
+  color: var(--mc-text-1);
+  font-weight: 700;
+}
+
+.crewDot {
+  width: var(--mc-sp-2);
+  height: var(--mc-sp-2);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 calc(var(--mc-hairline) * 2) var(--mc-text-3);
+}
+
+.crewChip[data-local="true"] .crewDot {
+  background: var(--mc-state-polished);
+  box-shadow: none;
+}
+
+/* ---- Overlays ---- */
+.overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Milestone stamp: top-centre, below the compass block. */
+.stampHost {
+  position: fixed;
+  left: 50%;
+  top: calc(var(--mc-safe) + var(--mc-sp-16) + var(--mc-sp-16));
+  width: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.stamp {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--mc-sp-4);
+  width: round(calc(400px * var(--mc-hud-scale)), 2px);
+  padding: var(--mc-sp-4) var(--mc-sp-5);
+  box-sizing: border-box;
+  border-radius: var(--mc-r-lg);
+  background: var(--mc-glass-bg-strong);
+  box-shadow:
+    inset 0 0 0 calc(var(--mc-hairline) * 2) var(--mc-state-polished),
+    var(--mc-e-1);
+  color: var(--mc-text-1);
+}
+
+.stampIcon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--mc-sp-12);
+  height: var(--mc-sp-12);
+  border-radius: 50%;
+  color: var(--mc-graphite);
+  background: var(--mc-state-polished);
+}
+
+.stampBody {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.stampTitle {
+  font-family: var(--mc-font-display);
+  font-size: var(--mc-fs-title);
+  line-height: var(--mc-lh-title);
+  font-weight: 700;
+  color: var(--mc-state-polished);
+  font-variant-numeric: tabular-nums;
+}
+
+.stampLine {
+  font-size: var(--mc-fs-body);
+  line-height: var(--mc-lh-body);
+  color: var(--mc-text-2);
+}
+
+/* Bottom-centre stack for the Spot Check card and the Requisition ping toast. */
+.stackHost {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--mc-safe) + var(--mc-sp-16) + var(--mc-sp-8));
+  width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--mc-sp-2);
+  pointer-events: none;
+}
+
+.stackHost > * {
+  flex: none;
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: var(--mc-sp-3);
+  width: round(calc(360px * var(--mc-hud-scale)), 2px);
+  padding: var(--mc-sp-3) var(--mc-sp-4);
+  box-sizing: border-box;
+}
+
+.cardIcon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--mc-sp-8);
+  height: var(--mc-sp-8);
+  border-radius: 50%;
+  color: var(--mc-graphite);
+  background: var(--mc-info);
+}
+
+.cardIconPing {
+  background: var(--mc-lumen-gold);
+}
+
+.cardBody {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cardTitle {
+  font-size: var(--mc-fs-body);
+  line-height: var(--mc-lh-body);
+  font-weight: 700;
+  color: var(--mc-text-1);
+}
+
+.cardLine {
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.pips {
+  display: inline-flex;
+  gap: var(--mc-sp-1);
+  margin-left: auto;
+}
+
+/* Filled pip = ping reached; open ring = still to come. */
+.pip {
+  width: var(--mc-sp-2);
+  height: var(--mc-sp-2);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 calc(var(--mc-hairline) * 2) var(--mc-text-3);
+}
+
+.pip[data-on="true"] {
+  background: var(--mc-lumen-gold);
+  box-shadow: none;
+}
+
+/* Spot Check ring + arrow, around the screen centre. */
+.ring {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: round(calc(160px * var(--mc-hud-scale)), 2px);
+  height: round(calc(160px * var(--mc-hud-scale)), 2px);
+  margin: round(calc(-80px * var(--mc-hud-scale)), 1px) 0 0 round(calc(-80px * var(--mc-hud-scale)), 1px);
+  color: var(--mc-info);
+  pointer-events: none;
+}
+
+.ring svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.ringLabel {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: round(calc(120px * var(--mc-hud-scale)), 2px);
+  margin: round(calc(96px * var(--mc-hud-scale)), 1px) 0 0 round(calc(-60px * var(--mc-hud-scale)), 1px);
+  text-align: center;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  font-weight: 700;
+  letter-spacing: var(--mc-caption-tracking);
+  text-transform: uppercase;
+  color: var(--mc-info);
+  pointer-events: none;
+}
+
+.arrowHost {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: round(calc(48px * var(--mc-hud-scale)), 2px);
+  margin: round(calc(56px * var(--mc-hud-scale)), 1px) 0 0 round(calc(-24px * var(--mc-hud-scale)), 1px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+
+.arrow {
+  width: round(calc(48px * var(--mc-hud-scale)), 2px);
+  height: round(calc(48px * var(--mc-hud-scale)), 2px);
+  color: var(--mc-info);
+  will-change: transform;
+}
+
+.arrow svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.arrowDistance {
+  margin-top: var(--mc-sp-1);
+  padding: 0 var(--mc-sp-2);
+  border-radius: var(--mc-r-pill);
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--mc-text-1);
+  background: var(--mc-glass-bg-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Compass marks (children of the compass track) ---- */
+.compassMark {
+  position: absolute;
+  top: var(--mc-sp-0-5);
+  margin-left: calc(var(--mc-sp-2) * -1);
+}
+
+.compassSpot {
+  color: var(--mc-info);
+}
+
+.compassPing {
+  color: var(--mc-lumen-gold);
+}
+
+/* ---- Vehicle upgrade time effects (inside a Motor Pool upgrade line) ---- */
+.effects {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-1);
+  margin: 0;
+  padding: var(--mc-sp-1) 0 0;
+  list-style: none;
+}
+
+.effectRow {
+  display: grid;
+  grid-template-columns: round(calc(104px * var(--mc-hud-scale)), 2px) round(calc(72px * var(--mc-hud-scale)), 2px) 1fr;
+  align-items: center;
+  gap: var(--mc-sp-3);
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-text-2);
+}
+
+.effectLabel {
+  font-weight: 700;
+  color: var(--mc-text-1);
+}
+
+.effectBar {
+  position: relative;
+  height: var(--mc-sp-2);
+  border-radius: var(--mc-r-pill);
+  background: var(--mc-state-grimy);
+  overflow: hidden;
+}
+
+/* Ghost of the next level (outlined stripe) under the owned level fill. */
+.effectNextFill,
+.effectNowFill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  transform-origin: left center;
+}
+
+.effectNextFill {
+  background: repeating-linear-gradient(
+    90deg,
+    var(--mc-teal-hi) 0,
+    var(--mc-teal-hi) var(--mc-sp-1),
+    transparent var(--mc-sp-1),
+    transparent var(--mc-sp-2)
+  );
+  opacity: 0.55;
+}
+
+.effectNowFill {
+  background: var(--mc-teal-hi);
+}
+
+.effectText {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.effectArrow {
+  display: inline-block;
+  vertical-align: middle;
+  margin: 0 var(--mc-sp-1);
+  color: var(--mc-text-3);
+}

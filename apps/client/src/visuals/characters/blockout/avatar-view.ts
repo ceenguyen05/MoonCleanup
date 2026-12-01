@@ -15,7 +15,9 @@
 import { Group, Matrix4, Vector3, type PerspectiveCamera } from "three/webgpu";
 import { TOOL_CLASS, type AvatarAnimator, type RigProfile } from "../../../animation";
 import type { BlockoutCustodian } from "./custodian";
+import { FirstPersonToolView } from "./fp-tool-view";
 import { BlockoutPoser, blockoutRigGeometry, blockoutRigProfile, type BlockoutRigGeometry } from "./rig-adapter";
+import { setShadowOnly } from "./shadow-only";
 import type { BlockoutCast } from "./index";
 
 /** What the view reads from the animation pool (`AnimationModule` satisfies it). */
@@ -38,14 +40,21 @@ interface ViewSlot {
   readonly poser: BlockoutPoser;
   colour: number;
   rigBound: AvatarAnimator | null;
+  /** The custodian's meshes are on the shadow-only layers (first person, M4-05). */
+  shadowOnly: boolean;
 }
 
 export class CustodianAvatarView {
   readonly root = new Group();
   /** Pool slot of the local player (`AnimationModule.setLocalSlot`), -1 none. */
   localSlot = -1;
-  /** First-person: the local custodian is not drawn (the camera sits in its helmet). */
+  /**
+   * First-person: the local custodian is not drawn by the camera (it sits in the helmet); it stays posed on the
+   * shadow-only layers so its shadow falls on the ground (M4-05), and its held tool is drawn by `fpTool`.
+   */
   hideLocal = false;
+  /** First-person held tool of the local player (shown while `hideLocal` and the local slot holds a tool). */
+  readonly fpTool: FirstPersonToolView;
   readonly geometry: BlockoutRigGeometry;
   /** The animator rig profile built from the blockout's joints (set on every bound animator). */
   readonly profile: RigProfile;
@@ -67,10 +76,18 @@ export class CustodianAvatarView {
     slotCount = 16,
   ) {
     this.root.name = "mc:custodian-avatars";
-    this.geometry = blockoutRigGeometry(cast.custodian, cast.duster);
+    this.geometry = blockoutRigGeometry(cast.custodian, cast.duster, cast.tools);
+    this.fpTool = new FirstPersonToolView(cast.tools, cast.duster, cast.material);
+    this.root.add(this.fpTool.root);
     this.profile = blockoutRigProfile(this.geometry);
     for (let i = 0; i < slotCount; i++)
-      this.slots.push({ custodian: null, poser: new BlockoutPoser(this.geometry), colour: i, rigBound: null });
+      this.slots.push({
+        custodian: null,
+        poser: new BlockoutPoser(this.geometry),
+        colour: i,
+        rigBound: null,
+        shadowOnly: false,
+      });
   }
 
   /** Player colour index (P01..P16) of a pool slot (cold; on roster change). */
@@ -96,6 +113,7 @@ export class CustodianAvatarView {
    */
   update(dt: number, camera: PerspectiveCamera | null, viewportHeightPx: number): void {
     let visible = 0;
+    let fpShown = false;
     const r = this.r;
     const mapper = this.mapper;
     let pxPerRad = 0;
@@ -126,7 +144,11 @@ export class CustodianAvatarView {
         this.stats.spawned++;
       }
       const hidden = i === this.localSlot && this.hideLocal;
-      c.object.visible = !hidden;
+      c.object.visible = true;
+      if (hidden !== s.shadowOnly) {
+        setShadowOnly(c.object, hidden, c.lod);
+        s.shadowOnly = hidden;
+      }
       const pose = animator.pose;
       // Root and tangent frame in render space. X = up x fwd keeps the basis right-handed under a mirrored mapper.
       mapper.point(pose.root, 0, r, 0);
@@ -138,13 +160,11 @@ export class CustodianAvatarView {
       az.addScaledVector(ay, -az.dot(ay)).normalize();
       const ax = this.ax.crossVectors(ay, az);
       c.object.quaternion.setFromRotationMatrix(this.basis.makeBasis(ax, ay, az));
-      if (hidden) {
-        this.source.setProjectedHeight?.(i, 1e9);
-        continue;
-      }
+      if (hidden) this.source.setProjectedHeight?.(i, 1e9);
+      // The held tool is stowed while the hands are on a vehicle handle (M1-W8-T02).
       c.setTool(
         animator.tool.toolClass,
-        animator.tool.toolClass !== TOOL_CLASS.none && animator.tool.holdWeight > 0.02,
+        animator.tool.toolClass !== TOOL_CLASS.none && animator.tool.holdWeight > 0.02 && s.poser.vehicle < 0.5,
       );
       // Tool-head IK target: the sim head and stroke centre in the custodian's object frame (asset axes from the
       // feet). Only written while valid, so the poser's glue fades out from the last real point.
@@ -159,12 +179,22 @@ export class CustodianAvatarView {
       }
       s.poser.dt = dt;
       s.poser.apply(animator, c);
+      if (hidden) {
+        // After the poser, so the vehicle grab weight of this frame stows the held tool.
+        if (camera !== null) {
+          this.fpTool.setPlayer(s.colour);
+          this.fpTool.update(animator, camera, mapper, dt, s.poser.vehicle);
+          fpShown = true;
+        }
+        continue;
+      }
       visible++;
       if (camera !== null && this.source.setProjectedHeight !== undefined) {
         const dist = this.cam.distanceTo(c.object.position);
         this.source.setProjectedHeight(i, dist > 1e-3 ? (CUSTODIAN_HEIGHT_M / dist) * pxPerRad : 1e9);
       }
     }
+    if (!fpShown) this.fpTool.hide();
     this.stats.visible = visible;
   }
 
@@ -183,6 +213,7 @@ export class CustodianAvatarView {
   }
 
   dispose(): void {
+    this.fpTool.dispose();
     for (const s of this.slots) {
       s.custodian?.dispose();
       s.custodian = null;

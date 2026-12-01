@@ -19,7 +19,8 @@
 // is written (the HUD keeps its defaults: no Hop gauge, lamp off, no Plot Card, list prices).
 
 import type { PlotId, PlotState, UiLampMode, UiStore } from "@moon-cleanup/shared";
-import { HUD_WRITE_HZ } from "./hud-writer";
+import { setRailCargo } from "../ui/hud/rail-cargo-store";
+import { HUD_WRITE_HZ } from "./hud-rate";
 import type { MenuWriter } from "./menu-writer";
 
 /** Out-buffer of `pickPlot` (same shape as the sim's `PlotCardData`). */
@@ -47,12 +48,37 @@ export interface LampOut {
   lit: boolean;
 }
 
+/** Out-buffer of `suitReadout` (sim `SuitReadout`; `lampMode` 0 off, 1 lamp, 2 visor). */
+export interface SuitOut {
+  ballastOwned: boolean;
+  ballastOn: boolean;
+  visorOwned: boolean;
+  visorOn: boolean;
+  lampMode: number;
+  /** Suit power (sim `SuitPowerReadout`); absent on sources without it. */
+  power?: SuitPowerOut;
+}
+
+/** Suit power part of `SuitOut`. */
+export interface SuitPowerOut {
+  enabled: boolean;
+  power01: number;
+  pct: number;
+  warnLevel: number;
+  brownout: boolean;
+  charging: boolean;
+}
+
 /** The sim reads the HUD needs. Method syntax on purpose (bivariant parameters: the sim's branded slot type fits). */
 export interface SimReadoutSource {
   /** Plot `aimM` metres ahead of the avatar (default: the tool reticle distance). False when there is none. */
   pickPlot(slot: number, out: PlotCardOut, aimM?: number): boolean;
   hopReadout(slot: number, out: HopOut): boolean;
   lampReadout(slot: number, out: LampOut): boolean;
+  /** Ballast Soles / Lowlight Visor / lamp cycle mode; absent on sources that cannot read them (remote rooms). */
+  suitReadout?(slot: number, out: SuitOut): boolean;
+  /** Rail cargo per item kind (puck, stack, bale): items in flight, kg delivered. Absent on sources without logistics. */
+  railCargo?(inFlight: number[], deliveredKg: number[]): boolean;
   /** Next purchase price; 0 = free handback, -1 = not buyable. */
   quotePriceLm(slot: number, itemId: string): number;
 }
@@ -80,6 +106,17 @@ export class ReadoutWriter {
 
   private readonly hop: HopOut = { bursts: 0, max: 0, recharge01: 0 };
   private readonly lamp: LampOut = { level: 0, switchedOn: false, lit: false };
+  private readonly suit: SuitOut = {
+    ballastOwned: false,
+    ballastOn: false,
+    visorOwned: false,
+    visorOn: false,
+    lampMode: 0,
+    power: { enabled: false, power01: 1, pct: 100, warnLevel: -1, brownout: false, charging: false },
+  };
+  private wSuitKey = -1;
+  private readonly cargoFlight: number[] = [0, 0, 0];
+  private readonly cargoKg: number[] = [0, 0, 0];
   private readonly card: PlotCardOut = {
     plotId: 0 as PlotId,
     state: 0 as PlotState,
@@ -134,33 +171,69 @@ export class ReadoutWriter {
     const slot = this.options.mySlot();
     this.pumpSuit(src, slot);
     this.pumpPlotCard(src, slot);
+    if (src.railCargo?.(this.cargoFlight, this.cargoKg) === true) setRailCargo(this.cargoFlight, this.cargoKg);
   }
 
   private pumpSuit(src: SimReadoutSource, slot: number): void {
     const hop = this.hop;
     const lamp = this.lamp;
     if (!src.hopReadout(slot, hop) || !src.lampReadout(slot, lamp)) return;
+    // Lamp cycle mode + Ballast: from the sim's suit read when the source has one, else lit lamp only.
+    const suit = this.suit;
+    const hasSuit = src.suitReadout?.(slot, suit) === true;
+    // Full power (and no brownout) writes null: the HUD meter is hidden at 100 %.
+    const pw =
+      hasSuit && suit.power !== undefined && suit.power.enabled && (suit.power.pct < 100 || suit.power.brownout)
+        ? suit.power
+        : null;
+    // Power key: pct (7 bits) | warnLevel+1 (3 bits) | brownout | charging, above the lamp/ballast bits.
+    const powerKey =
+      pw === null
+        ? 0
+        : 1 + ((pw.pct & 127) | ((pw.warnLevel + 1) << 7) | (pw.brownout ? 1 << 10 : 0) | (pw.charging ? 1 << 11 : 0));
+    const suitKey = hasSuit
+      ? (suit.ballastOwned ? 1 : 0) | (suit.ballastOn ? 2 : 0) | (suit.lampMode << 2) | (powerKey << 4)
+      : -2;
     const pct = hop.max > 0 ? Math.round(hop.recharge01 * 100) : 0;
     if (
       hop.bursts === this.wBursts &&
       hop.max === this.wMax &&
       pct === this.wPct &&
       lamp.level === this.wLampLevel &&
-      lamp.lit === this.wLit
+      lamp.lit === this.wLit &&
+      suitKey === this.wSuitKey
     ) {
       return;
     }
+    this.wSuitKey = suitKey;
     this.wBursts = hop.bursts;
     this.wMax = hop.max;
     this.wPct = pct;
     this.wLampLevel = lamp.level;
     this.wLit = lamp.lit;
-    const mode: UiLampMode = lamp.lit ? "lamp" : "off";
+    const mode: UiLampMode = hasSuit
+      ? suit.lampMode === 2
+        ? "visor"
+        : suit.lampMode === 1
+          ? "lamp"
+          : "off"
+      : lamp.lit
+        ? "lamp"
+        : "off";
     this.options.store.dispatch({
       type: "suit.set",
       patch: {
         lampLevel: lamp.level,
         lampMode: mode,
+        ...(hasSuit ? { ballast: suit.ballastOwned ? { owned: true, on: suit.ballastOn } : null } : {}),
+        ...(hasSuit && suit.power !== undefined
+          ? {
+              power:
+                pw === null
+                  ? null
+                  : { pct: pw.pct, warnLevel: pw.warnLevel, brownout: pw.brownout, charging: pw.charging },
+            }
+          : {}),
         // max 0 = no Hop Pack: the HUD hides the gauge.
         hop: hop.max > 0 ? { bursts: hop.bursts, max: hop.max, rechargePct: pct } : null,
       },
@@ -220,8 +293,13 @@ export class ReadoutWriter {
     this.wPct = -1;
     this.wLampLevel = -1;
     this.wLit = false;
-    this.options.store.dispatch({ type: "suit.set", patch: { lampLevel: 0, lampMode: "off", hop: null } });
+    this.wSuitKey = -1;
+    this.options.store.dispatch({
+      type: "suit.set",
+      patch: { lampLevel: 0, lampMode: "off", hop: null, ballast: null, power: null },
+    });
     if (this.wCardOpen) this.closeCard();
+    setRailCargo([0, 0, 0], [0, 0, 0]);
   }
 }
 

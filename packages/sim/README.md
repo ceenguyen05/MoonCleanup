@@ -1,16 +1,16 @@
 # @moon-cleanup/sim
 
-**Path:** `packages/sim` - **Owner role:** `gameplay-systems-engineer` - **Layer:** room simulation (environment-agnostic)
+**Path:** `packages/sim` - **Layer:** room simulation (environment-agnostic)
 
 ## Purpose
 
 The authoritative-capable, deterministic-ish **kinematic** room simulation in plain TypeScript with typed component
-stores and a typed event bus (ADR-0010, 0022): movement and low-gravity kinematics, jet pack, raycast-suspension
+stores and a typed event bus: movement and low-gravity kinematics, jet pack, raycast-suspension
 vehicles, tools, cargo, economy rules, robot behavior, unlock logic, and the `RoomSim` implementation. No physics engine,
 no ECS library. It runs on the server (fixed step 20 Hz by default), on the client for prediction and later in a Web
 Worker for offline solo.
 
-## What Fable will build here
+## Contents
 
 `src/movement/`, `src/vehicles/`, `src/tools/`, `src/economy/`, `src/robots/`, `src/unlocks/`, `src/room/`
 (`RoomSim`: `step(dt)`, `applyInput`, `snapshot()`, `onEvent`). Barrel `src/index.ts`.

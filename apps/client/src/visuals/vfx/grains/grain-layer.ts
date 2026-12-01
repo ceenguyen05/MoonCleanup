@@ -42,7 +42,6 @@ import {
 import {
   BufferAttribute,
   Color,
-  DynamicDrawUsage,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Mesh,
@@ -51,6 +50,7 @@ import {
   type Object3D,
   type WebGPURenderer,
 } from "three/webgpu";
+import { SUNRISE_GLINT_GAIN, sunriseGlintUniform } from "../../lighting/sunrise-glint";
 import { GRAIN_G, GRAIN_STRIDE, GrainPool, VANISH_S } from "./grain-pool";
 
 /** Minimum on-screen grain diameter (output px; art-direction 3.6). */
@@ -94,7 +94,8 @@ export class GrainLayer {
     this.aP0 = new InstancedBufferAttribute(this.pool.p0, GRAIN_STRIDE);
     this.aV0 = new InstancedBufferAttribute(this.pool.v0, GRAIN_STRIDE);
     this.aLook = new InstancedBufferAttribute(this.pool.look, GRAIN_STRIDE);
-    for (const a of [this.aP0, this.aV0, this.aLook]) a.setUsage(DynamicDrawUsage);
+    // No DynamicDrawUsage (perf pass 2026-11-20): three r187 re-uploads a dynamic attribute on every render call. Every
+    // pool write marks its slot dirty and `update` flags the range (needsUpdate + addUpdateRange).
     geometry.setAttribute("aGrainP0", this.aP0);
     geometry.setAttribute("aGrainV0", this.aV0);
     geometry.setAttribute("aGrainLook", this.aLook);
@@ -174,7 +175,17 @@ export class GrainLayer {
     const phase: TslNode = varying(look.w.add(age.mul(9)), "v_mcGrainPhase");
     const flash = pow(sin(phase).mul(0.5).add(0.5), 8).mul(glint);
     const bright: TslNode = varying(look.y, "v_mcGrainBright");
-    m.colorNode = vec4(tint.mul(bright).mul(mix(float(1), float(2), flash)), cover);
+    // Sunrise glint (VT-M3-09): glint grains flash harder and sit a little brighter at a low sun.
+    const sunriseG: TslNode = sunriseGlintUniform;
+    const peak = float(2).add(sunriseG.mul(SUNRISE_GLINT_GAIN.grainFlash));
+    const lift = float(1).add(sunriseG.mul(glint).mul(SUNRISE_GLINT_GAIN.grainLift));
+    m.colorNode = vec4(
+      tint
+        .mul(bright)
+        .mul(lift)
+        .mul(mix(float(1), peak, flash)),
+      cover,
+    );
     return m;
   }
 

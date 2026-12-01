@@ -1,4 +1,4 @@
-import { AUDIO_CUE_IDS, AUDIO_CUE_DEFS } from "@moon-cleanup/shared";
+import { AUDIO_CUE_IDS_CORE as AUDIO_CUE_IDS, AUDIO_CUE_DEFS } from "@moon-cleanup/shared";
 import { describe, expect, it } from "vitest";
 import { allFinite, hashString, mulberry32, peakOf } from "./dsp";
 import { CUE_RECIPES, variantOf } from "./recipes";

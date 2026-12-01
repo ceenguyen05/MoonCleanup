@@ -2,7 +2,7 @@
 // `API_ROUTES.checkpointUpload` (rawBodyMaxBytes, so the adapter opts into a raw body) and the handler reads `request.rawBody`
 // (u16 LE metaLen | metadata JSON | MCCK package, see @moon-cleanup/protocol) and the download answers `binary`. Until the
 // net adapter implements rawBody/binary the upload answers 400 and the download an empty body.
-// See docs/agent-reports/M1-W5-T07-backend-data-engineer.md.
+//
 
 import { API_ROUTES, ContractIdSchema, type HttpResponse, type HttpRouteDef } from "@moon-cleanup/shared";
 import { authed, notFound, type ApiContext } from "../http";

@@ -79,11 +79,17 @@
       "levels": [
         {
           "costMultOfVehiclePrice": 0.1,
-          "effects": [{ "stat": "vehicleUnloadTimeMult", "op": "mul", "value": 0.6 }]
+          "effects": [
+            { "stat": "vehicleUnloadTimeMult", "op": "mul", "value": 0.6 },
+            { "stat": "vehicleTripTimeMult", "op": "mul", "value": 0.6 }
+          ]
         },
         {
           "costMultOfVehiclePrice": 0.3,
-          "effects": [{ "stat": "vehicleUnloadTimeMult", "op": "mul", "value": 0.3 }]
+          "effects": [
+            { "stat": "vehicleUnloadTimeMult", "op": "mul", "value": 0.3 },
+            { "stat": "vehicleTripTimeMult", "op": "mul", "value": 0.3 }
+          ]
         }
       ]
     },
@@ -106,5 +112,12 @@
         }
       ]
     }
-  ]
+  ],
+  "refit": {
+    "levels": [
+      { "gateReviewId": "review.r3", "costMultOfVehiclePrice": 4, "widthMult": 1.25, "payloadMult": 1.25 },
+      { "gateReviewId": "review.r4", "costMultOfVehiclePrice": 8, "widthMult": 1.5, "payloadMult": 1.5 },
+      { "gateReviewId": "review.r5", "costMultOfVehiclePrice": 16, "widthMult": 1.75, "payloadMult": 1.75 }
+    ]
+  }
 }

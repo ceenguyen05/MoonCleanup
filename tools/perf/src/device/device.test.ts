@@ -18,8 +18,8 @@ import { PRESET_SCALE_CEIL, estimateSeconds, matrixPlan, scaleFor, scaleModeLabe
 
 describe("device-report scale", () => {
   it("uses the preset spec ceiling unless --scale is explicit", () => {
-    expect(scaleFor("low")).toBe(0.75);
-    expect(scaleFor("medium")).toBe(0.85);
+    expect(scaleFor("low")).toBe(1);
+    expect(scaleFor("medium")).toBe(1);
     expect(scaleFor("high")).toBe(1);
     expect(scaleFor("low", 1)).toBe(1);
     expect(scaleModeLabel()).toContain("spec ceiling");

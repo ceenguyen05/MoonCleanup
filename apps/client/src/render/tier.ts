@@ -118,9 +118,46 @@ const resolvedCache = new Map<string, QualitySettings>();
  * The result is frozen and cached per (preset, backend): the same object is returned every time, so a frame can
  * compare settings by identity and nothing is allocated after the first call.
  */
-export function resolveQuality(preset: QualityPresetId, backend: RenderBackend): QualitySettings {
+/**
+ * Integrated GPUs (UHD 620 class) draw at most two sun cascades over a shorter range (visual review 2026-11-19: one
+ * cascade over 40 m gave a blobby, detached custodian shadow; two keep cascade 0 at about 1 cm per texel) (perf pass 2026-11-19, UHD 620 WebGPU solo:
+ * the sun cascades cost about 5 ms GPU and 2 ms CPU of a 24 ms frame; `cascades=0` measured 19.4 against 24.6 ms GPU).
+ * One 1024 px cascade over 40 m keeps about 4 cm per texel near the player. Same look everywhere else.
+ */
+export const INTEGRATED_MAX_CASCADES = 2;
+export const INTEGRATED_SHADOW_FAR_M = 40;
+/**
+ * Integrated shadow range per preset (perf pass 2026-11-24): the two cascades reach further on Medium and High than on Low
+ * (same maps, same passes; only the far cascade's texels grow), the cheap stand-in for the third cascade.
+ */
+export const INTEGRATED_SHADOW_FAR_BY_PRESET: Readonly<Record<QualityPresetId, number>> = {
+  low: INTEGRATED_SHADOW_FAR_M,
+  medium: 60,
+  high: 80,
+  ultra: 80,
+};
+/**
+ * Integrated GTAO (perf pass 2026-11-24, UHD 620 High at 1920 x 1080): full-resolution 16-sample GTAO measured about 56 ms
+ * GPU per frame. Half resolution (of the render scale) and at most 8 samples (3 slices x 3 steps), smoothed by TRAA.
+ */
+export const INTEGRATED_AO_MAX_SAMPLES = 8;
+/** Integrated High / Ultra may drop to the Medium render-scale floor (contract 0.85) to stay playable. */
+export const INTEGRATED_SCALE_MIN = 0.75;
+
+let integratedCapsOn = true;
+/** Diagnostic A/B only (`?igpucaps=0`): `false` resolves integrated GPUs like any other class. */
+export function setIntegratedCaps(on: boolean): void {
+  integratedCapsOn = on;
+}
+
+export function resolveQuality(
+  preset: QualityPresetId,
+  backend: RenderBackend,
+  gpuClass: GpuClass | null = null,
+): QualitySettings {
   const id = clampPresetToBackend(preset, backend);
-  const key = `${id}|${backend}`;
+  const integrated = gpuClass === "integrated" && integratedCapsOn;
+  const key = `${id}|${backend}|${integrated ? "igpu" : "-"}`;
   const cached = resolvedCache.get(key);
   if (cached !== undefined) return cached;
 
@@ -132,14 +169,30 @@ export function resolveQuality(preset: QualityPresetId, backend: RenderBackend):
     ...base,
     preset: base.preset,
     dprCap: base.dprCap,
-    dynres: Object.freeze({ ...base.dynres }),
+    dynres: Object.freeze({
+      ...base.dynres,
+      scaleMin: integrated ? Math.min(base.dynres.scaleMin, INTEGRATED_SCALE_MIN) : base.dynres.scaleMin,
+    }),
     shadows: Object.freeze({
       ...base.shadows,
-      cascades: core ? base.shadows.cascades : Math.min(base.shadows.cascades, NON_CORE_MAX_CASCADES),
+      cascades: integrated
+        ? Math.min(base.shadows.cascades, INTEGRATED_MAX_CASCADES)
+        : core
+          ? base.shadows.cascades
+          : Math.min(base.shadows.cascades, NON_CORE_MAX_CASCADES),
+      maxFarM: integrated ? Math.min(base.shadows.maxFarM, INTEGRATED_SHADOW_FAR_BY_PRESET[id]) : base.shadows.maxFarM,
     }),
     post: Object.freeze({
       ...base.post,
-      ao: Object.freeze({ ...base.post.ao }),
+      ao: Object.freeze(
+        integrated
+          ? {
+              ...base.post.ao,
+              resolution: "half" as const,
+              samples: Math.min(base.post.ao.samples, INTEGRATED_AO_MAX_SAMPLES),
+            }
+          : { ...base.post.ao },
+      ),
       bloom: Object.freeze({ ...base.post.bloom }),
       exposureSource: core ? base.post.exposureSource : "mip-chain",
     }),

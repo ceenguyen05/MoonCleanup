@@ -178,9 +178,15 @@ export class MemoryRoomSaveRepository implements RoomSaveRepository, UsageReposi
     c.state =
       st === undefined
         ? null
-        : st.simMeta === undefined
-          ? { ...st }
-          : { ...st, simMeta: { version: st.simMeta.version, bytes: st.simMeta.bytes.slice() } };
+        : {
+            ...st,
+            ...(st.simMeta === undefined
+              ? {}
+              : { simMeta: { version: st.simMeta.version, bytes: st.simMeta.bytes.slice() } }),
+            ...(st.simExtras === undefined
+              ? {}
+              : { simExtras: { version: st.simExtras.version, bytes: st.simExtras.bytes.slice() } }),
+          };
     this.commits++;
     return Promise.resolve({
       kind: "saved",

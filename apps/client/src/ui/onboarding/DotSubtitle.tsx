@@ -15,6 +15,7 @@ export const DotSubtitle = memo(function DotSubtitle(): ReactElement {
   const { store } = useUi();
   const line = useUiSelector((state) => state.dot.line);
   const unread = useUiSelector((state) => state.dot.handbookUnread);
+  const backlog = useUiSelector((state) => state.dot.queued.length);
   const reduced = useReducedMotion();
   const ui = useSpring("ui");
   const text = line === null ? null : dotText(line.textId, line.params);
@@ -24,13 +25,19 @@ export const DotSubtitle = memo(function DotSubtitle(): ReactElement {
     // A line that cannot be shown is dropped on the next tick so the queue behind it is not stuck.
     const timer = window.setTimeout(
       () => store.dispatch({ type: "dot.next" }),
-      text === null ? 0 : dotHoldMs(line.durationMs),
+      text === null ? 0 : dotHoldMs(line.durationMs, text, backlog),
     );
     return () => window.clearTimeout(timer);
-  }, [store, line, text]);
+  }, [store, line, text, backlog]);
 
   return (
-    <div role="status" aria-live="polite" aria-label={STRINGS.dotSubtitle.region} data-testid="hud-dot">
+    <div
+      className={styles["dotHost"]}
+      role="status"
+      aria-live="polite"
+      aria-label={STRINGS.dotSubtitle.region}
+      data-testid="hud-dot"
+    >
       {unread > 0 && (
         <span className={styles["tipBadge"]} data-testid="hud-tip-badge">
           <span className={styles["tipDot"]} aria-hidden="true" />

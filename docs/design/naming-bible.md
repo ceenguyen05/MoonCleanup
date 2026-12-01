@@ -316,6 +316,16 @@ Control-label defaults. Familiar labels such as Follow Camera, Auto-Level, Auto-
 | Vehicle camera modes | `setting.vehicle_cam_chase` / `setting.vehicle_cam_free` | **Chase** / **Free Look** | MVP | Alias **Follow Camera** is allowed |
 | RMB / LT aim mode for tools without an active trait | `action.precision_aim` | **Precision Aim** | MVP | Twin Pass aim is its Ion Curtain variant |
 
+### A12. Brightside Program ids (game-designer, 2026-11-19, CP-T02; labels in `packages/game-data/src/content/custom-display-names.json`)
+
+| ID family | Labels |
+| --- | --- |
+| `review.r1`..`r6` | **Performance Review 1**..**6** (soft Reviews; `brief.rN_1/2` are the Review Briefs) |
+| `flight.*` | **Keen Beak** · **Deep Crop** · **Tailwind** · **Wide Wing** · **Homing** · **Auto-Relocate**; level ids `flight.<line>.l<N>` use the line label plus the level number |
+| `cert.*` | **Brushwork** · **Railhand** · **Driver** · **Assembly** · **Aviary** · **Finisher** · **Dispatch** |
+| `benefit.*` | **Quick Clip** · **Signing Bonus** · **Lope Training** · **Comfort Seat** · **Pre-Approved Motor Pool** · **Fleet Voucher** · **Courier Pass** |
+| `locker.*` | 17 cosmetics, 10 free by Tenure 5..50; **Bedrock** (all Core Samples) and **Lost & Found** (all Stray Cargo) are the set liveries |
+
 ## Current familiar-label aliases
 
 Use natural labels when they communicate the reference role better; these mappings do not rename code/save IDs.

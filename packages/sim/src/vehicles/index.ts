@@ -5,3 +5,5 @@ export * from "./vehicle";
 export * from "./intake";
 export * from "./motor-pool";
 export * from "./room-vehicles";
+export * from "./intents";
+export * from "./convoy";

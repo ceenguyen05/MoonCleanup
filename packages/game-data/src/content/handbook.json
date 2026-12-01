@@ -1,0 +1,114 @@
+{
+  "chapters": {
+    "getting_started": {
+      "title": "Getting started",
+      "paragraphs": [
+        "Welcome to Brightside Facilities Co. You are a Custodian. The Moon is dusty. That is the whole briefing.",
+        "Sweep dust into your Dust Cell, carry it to the Assay Counter and sell it for Lumens. Spend Lumens at the Requisitions Desk on wider tools and bigger Cells.",
+        "Your Induction Checklist suggests a first hour. It never locks anything."
+      ],
+      "keys": {
+        "kbm": "Move: W A S D   Sweep: hold left mouse   Handbook: H",
+        "xbox": "Move: left stick   Sweep: hold RT",
+        "playstation": "Move: left stick   Sweep: hold R2"
+      }
+    },
+    "cleaning": {
+      "title": "Cleaning",
+      "paragraphs": [
+        "Every plot starts Grimy. A few strokes make it Opened. Sweep it down to almost nothing and the Inspector stamps it Polished, with a small Lumens bonus.",
+        "Wider tools clean more per stroke. Overlap your passes slightly: the clean path is the reward.",
+        "The Plot Card shows how much dust is left on the plot in front of you."
+      ],
+      "keys": {
+        "kbm": "Sweep: hold left mouse   Plot Card: C",
+        "xbox": "Sweep: hold RT   Plot Card: D-pad up",
+        "playstation": "Sweep: hold R2   Plot Card: D-pad up"
+      }
+    },
+    "selling": {
+      "title": "Selling",
+      "paragraphs": [
+        "The Assay Counter pays by the kilogram, into one wallet the whole shift shares.",
+        "A full Cell stops you sweeping. Brightside calls this a feature. Bigger Cells mean fewer walks."
+      ],
+      "keys": {
+        "kbm": "Pour: hold E at the Assay Counter",
+        "xbox": "Pour: hold X at the Assay Counter",
+        "playstation": "Pour: hold Square at the Assay Counter"
+      }
+    },
+    "upgrades": {
+      "title": "Upgrades",
+      "paragraphs": [
+        "The Requisitions Desk sells tools, Dust Cells and suit gear. Some items need an earlier one first; the Desk names it.",
+        "The Ops Console opens the Promotions Board: permanent upgrades for the whole shift, paid in Lumens."
+      ],
+      "keys": {
+        "kbm": "Open the Desk or Console: E   Equipment Tuning: F1",
+        "xbox": "Open the Desk or Console: X   Equipment Tuning: the Tuning button (pointer)",
+        "playstation": "Open the Desk or Console: Square   Equipment Tuning: the Tuning button (pointer)"
+      }
+    },
+    "vehicles": {
+      "title": "Vehicles",
+      "paragraphs": [
+        "The Motor Pool issues and stores vehicles. The Trundle is a push cart with a brush drum: it cleans a wide lane and carries far more than your Cell.",
+        "Tip its payload at a Dump Plate or the Assay Counter. Your suit can Hop over small obstacles and recharges on its own."
+      ],
+      "keys": {
+        "kbm": "Hop: Space   Switch seat: T",
+        "xbox": "Hop: A   Switch seat: View",
+        "playstation": "Hop: Cross   Switch seat: Share"
+      }
+    },
+    "robots": {
+      "title": "Robots",
+      "paragraphs": [
+        "A Roost houses a Sandpiper that sweeps the plots around it, stores the dust and keeps going while you work elsewhere.",
+        "When its patch is Polished the Roost goes idle. Re-site it to fresh dust. Each extra Roost costs a little more than the last."
+      ],
+      "keys": {
+        "kbm": "Open the Ops Console: E",
+        "xbox": "Open the Ops Console: X",
+        "playstation": "Open the Ops Console: Square"
+      }
+    },
+    "coop": {
+      "title": "Co-op",
+      "paragraphs": [
+        "Start a Private Shift to clean with friends, up to six cleaners. Share the invite code or link and they clock in beside you.",
+        "Lumens and Shine are shared across the shift; tools are your own. Co-op needs a connection. Solo Shifts never do."
+      ],
+      "keys": {
+        "kbm": "Online panel: the button at the top right",
+        "xbox": "Online panel: the button at the top right (pointer)",
+        "playstation": "Online panel: the button at the top right (pointer)"
+      }
+    },
+    "controls": {
+      "title": "Controls",
+      "paragraphs": [
+        "Every control can be remapped in Settings. Menus work with the keyboard, a gamepad and the pointer."
+      ],
+      "keys": {
+        "kbm": "Menus: arrow keys, Enter to choose, Esc to close",
+        "xbox": "Menus: D-pad, A to choose, B to close",
+        "playstation": "Menus: D-pad, Cross to choose, Circle to close"
+      }
+    },
+    "accessibility": {
+      "title": "Accessibility",
+      "paragraphs": [
+        "Settings has a HUD size from 80 to 150 percent, a reduced motion switch and quieter notice settings.",
+        "Plot states never rely on colour alone: Grimy is speckled, Opened is striped, Polished is smooth with a check.",
+        "Every DOT line appears as text."
+      ],
+      "keys": {
+        "kbm": "Settings: Esc, then Settings",
+        "xbox": "Settings: Menu, then Settings",
+        "playstation": "Settings: Options, then Settings"
+      }
+    }
+  }
+}

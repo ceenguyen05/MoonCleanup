@@ -197,6 +197,22 @@ export function ControlsScreen(): ReactElement {
             })}
           </section>
         ))}
+
+      {port !== null && (
+        <section className={styles["group"]} aria-label={R.shortcutsTitle} data-testid="controls-shortcuts">
+          <h4 className={styles["groupTitle"]}>{R.shortcutsTitle}</h4>
+          <p className={styles["subtitle"]}>{R.shortcutsNote}</p>
+          {R.shortcuts.map((row) => (
+            <div key={row.code} className={styles["bindRow"]} role="group" aria-label={row.name}>
+              <span className={styles["fieldLabel"]}>{row.name}</span>
+              <span className={styles["bindCell"]}>
+                <span className={styles["bindFixed"]}>{inputLabel(row.code)}</span>
+              </span>
+              <span className={styles["bindCell"]} />
+            </div>
+          ))}
+        </section>
+      )}
     </div>
   );
 }

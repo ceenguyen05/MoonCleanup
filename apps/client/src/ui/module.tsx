@@ -9,7 +9,7 @@ import spaceGroteskUrl from "../../../../assets/ui/fonts/space-grotesk-latin-wgh
 import "./tokens/fonts.css";
 import "./tokens/tokens.css";
 import { installDisplayMetrics, userScaleFromSetting, type DisplayMetricsHandle } from "./tokens/display-metrics";
-import type { QualityPresetId } from "@moon-cleanup/shared";
+import type { QualityPresetId, StrayCargoSize, TravelCancelReason, TravelRejectReason } from "@moon-cleanup/shared";
 import type { ControlsPort } from "./menus/controls-model";
 import { commitCapture, createUiPrefsStore, type UiPrefsStore } from "./menus/ui-local";
 import { createCompassWriter } from "./hud/CompassStrip";
@@ -21,10 +21,42 @@ import {
 } from "./hud/parcels-store";
 import { activateFocused, moveFocus, type UiNavAction } from "./menus/focus-nav";
 import { NO_INTENTS, type PlotCardActivation, type UiIntentPort } from "./menus/intents";
-import { MENU_NAV_ATTR } from "./menus/MenuHost";
+import { MENU_NAV_ATTR } from "./nav-attrs";
 import { promptVisible } from "./save/save-sync-model";
 import { SAVE_PROMPT_ATTR } from "./save/SaveConflictPrompt";
-import { parseInviteLink, type OnlineEntryPort } from "./online/online-model";
+import { parseInviteLink, type OnlineEntryPort, type SoloHandoffPort } from "./online/online-model";
+import { NO_SUIT_INTENTS, type SuitIntentPort } from "./suit/suit-intents";
+import { BUILD_NAV_ATTR } from "./nav-attrs";
+import { NO_BUILD_INTENTS, type BuildIntentPort } from "./building/building-intents";
+import type { BuildReadout } from "./building/building-model";
+import { createBuildStore, type BuildStore } from "./building/building-store";
+import { NO_TRAVEL_INTENTS, type TravelIntentPort } from "./travel/travel-intents";
+import { TRAVEL_NAV_ATTR } from "./nav-attrs";
+import { createTravelStore, type TravelStore } from "./travel/travel-store";
+import type { TravelReadout } from "./travel/travel-model";
+import { MOTOR_POOL_NAV_ATTR } from "./nav-attrs";
+import { NO_MOTOR_POOL_INTENTS, type MotorPoolIntentPort } from "./motorpool/motorpool-intents";
+import type { MotorPoolReadout } from "./motorpool/motorpool-model";
+import { NO_EQUIPMENT_INTENTS, type EquipmentIntentPort } from "./equipment/equipment-intents";
+import { setDeskFocus, type DeskFocus } from "./menus/desk-focus";
+import { createEquipmentStore, type EquipmentStore } from "./equipment/equipment-store";
+import { createMotorPoolStore, type MotorPoolStore } from "./motorpool/motorpool-store";
+import { NO_META_INTENTS, type MetaIntentPort } from "./meta/meta-intents";
+import { NO_SOCIAL_INTENTS, type SocialIntentPort } from "./social/social-intents";
+import { createSocialMetaHandle, type SocialMetaHandle } from "./social-meta-handle";
+import { wireProgressionEvents } from "./progression/progression-events";
+import { createProgressionPortHandle, type ProgressionPortHandle } from "./progression/progression-intents";
+import { createProgressionStore, type ProgressionStore } from "./progression/progression-store";
+import { PROGRESSION_NAV_ATTR } from "./nav-attrs";
+import { BEACON_RUN_NAV_ATTR } from "./nav-attrs";
+import { beaconRunStore } from "./beacon-run/beacon-run-store";
+import { BREAK_ROOM_NAV_ATTR } from "./nav-attrs";
+import { breakRoomStore } from "./break-room/break-room-store";
+import { SURVEY_NAV_ATTR } from "./nav-attrs";
+import { surveyStore } from "./survey/survey-store";
+import type { SurveyReadout } from "./survey/survey-model";
+import { createPhotoPortHandle, type PhotoPortHandle } from "./photo/photo-port";
+import { PHOTO_NAV_ATTR } from "./nav-attrs";
 import { UiProvider } from "./ui-context";
 import { parseUiUrlOptions } from "./ui-options";
 import { UiRoot } from "./UiRoot";
@@ -61,6 +93,25 @@ export interface UiModuleOptions {
    * defaults, `subscribe` notifies after any change. Absent: the screen says remapping is not available.
    */
   readonly controls?: ControlsPort;
+  /**
+   * Open to friends / Return to solo (Settings > Shift sharing, Holder only). Back it with the app's
+   * `__mcOnline.openToFriends` / `returnToSolo` hooks (see `SoloHandoffPort`). Absent: the section is not drawn.
+   */
+  readonly handoff?: SoloHandoffPort;
+  /** Suit gear toggles (Lowlight Visor lamp mode, Ballast Soles) raised by the suit panel. Absent: the toggles do nothing. */
+  readonly suit?: SuitIntentPort;
+  /** World travel intents (Relay Pad teleport, Outpost Recall, cancel) raised by the Travel panel. Absent: no-ops. */
+  readonly travel?: TravelIntentPort;
+  /** Build palette intents (select piece / finish, rotate, snap, holster) raised by the Parts Catalog dock. Absent: no-ops. */
+  readonly build?: BuildIntentPort;
+  /** Motor Pool panel intents (buy a vehicle / upgrade, call out, send home). Absent: no-ops. */
+  readonly motorPool?: MotorPoolIntentPort;
+  /** Equipment Tuning purchase intents (M4-20). Absent: no-ops. */
+  readonly equipment?: EquipmentIntentPort;
+  /** Social intents (Revert, clean-up orders, service calls, quick chat, ping, roles). Absent: no-ops. */
+  readonly social?: SocialIntentPort;
+  /** Meta intents (ending skip / continue, Beacon Run, Locker buy / equip). Absent: no-ops. */
+  readonly meta?: MetaIntentPort;
   /** Stored Plot Card activation, so Settings shows the live value at boot (default "toggle"). */
   readonly plotCardMode?: PlotCardActivation;
 }
@@ -76,6 +127,18 @@ export class UiModule<S extends ServiceTypes = ServiceTypes> implements ClientMo
   private onVisibility: (() => void) | null = null;
   private readonly prefs: UiPrefsStore;
   private readonly parcels: ParcelsStore = createParcelsStore();
+  private readonly travelStore: TravelStore = createTravelStore();
+  private readonly buildStore: BuildStore = createBuildStore();
+  private readonly motorPoolStore: MotorPoolStore = createMotorPoolStore();
+  /** Equipment Tuning state (M4-20); the app wiring feeds its readout. */
+  readonly equipmentStore: EquipmentStore = createEquipmentStore();
+  /** W10 social + W11 meta stores and event wiring; the app feeds them (`uiModule.socialMeta.social.*` / `.meta.*`). */
+  readonly socialMeta: SocialMetaHandle = createSocialMetaHandle();
+  /** Brightside Program store and late-bound intent port; `app/progression-wiring.ts` feeds and binds them. */
+  readonly progression: ProgressionStore = createProgressionStore();
+  readonly progressionPort: ProgressionPortHandle = createProgressionPortHandle();
+  /** Photo module port: the app binds an adapter (`uiModule.photoPort.bind(...)`); until then Photo mode UI is absent. */
+  readonly photoPort: PhotoPortHandle = createPhotoPortHandle();
   private readonly teardown: Array<() => void> = [];
 
   constructor(private readonly options: UiModuleOptions) {
@@ -145,6 +208,8 @@ export class UiModule<S extends ServiceTypes = ServiceTypes> implements ClientMo
       this.options.online === undefined
         ? null
         : parseInviteLink(search, (win as { location?: Location }).location?.pathname ?? "");
+    this.teardown.push(this.socialMeta.wire(ctx.events));
+    this.teardown.push(wireProgressionEvents(ctx.events, this.progression));
     this.root = createRoot(host);
     this.root.render(
       <UiProvider
@@ -163,6 +228,22 @@ export class UiModule<S extends ServiceTypes = ServiceTypes> implements ClientMo
           prefs={this.prefs}
           parcels={this.parcels}
           controls={this.options.controls ?? null}
+          handoff={this.options.handoff ?? null}
+          suitIntents={this.options.suit ?? NO_SUIT_INTENTS}
+          travelIntents={this.options.travel ?? NO_TRAVEL_INTENTS}
+          travelStore={this.travelStore}
+          buildIntents={this.options.build ?? NO_BUILD_INTENTS}
+          buildStore={this.buildStore}
+          motorPoolIntents={this.options.motorPool ?? NO_MOTOR_POOL_INTENTS}
+          motorPoolStore={this.motorPoolStore}
+          equipmentStore={this.equipmentStore}
+          equipmentIntents={this.options.equipment ?? NO_EQUIPMENT_INTENTS}
+          socialMeta={this.socialMeta}
+          socialIntents={this.options.social ?? NO_SOCIAL_INTENTS}
+          metaIntents={this.options.meta ?? NO_META_INTENTS}
+          progressionStore={this.progression}
+          progressionIntents={this.progressionPort.port}
+          photoPort={this.photoPort}
         />
       </UiProvider>,
     );
@@ -187,6 +268,83 @@ export class UiModule<S extends ServiceTypes = ServiceTypes> implements ClientMo
   }
 
   private compassWriter: ((headingDeg: number) => void) | null = null;
+
+  /** Motor Pool rows feed (the rows array reference changes only when content did; a no-op while it is the same). */
+  setMotorPoolReadout(readout: MotorPoolReadout): void {
+    this.motorPoolStore.setMotorPoolReadout(readout);
+  }
+
+  /** Opens / closes the Motor Pool panel (bind to the Motor Pool key). */
+  setMotorPoolOpen(open: boolean, atYard = true): void {
+    this.motorPoolStore.setMotorPoolOpen(open, atYard);
+  }
+
+  /** Shelf the Requisitions Desk opens on (null = everything). */
+  setDeskFocus(focus: DeskFocus | null): void {
+    setDeskFocus(focus);
+  }
+
+  toggleMotorPool(): void {
+    this.motorPoolStore.toggleMotorPool();
+  }
+
+  /** Build palette feed (call at most ~15 Hz or on change; a no-op while nothing visible changed). `active: false` hides it. */
+  setBuildReadout(readout: BuildReadout): void {
+    this.buildStore.setBuildReadout(readout);
+  }
+
+  /** Gives the palette the keyboard arrows / gamepad D-pad (bind to the Browse key); false hands them back to the game. */
+  setBuildBrowsing(browsing: boolean): void {
+    this.buildStore.setBuildBrowsing(browsing);
+  }
+
+  toggleBuildBrowsing(): void {
+    this.buildStore.toggleBuildBrowsing();
+  }
+
+  /** World-travel feed (call at most ~15 Hz or on change; a no-op while nothing visible changed). */
+  setTravelReadout(readout: TravelReadout): void {
+    this.travelStore.setTravelReadout(readout);
+  }
+
+  /** Survey Punch List feed (plots with state + Flare Beacon route data; call at most ~15 Hz or on change). */
+  setSurveyReadout(readout: SurveyReadout): void {
+    surveyStore.setSurveyReadout(readout);
+  }
+
+  /** Opens / closes the Survey panel (the panel also binds M itself). */
+  setSurveyOpen(open: boolean): void {
+    surveyStore.setOpen(open);
+  }
+
+  /** Opens / closes the Travel panel (bind to the Travel key). */
+  setTravelOpen(open: boolean): void {
+    this.travelStore.setTravelOpen(open);
+  }
+
+  toggleTravel(): void {
+    this.travelStore.toggleTravel();
+  }
+
+  /** A travel intent came back refused (`TravelIntentResult.code`): shows the refusal toast. */
+  notifyTravelReject(code: TravelRejectReason): void {
+    this.travelStore.notifyTravelReject(code);
+  }
+
+  /** `travel.cancelled` for the local player. */
+  notifyTravelCancelled(reason: TravelCancelReason): void {
+    this.travelStore.notifyTravelCancelled(reason);
+  }
+
+  /** `travel.arrived` for the local player; `name` = site display name, `null` for a recall. */
+  notifyTravelArrived(name: string | null): void {
+    this.travelStore.notifyTravelArrived(name);
+  }
+
+  /** `stray_cargo.found` for the local player: shows the Stray Cargo toast. */
+  notifyStrayCargo(size: StrayCargoSize, rewardLm: number, foundCount: number, total: number): void {
+    this.travelStore.notifyStrayCargo(size, rewardLm, foundCount, total);
+  }
 
   /**
    * Near Parcels feed (call at ~10 Hz or on change; allocation-free while nothing changed). `source` is the sim
@@ -253,6 +411,108 @@ export class UiModule<S extends ServiceTypes = ServiceTypes> implements ClientMo
       if (action === "confirm") return activateFocused(prompt);
       return moveFocus(prompt, action);
     }
+    // Build palette: only while browsing does it take the pad (otherwise the pad aims the blueprint).
+    const build = this.buildStore.getState();
+    if (build.browsing && state.menus.open === null) {
+      if (action === "back") {
+        this.buildStore.setBuildBrowsing(false);
+        return true;
+      }
+      const palette = host.querySelector<HTMLElement>(`[${BUILD_NAV_ATTR}]`);
+      if (palette === null) return false;
+      if (action === "confirm") return activateFocused(palette);
+      return moveFocus(palette, action);
+    }
+    // Photo mode: back leaves it; the pad moves through the photo panel like a menu.
+    if (this.photoPort.getState().active) {
+      if (action === "back") {
+        this.photoPort.setActive(false);
+        return true;
+      }
+      const panel = host.querySelector<HTMLElement>(`[${PHOTO_NAV_ATTR}]`);
+      if (panel === null) return false;
+      if (action === "confirm") return activateFocused(panel);
+      return moveFocus(panel, action);
+    }
+    // Ending timeline / card and the open social, Showcase and Locker panels.
+    if (this.socialMeta.navigate(host, action, this.options.meta ?? NO_META_INTENTS, state.menus.open !== null))
+      return true;
+    // Beacon Run course picker: takes the pad like a menu (back closes it).
+    if (beaconRunStore.overlayOpen() && state.menus.open === null) {
+      if (action === "back") {
+        beaconRunStore.setPanelOpen(false);
+        return true;
+      }
+      const panel = host.querySelector<HTMLElement>(`[${BEACON_RUN_NAV_ATTR}]`);
+      if (panel === null) return false;
+      if (action === "confirm") return activateFocused(panel);
+      return moveFocus(panel, action);
+    }
+    // Break Room panels (Puck Toss, Notice Board): take the pad like a menu (back closes them).
+    if (breakRoomStore.overlayOpen() && state.menus.open === null) {
+      if (action === "back") {
+        breakRoomStore.setPuckOpen(false);
+        breakRoomStore.setNoticeOpen(false);
+        return true;
+      }
+      const panel = host.querySelector<HTMLElement>(`[${BREAK_ROOM_NAV_ATTR}]`);
+      if (panel === null) return false;
+      if (action === "confirm") return activateFocused(panel);
+      return moveFocus(panel, action);
+    }
+    // Survey Punch List: takes the pad like a menu (back closes it).
+    if (surveyStore.overlayOpen() && state.menus.open === null) {
+      if (action === "back") {
+        surveyStore.setOpen(false);
+        return true;
+      }
+      const panel = host.querySelector<HTMLElement>(`[${SURVEY_NAV_ATTR}]`);
+      if (panel === null) return false;
+      if (action === "confirm") return activateFocused(panel);
+      return moveFocus(panel, action);
+    }
+    // Brightside Program: the Review card, the Docket card and the console take the pad like a menu.
+    if (this.progression.overlayOpen() && state.menus.open === null) {
+      const progression = this.progression;
+      if (action === "back") {
+        if (progression.getState().reviewCard !== null) progression.dismissReviewCard();
+        else if (progression.getState().docketOpen) progression.setDocketOpen(false);
+        else progression.setPanelOpen(false);
+        return true;
+      }
+      const panel = host.querySelector<HTMLElement>(`[${PROGRESSION_NAV_ATTR}]`);
+      if (panel === null) return false;
+      if (action === "confirm") return activateFocused(panel);
+      return moveFocus(panel, action);
+    }
+    // Travel: a trip in progress takes back (cancel); the open Travel panel takes the pad like a menu.
+    const travel = this.travelStore.getState();
+    if (travel.readout.active !== null && state.menus.open === null) {
+      if (action !== "back") return false;
+      (this.options.travel ?? NO_TRAVEL_INTENTS).cancelTravel();
+      return true;
+    }
+    if (travel.open && state.menus.open === null) {
+      if (action === "back") {
+        this.travelStore.setTravelOpen(false);
+        return true;
+      }
+      const panel = host.querySelector<HTMLElement>(`[${TRAVEL_NAV_ATTR}]`);
+      if (panel === null) return false;
+      if (action === "confirm") return activateFocused(panel);
+      return moveFocus(panel, action);
+    }
+    // Motor Pool: the open panel takes the pad like the Travel panel.
+    if (this.motorPoolStore.getState().open && state.menus.open === null) {
+      if (action === "back") {
+        this.motorPoolStore.setMotorPoolOpen(false);
+        return true;
+      }
+      const panel = host.querySelector<HTMLElement>(`[${MOTOR_POOL_NAV_ATTR}]`);
+      if (panel === null) return false;
+      if (action === "confirm") return activateFocused(panel);
+      return moveFocus(panel, action);
+    }
     if (state.menus.open === null) return false;
     if (action === "back") {
       this.options.store.dispatch({ type: "menus.back" });
@@ -262,6 +522,18 @@ export class UiModule<S extends ServiceTypes = ServiceTypes> implements ClientMo
     if (root === null) return false;
     if (action === "confirm") return activateFocused(root);
     return moveFocus(root, action);
+  }
+
+  /** These HUD dialogs use the cursor and consume gamepad navigation while they are open. */
+  workPanelOpen(): boolean {
+    return (
+      surveyStore.overlayOpen() ||
+      this.motorPoolStore.getState().open ||
+      this.travelStore.getState().open ||
+      beaconRunStore.overlayOpen() ||
+      breakRoomStore.overlayOpen() ||
+      this.progression.overlayOpen()
+    );
   }
 
   update(frame: FrameInfo): void {
@@ -278,6 +550,13 @@ export class UiModule<S extends ServiceTypes = ServiceTypes> implements ClientMo
     this.onVisibility = null;
     for (const off of this.teardown.splice(0)) off();
     this.parcels.clear();
+    this.travelStore.clear();
+    surveyStore.clear();
+    this.buildStore.clear();
+    this.motorPoolStore.clear();
+    this.equipmentStore.clear();
+    this.socialMeta.dispose();
+    this.progression.clear();
     this.metrics?.dispose();
     this.metrics = null;
     this.root?.unmount();

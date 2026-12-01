@@ -77,6 +77,14 @@ describe("client IP", () => {
     expect(resolveClientIp({ "true-client-ip": "1".repeat(80) }, "true-client-ip")).toBe(UNKNOWN_CLIENT_IP);
   });
 
+  it("uses a single rate-limit key for equivalent addresses and rejects malformed literals", () => {
+    const key = (address: string) => resolveClientIp({ "true-client-ip": address }, "true-client-ip");
+    expect(key("2001:0db8:0:0:0:0:0:1")).toBe(key("2001:db8::1"));
+    expect(key("::ffff:192.0.2.10")).toBe(key("192.0.2.10"));
+    expect(key("999.0.0.1")).toBe(UNKNOWN_CLIENT_IP);
+    expect(key("deadbeef")).toBe(UNKNOWN_CLIENT_IP);
+  });
+
   it("socket mode (null header) uses the socket address and never trusts true-client-ip (review N1)", () => {
     expect(resolveClientIp({ "true-client-ip": "1.2.3.4" }, null, "127.0.0.1")).toBe("127.0.0.1");
     expect(resolveClientIp({ "true-client-ip": "1.2.3.4" }, null, undefined)).toBe(UNKNOWN_CLIENT_IP);

@@ -17,7 +17,14 @@ import {
 import type { FrameCallback, FrameScheduler } from "./renderer-host";
 import { RenderScale, clampScale } from "./render-scale";
 import { cameraDepthRange } from "./scene-roots";
-import { ViewportTracker, drawingBufferSize, effectiveDpr } from "./viewport";
+import {
+  MAX_OUTPUT_DPR,
+  OUTPUT_PIXEL_BUDGET,
+  ViewportTracker,
+  budgetedDprCap,
+  drawingBufferSize,
+  effectiveDpr,
+} from "./viewport";
 
 function fakeScheduler() {
   let callback: FrameCallback | null = null;
@@ -353,17 +360,56 @@ describe("viewport, render scale and camera range", () => {
   });
 
   it("RenderScale rests at the preset ceiling, clamps requests and honours pins", () => {
+    // Ranges raised 2026-11-20 (owner: soft image): Medium 0.75-1.00, High 0.85-1.00.
     const scale = new RenderScale(QUALITY_PRESETS.medium.dynres);
-    expect(scale.current).toBe(0.85);
+    expect(scale.current).toBe(1);
     expect(scale.set(0.1)).toBe(0.75);
-    expect(scale.set(2)).toBe(0.85);
+    expect(scale.set(2)).toBe(1);
     scale.setRange(QUALITY_PRESETS.high.dynres);
     expect(scale.current).toBe(1);
     scale.setPin("floor");
-    expect(scale.current).toBe(0.75);
-    expect(scale.set(1)).toBe(0.75);
+    expect(scale.current).toBe(0.85);
+    expect(scale.set(1)).toBe(0.85);
     expect(scale.pinned).toBe(true);
-    expect(clampScale(Number.NaN, QUALITY_PRESETS.low.dynres)).toBe(0.75);
+    expect(clampScale(Number.NaN, QUALITY_PRESETS.low.dynres)).toBe(1);
+  });
+
+  it("RenderScale: only the controller's emergency request goes below the range floor, never below the emergency floor", () => {
+    const scale = new RenderScale(QUALITY_PRESETS.low.dynres, null, 0.75, true, 0.6);
+    expect(scale.current).toBe(1);
+    expect(scale.set(0.5)).toBe(0.75);
+    expect(scale.set(0.5, true)).toBe(0.6);
+    expect(scale.set(0.65, true)).toBe(0.65);
+    expect(scale.rangeOf()).toEqual({ scaleMin: 0.75, scaleMax: 1, emergencyMin: 0.6 });
+    const plain = new RenderScale(QUALITY_PRESETS.low.dynres);
+    expect(plain.emergencyMin).toBe(0.75);
+    expect(plain.set(0.5, true)).toBe(0.75);
+  });
+
+  it("budgetedDprCap honours a HiDPI device DPR within the output pixel budget, never below the preset cap", () => {
+    const budget = OUTPUT_PIXEL_BUDGET.low;
+    // 15.6" 1080p laptop at 125 %: CSS 1536 x 864, DPR 1.25 -> native 1920 x 1080.
+    expect(budgetedDprCap(1, 1536, 864, budget)).toBe(1.25);
+    expect(effectiveDpr(1.25, budgetedDprCap(1, 1536, 864, budget))).toBe(1.25);
+    // 1080p at 100 %: nothing to raise. A 1440p desktop on Low keeps the preset cap (no downscale either).
+    expect(budgetedDprCap(1, 1920, 1080, budget)).toBe(1);
+    expect(budgetedDprCap(1, 2560, 1440, budget)).toBe(1);
+    // Small window on a DPR 3 phone: never above MAX_OUTPUT_DPR.
+    expect(budgetedDprCap(1, 400, 300, budget)).toBe(MAX_OUTPUT_DPR);
+    expect(budgetedDprCap(2, 0, 0, budget)).toBe(2);
+    // Ultra on a 1440 x 900 CSS, DPR 2 laptop: 4K budget allows the full DPR 2.
+    expect(budgetedDprCap(2, 1440, 900, OUTPUT_PIXEL_BUDGET.ultra)).toBe(2);
+  });
+
+  it("ViewportTracker passes the CSS size to the DPR cap", () => {
+    const element = { clientWidth: 1536, clientHeight: 864 };
+    const tracker = new ViewportTracker({
+      element,
+      getDeviceDpr: () => 1.25,
+      getDprCap: (w, h) => budgetedDprCap(1, w, h, OUTPUT_PIXEL_BUDGET.medium),
+    });
+    expect(tracker.poll()).toBe(true);
+    expect(tracker.current.dpr).toBe(1.25);
   });
 
   it("camera depth range follows rendering-pipeline section 4", () => {

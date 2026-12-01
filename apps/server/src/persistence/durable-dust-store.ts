@@ -26,6 +26,7 @@ import {
   type RoomSaveRepository,
 } from "./ports";
 import { STORAGE_WAKE_TIMEOUT_MS, StorageLink } from "./storage-link";
+import type { WriteGate } from "./storage-guard";
 
 /** Lease renewal period (data-model 3.5). */
 export const LEASE_RENEW_INTERVAL_MS = 10_000;
@@ -53,6 +54,12 @@ export interface DurableShiftDustStoreOptions {
    * world is baked (then nothing is checked).
    */
   readonly bakeHash?: string;
+  /**
+   * Storage guard (M4-09). While it refuses writes (database near its limit) `save` rejects with a typed
+   * `StorageFullError` BEFORE touching the database; the room's persistence treats it like any failed write (chunks stay
+   * dirty, retry with backoff, the room keeps running). Loads, leases and release are never refused.
+   */
+  readonly writeGate?: WriteGate;
 }
 
 interface Held {
@@ -73,6 +80,7 @@ export class DurableShiftDustStore implements ShiftDustStore {
   private readonly renewMs: number;
   private readonly wakeMs: number;
   private readonly bakeHash: string | undefined;
+  private readonly writeGate: WriteGate | undefined;
   private readonly loadedStates = new Map<string, ShiftRoomState>();
   private readonly archivedOnLoad = new Set<string>();
   private readonly held = new Map<string, Held>();
@@ -83,6 +91,7 @@ export class DurableShiftDustStore implements ShiftDustStore {
     leaseLost: 0,
     renewFailures: 0,
     saves: 0,
+    storageRefused: 0,
     loads: 0,
     archives: 0,
   };
@@ -94,6 +103,7 @@ export class DurableShiftDustStore implements ShiftDustStore {
     this.renewMs = options.renewIntervalMs ?? LEASE_RENEW_INTERVAL_MS;
     this.wakeMs = options.wakeTimeoutMs ?? STORAGE_WAKE_TIMEOUT_MS;
     this.bakeHash = options.bakeHash;
+    this.writeGate = options.writeGate;
     const logger = this.logger;
     this.link =
       options.link ??
@@ -302,6 +312,12 @@ export class DurableShiftDustStore implements ShiftDustStore {
   ): Promise<void> {
     const held = this.held.get(contractId);
     if (held === undefined || held.lost) throw new ContractUnavailableError("lease_lost");
+    try {
+      this.writeGate?.assertWritable();
+    } catch (error) {
+      this.counters.storageRefused++;
+      throw error; // StorageFullError: not a database outage, so the link is not marked down
+    }
     const result = await this.link.run(() =>
       this.repo.commitRoomCheckpoint({
         owner: held.owner,
@@ -313,9 +329,12 @@ export class DurableShiftDustStore implements ShiftDustStore {
               state:
                 state.nearParcelsMask === undefined
                   ? { walletLm: state.walletLm }
-                  : state.simMeta === undefined
-                    ? { walletLm: state.walletLm, nearParcelsMask: state.nearParcelsMask }
-                    : { walletLm: state.walletLm, nearParcelsMask: state.nearParcelsMask, simMeta: state.simMeta },
+                  : {
+                      walletLm: state.walletLm,
+                      nearParcelsMask: state.nearParcelsMask,
+                      ...(state.simMeta === undefined ? {} : { simMeta: state.simMeta }),
+                      ...(state.simExtras === undefined ? {} : { simExtras: state.simExtras }),
+                    },
             }),
         ...(this.bakeHash === undefined ? {} : { bakeHash: this.bakeHash }),
       }),

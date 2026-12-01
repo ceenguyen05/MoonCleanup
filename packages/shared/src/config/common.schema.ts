@@ -1,4 +1,4 @@
-// @contract config/common.schema v1.3
+// @contract config/common.schema v1.4
 // @consumers packages/game-data (validates every data file, M1), packages/sim (reads validated tables),
 //   tools/balance-sim; every per-table `config/<name>.schema.ts` builds on these
 //
@@ -57,6 +57,14 @@ export const GAME_DATA_ID_PREFIXES = {
   onboarding: "onboarding",
   achievement: "achievement",
   pacing: "pacing",
+  /** Custom progression (custom-progression-m2.md, v1.4). */
+  review: "review",
+  brief: "brief",
+  flight: "flight",
+  cert: "cert",
+  benefit: "benefit",
+  locker: "locker",
+  docket: "docket",
 } as const;
 export type GameDataIdPrefix = (typeof GAME_DATA_ID_PREFIXES)[keyof typeof GAME_DATA_ID_PREFIXES];
 

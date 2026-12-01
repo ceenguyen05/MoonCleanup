@@ -1,7 +1,6 @@
 # @moon-cleanup/bots
 
-**Path:** `tools/bots` - **Owner role:** `qa-test-engineer`
-
+**Path:** `tools/bots`
 Headless bot clients that join a real server (local by default; hosted only in a Cee-approved isolated window and with
 `--allow-hosted`) using `@colyseus/sdk` and the `packages/protocol` codecs. v0 targets the NET_SPIKE `LoadTestRoom`.
 
@@ -34,7 +33,7 @@ With `--netsim <profile>` the runner starts `tools/netsim` as a child process on
 at it. Pass `--server-log` (local stdout redirect or a pasted Render log export) to merge `room-stats` and `spike-loop`
 lines: tick ms, CPU, bytes out by type, rejected inputs, RSS and heap growth.
 
-Output: `tools/bots/results/<milestone>/<label>.json` and `.md` (git-ignored status of `results/` is the lead's call).
+Output: `tools/bots/results/<milestone>/<label>.json` and `.md`.
 
 ## Session reconnect cap
 

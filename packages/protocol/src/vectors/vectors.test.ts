@@ -152,6 +152,9 @@ function goldenHash(): number {
  */
 const GOLDEN_HASH_BY_PROTOCOL_VERSION: Readonly<Record<number, number>> = {
   1: 998653946,
+  2: 998653946, // v2 bump (M2-W0) changed only control entries and the version byte, not these frame-section bytes
+  3: 998653946, // v3 bump (2026-11-20 worksite crater relief in the sim): no wire bytes changed
+  4: 998653946, // v4 bump (2026-11-23 base hall walls in the sim): no wire bytes changed
 };
 
 describe("golden vectors are tied to PROTOCOL_VERSION", () => {

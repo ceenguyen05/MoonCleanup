@@ -62,8 +62,6 @@ export const CONTROL_GROUPS = [
   },
 ] as const;
 
-export type ControlGroupId = (typeof CONTROL_GROUPS)[number]["id"];
-
 export function deviceClass(code: string): DeviceClass {
   if (/^Pad\d+$/.test(code)) return "pad";
   if (/^Mouse\d$/.test(code) || code === "WheelUp" || code === "WheelDown") return "pointer";

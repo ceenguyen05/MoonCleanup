@@ -1,4 +1,4 @@
-// @contract config/robots.schema v1.2
+// @contract config/robots.schema v1.3
 // @consumers packages/game-data (data/robots.json), packages/sim (robots), apps/client (robot UI), tools/balance-sim
 //
 // `robots.json`: Roost pricing, the 2 local units (Sandpiper, Plover), the global Albatross, Nests and the 9 UI
@@ -8,6 +8,7 @@
 // v1.1 (additive): optional `units[].upgradePriceLm` and `albatross.rateM2ps`; `ROOST_PIECE_ID` / `NEST_PIECE_ID`
 // (the bundle checks their build-pieces prices against `roost.basePriceLm` / `nest.priceLm`).
 // v1.2 (breaking for data): `albatross.rateM2ps` is required; `units[].upgradePriceLm` stays optional.
+// v1.3 (additive, custom progression): optional `workFront`, `formations`, `uptimeAutoFrac`.
 
 import { z } from "zod";
 import {
@@ -59,6 +60,28 @@ export const RobotUnitSchema = z.strictObject({
 });
 export type RobotUnitDef = z.infer<typeof RobotUnitSchema>;
 
+/** Work Front (custom progression): robots prefer plots near an active Custodian or a tagged Flare Beacon. */
+export const WorkFrontSchema = z.strictObject({
+  radiusM: PositiveNumberSchema,
+  activeWindowS: PositiveNumberSchema,
+  escortedTenureXp: NonNegativeNumberSchema,
+  beaconTagMax: PositiveCountSchema,
+  /** Minimum spacing between two tagged beacons (anti-spam). Optional, default 50 m in the sim. */
+  minTagSpacingM: PositiveNumberSchema.optional(),
+});
+export type WorkFrontDef = z.infer<typeof WorkFrontSchema>;
+
+/** Flock formation ids (custom progression); `spread` is the default. */
+export const FORMATION_IDS = ["spread", "sweepLine", "ring"] as const;
+export type FormationId = (typeof FORMATION_IDS)[number];
+export const FormationIdSchema = z.enum(FORMATION_IDS);
+
+export const FormationDefSchema = z.strictObject({
+  id: FormationIdSchema,
+  bandM: PositiveNumberSchema.optional(),
+});
+export type FormationDef = z.infer<typeof FormationDefSchema>;
+
 export const RobotsSchema = z
   .strictObject({
     schemaVersion: GameDataSchemaVersionSchema,
@@ -87,6 +110,10 @@ export const RobotsSchema = z
       fullFrac: FracSchema,
     }),
     states: z.array(z.enum(ROBOT_STATE_IDS)),
+    /** Custom progression only. */
+    workFront: WorkFrontSchema.optional(),
+    formations: uniqueIdArray(FormationDefSchema).optional(),
+    uptimeAutoFrac: FracSchema.optional(),
   })
   .superRefine((robots, ctx) => {
     const states = new Set(robots.states);

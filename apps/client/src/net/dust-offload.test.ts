@@ -326,7 +326,9 @@ describe("DustOffload with a real worker thread", () => {
     // Stall budget: the main-thread slice of every push is under 1 ms (typical).
     expect(p(pushMs, 0.5)).toBeLessThan(1);
     expect(p(pushMs, 0.99)).toBeLessThan(5); // p99 only: scheduler jitter under a loaded machine; medians stay under 1 ms
-    expect(p(lastSliceMs, 0.5)).toBeLessThan(1);
+    // The last slice assembles the 200 KB snapshot and posts it, once per join: 1.35-7.9 ms under `pnpm verify` load
+    // (2026-11-24, 1 ms flaked), so this only guards against the inflate landing back on the main thread.
+    expect(p(lastSliceMs, 0.5)).toBeLessThan(12);
     // The same snapshot inflated synchronously costs the main thread the whole inflate (the cost this removes).
     const t0 = performance.now();
     expect(inflateRaw(deflated, 4 << 20)!.length).toBe(raw.length);

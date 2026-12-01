@@ -8,7 +8,9 @@ export type RestoreCliCommand =
   | {
       readonly kind: "restore";
       readonly contractId: string;
+      /** Empty when `latest` is set: the CLI resolves the newest archive of the Contract (dry run only). */
       readonly archiveId: string;
+      readonly latest: boolean;
       readonly apply: boolean;
       readonly replaceLive: boolean;
     }
@@ -19,12 +21,13 @@ export const RESTORE_CLI_USAGE = [
   "Usage (read-only unless --apply; connection from DATABASE_URL / DB_SCHEMA like the migrate CLI):",
   "  list    --contract <uuid>",
   "  restore --contract <uuid> --archive <uuid> [--replace-live] [--apply --confirm <archive uuid>]",
+  "  restore --contract <uuid> --latest [--replace-live]      (dry run only: picks the newest archive and prints its id)",
   "Dry run is the default. --apply also requires --confirm with the same archive id. Archives are never deleted;",
   "--replace-live first archives the current live save under reason pre_restore. Stop the room first (no active lease).",
 ].join("\n");
 
 const VALUE_FLAGS = new Set(["--contract", "--archive", "--confirm"]);
-const BOOL_FLAGS = new Set(["--apply", "--replace-live"]);
+const BOOL_FLAGS = new Set(["--apply", "--replace-live", "--latest"]);
 
 export function parseRestoreArgs(argv: readonly string[]): RestoreCliCommand {
   const [command, ...rest] = argv;
@@ -58,8 +61,22 @@ export function parseRestoreArgs(argv: readonly string[]): RestoreCliCommand {
     return { kind: "list", contractId: contractId.toLowerCase() };
   }
   const archiveId = values.get("--archive");
-  if (archiveId === undefined || !UUID_RE.test(archiveId)) problems.push("--archive: an archive uuid is required");
+  const latest = flags.has("--latest");
   const apply = flags.has("--apply");
+  if (latest) {
+    if (archiveId !== undefined) problems.push("--latest and --archive are exclusive");
+    if (apply) problems.push("--latest is dry run only: copy the printed archive id into --archive for --apply");
+    if (problems.length > 0 || contractId === undefined) return { kind: "invalid", problems };
+    return {
+      kind: "restore",
+      contractId: contractId.toLowerCase(),
+      archiveId: "",
+      latest: true,
+      apply: false,
+      replaceLive: flags.has("--replace-live"),
+    };
+  }
+  if (archiveId === undefined || !UUID_RE.test(archiveId)) problems.push("--archive: an archive uuid is required");
   const confirm = values.get("--confirm");
   if (
     apply &&
@@ -73,6 +90,7 @@ export function parseRestoreArgs(argv: readonly string[]): RestoreCliCommand {
     kind: "restore",
     contractId: contractId.toLowerCase(),
     archiveId: archiveId.toLowerCase(),
+    latest: false,
     apply,
     replaceLive: flags.has("--replace-live"),
   };

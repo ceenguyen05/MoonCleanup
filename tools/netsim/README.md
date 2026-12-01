@@ -1,8 +1,7 @@
 # @moon-cleanup/netsim
 
-**Path:** `tools/netsim` - **Owner role:** `qa-test-engineer`
-
-Network conditioner for netcode tests (netcode.md section 17). v0 is a seeded local TCP proxy: point a client at the
+**Path:** `tools/netsim`
+Network conditioner for netcode tests. v0 is a seeded local TCP proxy: point a client at the
 proxy port instead of the server and every connection gets latency, jitter and loss in both directions.
 
 ## Run

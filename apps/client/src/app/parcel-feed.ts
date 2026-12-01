@@ -5,7 +5,7 @@
 // the buffers here are reused, so a frame without change allocates nothing. Without a source (online, no host) it stays
 // idle; when a source goes away the near parcels are cleared once (`clearNearParcels`), outposts keep their last values.
 
-import { HUD_WRITE_HZ } from "./hud-writer";
+import { HUD_WRITE_HZ } from "./hud-rate";
 
 interface Dir {
   x: number;

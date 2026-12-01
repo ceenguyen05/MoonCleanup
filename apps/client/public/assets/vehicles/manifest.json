@@ -2,11 +2,43 @@
   "schema": 1,
   "generator": "@moon-cleanup/asset-pipeline assets:build",
   "assets": {
+    "behemoth": {
+      "file": "behemoth.9ef1a480d0aa.glb",
+      "class": "vehicleBehemoth",
+      "bytes": 259916,
+      "sha256": "9ef1a480d0aa17f77db4539566c02c5a9b9b9cfcebe8a4100c95229bef328014",
+      "source": "assets/models/vehicles/behemoth.py",
+      "textureFormat": "none"
+    },
+    "bulldust": {
+      "file": "bulldust.c4046715fe94.glb",
+      "class": "vehicleBulldust",
+      "bytes": 196844,
+      "sha256": "c4046715fe9455b8fe470f0e27ec98171e5632da59e6d6a65380e83e19c94148",
+      "source": "assets/models/vehicles/bulldust.py",
+      "textureFormat": "none"
+    },
+    "carryall": {
+      "file": "carryall.1c42922acda8.glb",
+      "class": "vehicleCarryall",
+      "bytes": 188560,
+      "sha256": "1c42922acda8537b852e56447fd71453a6529c6c00836c98bfff87880464ce4a",
+      "source": "assets/models/vehicles/carryall.py",
+      "textureFormat": "none"
+    },
+    "skiff": {
+      "file": "skiff.76bec7f6fcdd.glb",
+      "class": "vehicleSkiff",
+      "bytes": 76360,
+      "sha256": "76bec7f6fcdda8934ec6df9480719c6703d5f80feef05a4534333cda1a5608d8",
+      "source": "assets/models/vehicles/skiff.py",
+      "textureFormat": "none"
+    },
     "trundle": {
-      "file": "trundle.37d6cdb27fd9.glb",
+      "file": "trundle.b951e1710841.glb",
       "class": "vehicle",
-      "bytes": 133776,
-      "sha256": "37d6cdb27fd9dbaf45b55083c624022012cda9b906ddd9e4f2fdf1d6b9be770c",
+      "bytes": 154776,
+      "sha256": "b951e17108411957c9d35d7d57d5e2528c1de5e61599a7b9d52fa07ba3c7724e",
       "source": "assets/models/vehicles/trundle.py",
       "textureFormat": "none"
     }

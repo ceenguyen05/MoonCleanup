@@ -13,6 +13,7 @@ import type {
   StoredCheckpointLike,
   StoredDustChunkLike,
 } from "../sync";
+import { STRINGS } from "../ui/strings";
 import type { AppUiStore } from "./ui-store";
 
 /** The write side of the sim-host checkpoint store the install port needs (sim-host `CheckpointStore` satisfies it). */
@@ -83,12 +84,13 @@ export function createSummaryProvider(store: AppUiStore, simTickHz: number, devi
 
 /** Short device label for the "Which copy?" prompt (no fingerprinting: platform family only). */
 export function deviceLabelOf(userAgent: string): string {
-  if (/Android/i.test(userAgent)) return "Android";
-  if (/iPhone|iPad/i.test(userAgent)) return "iOS";
-  if (/Windows/i.test(userAgent)) return "Windows PC";
-  if (/Mac OS X/i.test(userAgent)) return "Mac";
-  if (/Linux|CrOS/i.test(userAgent)) return "Linux";
-  return "Browser";
+  const D = STRINGS.saveSync.devices;
+  if (/Android/i.test(userAgent)) return D.android;
+  if (/iPhone|iPad/i.test(userAgent)) return D.ios;
+  if (/Windows/i.test(userAgent)) return D.windows;
+  if (/Mac OS X/i.test(userAgent)) return D.mac;
+  if (/Linux|CrOS/i.test(userAgent)) return D.linux;
+  return D.browser;
 }
 
 /** Host save events onto the app event bus (the sync controller listens to `save.checkpointed`). */

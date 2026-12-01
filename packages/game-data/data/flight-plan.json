@@ -1,0 +1,275 @@
+{
+  "schemaVersion": 1,
+  "lines": [
+    {
+      "id": "flight.keen_beak",
+      "levels": [
+        {
+          "costLm": 800000,
+          "effects": [
+            {
+              "stat": "robot.albatross.rateMult",
+              "op": "mul",
+              "value": 1.3
+            },
+            {
+              "stat": "robot.local.rateMult",
+              "op": "mul",
+              "value": 1.15
+            }
+          ]
+        },
+        {
+          "costLm": 3000000,
+          "gateReviewId": "review.r1",
+          "effects": [
+            {
+              "stat": "robot.albatross.rateMult",
+              "op": "mul",
+              "value": 1.6
+            },
+            {
+              "stat": "robot.local.rateMult",
+              "op": "mul",
+              "value": 1.3
+            }
+          ]
+        },
+        {
+          "costLm": 7000000,
+          "gateReviewId": "review.r2",
+          "effects": [
+            {
+              "stat": "robot.albatross.rateMult",
+              "op": "mul",
+              "value": 1.9
+            },
+            {
+              "stat": "robot.local.rateMult",
+              "op": "mul",
+              "value": 1.45
+            }
+          ]
+        },
+        {
+          "costLm": 11000000,
+          "gateReviewId": "review.r3",
+          "effects": [
+            {
+              "stat": "robot.albatross.rateMult",
+              "op": "mul",
+              "value": 2.2
+            },
+            {
+              "stat": "robot.local.rateMult",
+              "op": "mul",
+              "value": 1.6
+            }
+          ]
+        },
+        {
+          "costLm": 16000000,
+          "gateReviewId": "review.r4",
+          "effects": [
+            {
+              "stat": "robot.albatross.rateMult",
+              "op": "mul",
+              "value": 2.5
+            },
+            {
+              "stat": "robot.local.rateMult",
+              "op": "mul",
+              "value": 1.75
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "flight.deep_crop",
+      "levels": [
+        {
+          "costLm": 800000,
+          "effects": [
+            {
+              "stat": "robot.bin.mult",
+              "op": "mul",
+              "value": 1.5
+            },
+            {
+              "stat": "robot.uptime.add",
+              "op": "add",
+              "value": 0.02
+            }
+          ]
+        },
+        {
+          "costLm": 2500000,
+          "gateReviewId": "review.r2",
+          "effects": [
+            {
+              "stat": "robot.bin.mult",
+              "op": "mul",
+              "value": 2
+            },
+            {
+              "stat": "robot.uptime.add",
+              "op": "add",
+              "value": 0.04
+            }
+          ]
+        },
+        {
+          "costLm": 5000000,
+          "gateReviewId": "review.r3",
+          "effects": [
+            {
+              "stat": "robot.bin.mult",
+              "op": "mul",
+              "value": 2.5
+            },
+            {
+              "stat": "robot.uptime.add",
+              "op": "add",
+              "value": 0.06
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "flight.tailwind",
+      "requiresUnitId": "robot.albatross",
+      "levels": [
+        {
+          "costLm": 2500000,
+          "gateReviewId": "review.r1",
+          "effects": [
+            {
+              "stat": "robot.albatross.rateMult",
+              "op": "mul",
+              "value": 1.2
+            },
+            {
+              "stat": "robot.hopSpeed.mult",
+              "op": "mul",
+              "value": 1.2
+            }
+          ]
+        },
+        {
+          "costLm": 7000000,
+          "gateReviewId": "review.r3",
+          "effects": [
+            {
+              "stat": "robot.albatross.rateMult",
+              "op": "mul",
+              "value": 1.4
+            },
+            {
+              "stat": "robot.hopSpeed.mult",
+              "op": "mul",
+              "value": 1.4
+            }
+          ]
+        },
+        {
+          "costLm": 12000000,
+          "gateReviewId": "review.r4",
+          "effects": [
+            {
+              "stat": "robot.albatross.rateMult",
+              "op": "mul",
+              "value": 1.6
+            },
+            {
+              "stat": "robot.hopSpeed.mult",
+              "op": "mul",
+              "value": 1.6
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "flight.wide_wing",
+      "levels": [
+        {
+          "costLm": 1500000,
+          "gateReviewId": "review.r2",
+          "effects": [
+            {
+              "stat": "roost.rings.add",
+              "op": "add",
+              "value": 1
+            },
+            {
+              "stat": "robot.uptime.add",
+              "op": "add",
+              "value": 0.08
+            }
+          ]
+        },
+        {
+          "costLm": 4000000,
+          "gateReviewId": "review.r4",
+          "effects": [
+            {
+              "stat": "roost.rings.add",
+              "op": "add",
+              "value": 2
+            },
+            {
+              "stat": "robot.uptime.add",
+              "op": "add",
+              "value": 0.16
+            },
+            {
+              "stat": "robot.autoRelocateRangeM",
+              "op": "set",
+              "value": 600
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "flight.homing",
+      "levels": [
+        {
+          "costLm": 2000000,
+          "gateReviewId": "review.r5",
+          "effects": [
+            {
+              "op": "flag",
+              "featureId": "straggler_priority"
+            }
+          ]
+        },
+        {
+          "costLm": 4000000,
+          "gateReviewId": "review.r6",
+          "effects": [
+            {
+              "op": "flag",
+              "featureId": "straggler_priority"
+            },
+            {
+              "op": "flag",
+              "featureId": "punch_list_sweep"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "items": [
+    {
+      "id": "flight.auto_relocate",
+      "costLm": 15000,
+      "rangeM": 300,
+      "railLmPerM": 2,
+      "featureId": "auto_relocate"
+    }
+  ]
+}

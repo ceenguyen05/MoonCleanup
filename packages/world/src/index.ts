@@ -1,7 +1,7 @@
 // Public barrel of @moon-cleanup/world: plot grid (GP(m,0)), point -> plot, frames, display ids, golden digests and
 // the ground height function. Environment-agnostic (no DOM, Node, three.js or Colyseus imports).
 
-export { IcoPlotGrid, createPlotGrid, type PlotLattice } from "./grid/plot-grid";
+export { IcoPlotGrid, createPlotGrid, sharedPlotGrid, type PlotLattice } from "./grid/plot-grid";
 export {
   buildCentersAndLattice,
   buildFrames,

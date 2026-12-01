@@ -8,20 +8,31 @@
 // Socket mode (`CLIENT_IP_HEADER` set but blank; env validation allows it only for ENV_NAME=local, where no proxy
 // exists): the TCP peer address is the key and NO header is trusted.
 
+import { isIP } from "node:net";
+
 export const DEFAULT_CLIENT_IP_HEADER = "true-client-ip";
+
 export const UNKNOWN_CLIENT_IP = "unknown";
 
 /** Longest address we accept (IPv6 with zone id fits easily); longer values are treated as missing. */
 const MAX_IP_LENGTH = 64;
-const IP_CHARS = /^[0-9A-Fa-f:.%]+$/;
 
 /** Returns the trimmed address when it looks like an IP literal, else `unknown`. */
 export function sanitizeIp(value: string | null | undefined): string {
   const candidate = (value ?? "").trim();
-  if (candidate.length === 0 || candidate.length > MAX_IP_LENGTH || !IP_CHARS.test(candidate)) {
+  if (candidate.length === 0 || candidate.length > MAX_IP_LENGTH) {
     return UNKNOWN_CLIENT_IP;
   }
-  return candidate;
+  const family = isIP(candidate);
+  if (family === 4) return candidate;
+  if (family !== 6 || candidate.includes("%")) return UNKNOWN_CLIENT_IP;
+  // WHATWG addresses compress equivalent IPv6 spellings into one bucket.
+  const canonical = new URL(`http://[${candidate}]`).hostname.slice(1, -1);
+  const mapped = /^::ffff:([a-f0-9]+):([a-f0-9]+)$/.exec(canonical);
+  if (!mapped) return canonical;
+  const hi = parseInt(mapped[1]!, 16);
+  const lo = parseInt(mapped[2]!, 16);
+  return [hi >>> 8, hi & 255, lo >>> 8, lo & 255].join(".");
 }
 
 /**

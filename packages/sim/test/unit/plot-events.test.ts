@@ -576,7 +576,7 @@ describe("plot events on the real dust ledger", () => {
     expect(stampLm).toBe(sim.config.stampBaseLm);
     expect(sim.wallet).toBe(START_WALLET + stampLm);
     expect(sim.counters.plotsPolished).toBe(1);
-    expect(sim.shinePolished).toBe(1);
+    expect(sim.shinePolished).toBe(ledger.emptyTotal + 1); // the base's Empty plots count as clean
     expect(ledger.polishedTotal).toBe(1);
     expect(ledger.polishedQueueCount).toBe(0);
     expect(ledger.openedQueueCount).toBe(0);

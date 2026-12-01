@@ -33,6 +33,13 @@ export interface MenuRowProps {
   };
   readonly level: number;
   readonly onAct: () => void;
+  /** Optional "Track as Next Requisition" toggle next to the buy button (Requisitions Desk). */
+  readonly track?: {
+    readonly label: string;
+    readonly ariaLabel: string;
+    readonly on: boolean;
+    readonly onToggle: () => void;
+  };
 }
 
 const STAMP_MS = 1400;
@@ -100,6 +107,18 @@ export function MenuRow(props: MenuRowProps): ReactElement {
             <span>{lm(props.priceLm)}</span>
             {props.priceNote != null && <span className={styles["priceNote"]}>{props.priceNote}</span>}
           </span>
+        )}
+        {props.track != null && (
+          <button
+            type="button"
+            className={styles["buy"]}
+            aria-pressed={props.track.on}
+            aria-label={props.track.ariaLabel}
+            data-testid={`${props.testId}-track`}
+            onClick={props.track.onToggle}
+          >
+            <span>{props.track.label}</span>
+          </button>
         )}
         <span className={styles["btnWrap"]}>
           <button

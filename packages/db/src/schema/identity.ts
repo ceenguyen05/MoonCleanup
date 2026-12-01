@@ -113,6 +113,8 @@ export const profiles = pgTable(
       .$type<Record<string, string>>()
       .notNull()
       .default(sql`'{}'::jsonb`),
+    /** Custom-progression `ProfileMeta` (Locker, Commendations balance, ending flags; migration 0005). Null = never written. */
+    meta: jsonb("meta").$type<Record<string, unknown>>(),
     /** Optimistic concurrency for REST edits versus in-room flushes. */
     version: integer("version").notNull().default(0),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -120,6 +122,7 @@ export const profiles = pgTable(
   (t) => [
     check("profiles_commendations_check", sql`${t.commendations} >= 0`),
     check("profiles_equipped_cosmetics_size_check", sql`pg_column_size(${t.equippedCosmetics}) <= 1024`),
+    check("profiles_meta_size_check", sql`${t.meta} is null or pg_column_size(${t.meta}) <= 65536`),
   ],
 );
 

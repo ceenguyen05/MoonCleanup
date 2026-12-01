@@ -3,13 +3,6 @@
 // to show next. Each filler costs a fixed number of draws (1 main pass, +1 in a depth/normal prepass), and the control
 // converges through measurement, so it needs no knowledge of how many passes there are.
 
-export interface DrawCalibration {
-  /** Fillers to make visible for the next frame. */
-  fillers: number;
-  /** `true` once the measured count equals the target (or the filler pool or zero is the limit). */
-  settled: boolean;
-}
-
 export interface DrawCalibratorOptions {
   readonly target: number;
   readonly maxFillers: number;

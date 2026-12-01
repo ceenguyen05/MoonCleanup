@@ -10,7 +10,7 @@ import { Icon } from "../icons/Icon";
 import { fadeTransition } from "../motion/presets";
 import { STRINGS } from "../strings";
 import { useReducedMotion, useSpring, useUiSelector } from "../ui-context";
-import { achievementName, scanUnlocks } from "./onboarding-model";
+import { achievementName, achievementText, scanUnlocks } from "./onboarding-model";
 import styles from "./Onboarding.module.css";
 
 export const ACHIEVEMENT_HOLD_MS = 4500;
@@ -19,6 +19,8 @@ export const ACHIEVEMENT_MAX_VISIBLE = 3;
 interface AwardToast {
   readonly key: number;
   readonly name: string;
+  readonly description: string | null;
+  readonly flavor: string | null;
 }
 
 export const AchievementToasts = memo(function AchievementToasts(): ReactElement {
@@ -45,7 +47,14 @@ export const AchievementToasts = memo(function AchievementToasts(): ReactElement
     const added: AwardToast[] = [];
     for (const id of scan.fresh) {
       const name = achievementName(id);
-      if (name !== null) added.push({ key: nextKey.current++, name });
+      if (name === null) continue;
+      const text = achievementText(id);
+      added.push({
+        key: nextKey.current++,
+        name,
+        description: text?.description ?? null,
+        flavor: text?.flavor ?? null,
+      });
     }
     if (added.length === 0) return undefined;
     setAwards((list) => [...added, ...list].slice(0, ACHIEVEMENT_MAX_VISIBLE));
@@ -87,6 +96,8 @@ export const AchievementToasts = memo(function AchievementToasts(): ReactElement
             <span className={styles["awardText"]}>
               <span className={styles["kicker"]}>{STRINGS.achievements.toastKicker}</span>
               <span className={styles["awardName"]}>{award.name}</span>
+              {award.description !== null && <span className={styles["awardDesc"]}>{award.description}</span>}
+              {award.flavor !== null && <span className={styles["awardFlavor"]}>{award.flavor}</span>}
             </span>
             <DotLight />
           </motion.div>

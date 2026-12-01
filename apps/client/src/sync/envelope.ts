@@ -4,7 +4,6 @@
 // Envelope encode/decode for the sim lives in sim-host/save-envelope.ts; the layout is the shared contract.
 
 import {
-  SAVE_FORMAT_VERSION,
   SAVE_HEADER_FIXED_BYTES,
   SAVE_HEADER_LAYOUT,
   SAVE_MAGIC,
@@ -75,11 +74,6 @@ export function readEnvelopeFacts(raw: Uint8Array): EnvelopeFacts | null {
     parentGeneration,
     originKind: origin === 1 ? "solo" : "room",
   };
-}
-
-/** True when this build can read and write the envelope version. */
-export function isSupportedFormat(facts: EnvelopeFacts): boolean {
-  return facts.saveFormatVersion === SAVE_FORMAT_VERSION;
 }
 
 /** Copy of `raw` with a new generation and parent (and the CRC recomputed). `raw` must pass `readEnvelopeFacts`. */

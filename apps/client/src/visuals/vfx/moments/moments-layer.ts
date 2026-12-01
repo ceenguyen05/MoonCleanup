@@ -29,13 +29,14 @@ import {
   AdditiveBlending,
   BufferAttribute,
   DoubleSide,
-  DynamicDrawUsage,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Mesh,
   MeshBasicNodeMaterial,
   type Object3D,
+  type WebGPURenderer,
 } from "three/webgpu";
+import { SparkLayer } from "../sparks/spark-layer";
 import {
   MOMENT_POUR,
   MOMENT_RAILSHOT,
@@ -82,8 +83,8 @@ export class MomentsLayer {
     geometry.setIndex([0, 1, 2, 0, 2, 3]);
     this.aA = new InstancedBufferAttribute(this.a, 4);
     this.aB = new InstancedBufferAttribute(this.b, 4);
-    this.aA.setUsage(DynamicDrawUsage);
-    this.aB.setUsage(DynamicDrawUsage);
+    // No DynamicDrawUsage (perf pass 2026-11-20): three r187 re-uploads a dynamic attribute on every render call;
+    // `updateQuads` flags the packed range every frame something is live.
     geometry.setAttribute("aMomA", this.aA);
     geometry.setAttribute("aMomB", this.aB);
     geometry.instanceCount = 0;
@@ -99,12 +100,31 @@ export class MomentsLayer {
     this.mesh = mesh;
   }
 
+  /** Spark / gas draw over `fx.sparks` (built on the first update that sees a pool; hidden while nothing lives). */
+  sparks: SparkLayer | null = null;
+  private parent: Object3D | null = null;
+
   attachTo(parent: Object3D): void {
+    this.parent = parent;
     parent.add(this.mesh);
+    this.sparks?.attachTo(parent);
   }
 
-  /** Packs the live slots of `fx` into the instance attributes; hides the mesh when none is live. No allocation. */
-  update(fx: MomentFx): void {
+  /**
+   * Packs the live slots of `fx` into the instance attributes; hides the mesh when none is live. Also syncs the spark
+   * draw (the rig advances the spark clock). No allocation after the first call. `renderer` sizes the spark pixel floor.
+   */
+  update(fx: MomentFx, renderer: WebGPURenderer | null = null): void {
+    if (this.sparks === null || this.sparks.pool !== fx.sparks) {
+      this.sparks?.dispose();
+      this.sparks = new SparkLayer({ pool: fx.sparks });
+      if (this.parent !== null) this.sparks.attachTo(this.parent);
+    }
+    this.sparks.sync(renderer);
+    this.updateQuads(fx);
+  }
+
+  private updateQuads(fx: MomentFx): void {
     let n = 0;
     for (let i = 0; i < N; i++) {
       const kind = fx.kind[i]!;
@@ -211,6 +231,8 @@ export class MomentsLayer {
   }
 
   dispose(): void {
+    this.sparks?.dispose();
+    this.sparks = null;
     this.mesh.removeFromParent();
     this.geometry.dispose();
     this.material.dispose();

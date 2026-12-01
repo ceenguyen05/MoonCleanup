@@ -142,8 +142,8 @@ function contiguous(layout: Layout, total: number): void {
 }
 
 describe("save header layout", () => {
-  it("is version 1 with magic MCSV", () => {
-    expect(SAVE_FORMAT_VERSION).toBe(1);
+  it("is version 2 (v1 readable) with magic MCSV", () => {
+    expect(SAVE_FORMAT_VERSION).toBe(2);
     expect(SAVE_MAGIC).toBe("MCSV");
   });
 

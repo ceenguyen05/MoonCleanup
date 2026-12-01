@@ -55,7 +55,7 @@ export const BACKENDS = ["webgpu", "webgl2"] as const;
  * Spec dynres scale ceiling per preset (mirrors packages/shared/src/render/quality.ts `dynres.scaleMax`; a unit test
  * guards against drift). The floor/ceiling row is measured at this scale unless `--scale` pins one explicitly.
  */
-export const PRESET_SCALE_CEIL = { low: 0.75, medium: 0.85, high: 1.0 } as const;
+export const PRESET_SCALE_CEIL = { low: 1.0, medium: 1.0, high: 1.0 } as const;
 
 /** Scale actually requested for a cell: the explicit `--scale` override, else the preset's spec ceiling. */
 export function scaleFor(preset: (typeof PRESETS)[number], override?: number): number {
@@ -64,7 +64,7 @@ export function scaleFor(preset: (typeof PRESETS)[number], override?: number): n
 
 /** Report label for the scale mode, matching what `scaleFor` did. */
 export function scaleModeLabel(override?: number): string {
-  return override === undefined ? "preset spec ceiling (low 0.75, medium 0.85, high 1.00)" : `pinned ${override}`;
+  return override === undefined ? "preset spec ceiling (low 1.00, medium 1.00, high 1.00)" : `pinned ${override}`;
 }
 
 export type PlanCell = { scene: string; backend: "webgpu" | "webgl2"; preset: (typeof PRESETS)[number] };

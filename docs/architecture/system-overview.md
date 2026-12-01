@@ -1,19 +1,17 @@
 # System overview — Clean The Moon!
 
-> **Current execution correction (2026-11-12):** [ADR-0029](../adr/0029-single-deploy-branch-main.md) governs deployment: `main` only, Vercel production + one Render service.
-> Use local/test fixtures and read-only live checks; hosted load tests need an explicitly approved isolated safe fixture.
-> [MODEL_POLICY](../handoff/MODEL_POLICY.md) governs model/reading/review overhead; technical acceptance criteria remain.
+> **Deployment:** `main` only, Vercel production + one Render service. Use local/test fixtures and read-only live checks; hosted load tests need an isolated safe fixture.
 
 
-Status: **Planning baseline (2026-11-12)** · Owner: lead · Canonical inputs: [tech-stack.md](tech-stack.md), [module-boundaries.md](module-boundaries.md), [naming-bible.md](../design/naming-bible.md).
-Companion docs: [netcode.md](netcode.md) · [data-model.md](data-model.md) · [security.md](security.md) · [performance-budgets.md](performance-budgets.md) · [environments.md](environments.md).
+Status: planning baseline (2026-11-12). Owner: Cee.
+Companion doc: [security.md](security.md).
 
 ## 1. Deployment topology
 
 ```mermaid
 flowchart LR
   subgraph Player["Player's desktop browser"]
-    C["apps/client<br/>Vite SPA · three r187 WebGPU/WebGL2<br/>React HUD · Colyseus SDK<br/>Solo: RoomSim in a Web Worker + IndexedDB (ADR-0031)"]
+    C["apps/client<br/>Vite SPA · three r187 WebGPU/WebGL2<br/>React HUD · Colyseus SDK<br/>Solo: RoomSim in a Web Worker + IndexedDB "]
   end
   subgraph Vercel["Vercel Hobby (static only)"]
     CDN["CDN: index.html, hashed JS/CSS,<br/>KTX2/meshopt assets, /hub/*"]
@@ -42,15 +40,15 @@ flowchart LR
 
 | Component | Hosted on | Responsibility | Never does |
 | --- | --- | --- | --- |
-| Client (`apps/client`) | Vercel Hobby CDN | Rendering, input, prediction of own avatar/vehicle, interpolation of others, UI, audio, cold-start UX; **Solo Shift: authoritative `RoomSim` in a Web Worker, local checkpoints (IndexedDB), background checkpoint sync** (ADR-0031) | Authoritative state of server rooms, DB access, secrets |
-| Game server (`apps/server`) | Render Free (one instance per environment) | Auth/REST, joins, exactly one Colyseus room per live multiplayer Contract, authoritative `RoomSim` + dust authority **for rooms**, checkpoints, admission control; **Solo: stores and sanity-checks uploaded checkpoints, serves restore** ([data-model.md §3.7c](data-model.md)) | Physics engine, three.js, static asset serving, trusting solo state for correctness |
-| Database | Neon PostgreSQL Free, one service, one schema (`prod`; ADR-0029 dropped staging) | Players, profiles, Contracts, saves, achievements, abuse log, usage log | Anything per tick |
+| Client (`apps/client`) | Vercel Hobby CDN | Rendering, input, prediction of own avatar/vehicle, interpolation of others, UI, audio, cold-start UX; **Solo Shift: authoritative `RoomSim` in a Web Worker, local checkpoints (IndexedDB), background checkpoint sync**  | Authoritative state of server rooms, DB access, secrets |
+| Game server (`apps/server`) | Render Free (one instance per environment) | Auth/REST, joins, exactly one Colyseus room per live multiplayer Contract, authoritative `RoomSim` + dust authority **for rooms**, checkpoints, admission control; **Solo: stores and sanity-checks uploaded checkpoints, serves restore** | Physics engine, three.js, static asset serving, trusting solo state for correctness |
+| Database | Neon PostgreSQL Free, one service, one schema (`prod`; no staging) | Players, profiles, Contracts, saves, achievements, abuse log, usage log | Anything per tick |
 | Sentry | Sentry Developer | Errors and ≤1% sampled REST traces from client and server | Per-tick spans |
 | Games hub | External site (not in this repo) | Lists the game, links to the production URL, reads the hub metadata kit | Embeds the game (link only) |
 
-Single-instance rule: Render Free cannot scale beyond one instance, so there is no Redis/presence layer ([netcode-case-colyseus.md §7.5](../research/tech/netcode-case-colyseus.md)). All live rooms of an environment share one 0.1-CPU process.
+Single-instance rule: Render Free cannot scale beyond one instance, so there is no Redis/presence layer (netcode-case-colyseus.md §7.5). All live rooms of an environment share one 0.1-CPU process.
 
-**Capacity, stated plainly:** the free tier hosts **only a few live Contracts at once**. Admission is decided by the measured tick budget with `MAX_ROOMS` (default **3**) as a hard ceiling ([netcode.md §15](netcode.md)); in practice that is one busy shared shift plus a couple of small shifts. **Solo Shifts use no server room** ([ADR-0031](../adr/0031-local-first-solo.md)): they run in the browser and only upload checkpoints, so capacity limits apply to multiplayer only. When the server is at capacity, players are pointed at **existing Open Shifts, which share rooms**, instead of starting new ones.
+**Capacity, stated plainly:** the free tier hosts **only a few live Contracts at once**. Admission is decided by the measured tick budget with `MAX_ROOMS` (default **3**) as a hard ceiling; in practice that is one busy shared shift plus a couple of small shifts. **Solo Shifts use no server room** : they run in the browser and only upload checkpoints, so capacity limits apply to multiplayer only. When the server is at capacity, players are pointed at **existing Open Shifts, which share rooms**, instead of starting new ones.
 
 ## 2. Request surfaces
 
@@ -70,12 +68,12 @@ All JSON bodies are validated with zod schemas from `packages/shared/src/api/res
 | `GET /v1/me` · `PATCH /v1/me` · `DELETE /v1/me` | Bearer | Profile (Tenure, Commendations, cosmetics, display name); deletion | `api` |
 | `GET /v1/me/contracts` | Bearer | Contracts the player owns or is a member of (metadata only, never blobs) | `api` |
 | `GET /v1/me/achievements` | Bearer | Unlocked achievements | `api` |
-| `POST /v1/contracts` | Bearer | Create a Contract (`shiftType`: solo / private / open, name); ≤ 3 owned, refused when storage is full ([data-model.md §5.1](data-model.md)) | `api` |
+| `POST /v1/contracts` | Bearer | Create a Contract (`shiftType`: solo / private / open, name); ≤ 3 owned, refused when storage is full | `api` |
 | `PATCH /v1/contracts/:id` · `DELETE /v1/contracts/:id` | Bearer, Holder | Rename, change shift type (applies to the live room), Temp permissions; delete | `api` |
 | `POST /v1/contracts/:id/invite-code/rotate` | Bearer, Holder | New invite code; old one stops working | `api` |
 | `POST /v1/contracts/join-by-code` | Bearer, rate-limited | Redeem invite code → `staff` membership → `contractId` | `api` |
-| `POST /v1/contracts/:id/join` | Bearer, rate-limited | **The only way into a room**: membership/ban check (Open Shift → `temp` membership), room registry lookup by `contractId`, admission control, lease CAS, seat reservation + join ticket ([netcode.md §9.3](netcode.md)). 4105 when full or at capacity, 409 `CONTRACT_BUSY` during deploy overlap | `apps/server/src/net` (handler registered by `api`) |
-| `POST /v1/contracts/:id/solo-checkpoints` (+ `/:uploadId/parts/:n`, `/:uploadId/commit` for > 1 MB) | Bearer, Holder, rate-limited (≥ 20 s per Contract) | Upload a local-first Solo checkpoint; verify + fast-forward write or 409 `SAVE_CONFLICT` ([data-model.md §3.7c](data-model.md), ADR-0031) | `api` + `persistence` |
+| `POST /v1/contracts/:id/join` | Bearer, rate-limited | **The only way into a room**: membership/ban check (Open Shift → `temp` membership), room registry lookup by `contractId`, admission control, lease CAS, seat reservation + join ticket. 4105 when full or at capacity, 409 `CONTRACT_BUSY` during deploy overlap | `apps/server/src/net` (handler registered by `api`) |
+| `POST /v1/contracts/:id/solo-checkpoints` (+ `/:uploadId/parts/:n`, `/:uploadId/commit` for > 1 MB) | Bearer, Holder, rate-limited (≥ 20 s per Contract) | Upload a local-first Solo checkpoint; verify + fast-forward write or 409 `SAVE_CONFLICT` | `api` + `persistence` |
 | `GET /v1/contracts/:id/save/head` · `GET /v1/contracts/:id/save` | Bearer, Holder | Newest save summary (conflict check) · download newest save package for restore / "Return to solo" | `api` + `persistence` |
 | `GET /v1/contracts/:id/members` · `POST/DELETE /v1/contracts/:id/bans[/:playerId]` | Bearer, Holder (bans also Supervisor, 24 h) | Member list, persistent per-Contract bans | `api` |
 | `POST /matchmake/*` (Colyseus) | **disabled for clients** (`exposedMethods` empty) | Only the server-side `matchMaker` API is used | `net` |
@@ -85,16 +83,16 @@ All JSON bodies are validated with zod schemas from `packages/shared/src/api/res
 
 | Room name | Naming-bible label | Max clients | How joined | Listed in lobby |
 | --- | --- | --- | --- | --- |
-| `shift` | Private / Open Shift, or a Solo Shift opened to friends (`shiftType` is room state, changeable live by the Holder) | 6 | `POST /v1/contracts/:id/join` only. A plain Solo Shift has no room (local-first, ADR-0031); "Open to friends" uploads its checkpoint, switches `shiftType` and joins. Private: members (`holder`, `supervisor`, `staff`; invite code redeemed first). Open: anyone authenticated and not banned; first join creates a `temp` membership | Only when `shiftType = open` (metadata: Contract name, Holder display name, players, free seats, Shine Index %) |
+| `shift` | Private / Open Shift, or a Solo Shift opened to friends (`shiftType` is room state, changeable live by the Holder) | 6 | `POST /v1/contracts/:id/join` only. A plain Solo Shift has no room (local-first); "Open to friends" uploads its checkpoint, switches `shiftType` and joins. Private: members (`holder`, `supervisor`, `staff`; invite code redeemed first). Open: anyone authenticated and not banned; first join creates a `temp` membership | Only when `shiftType = open` (metadata: Contract name, Holder display name, players, free seats, Shine Index %) |
 | `lobby` (Colyseus built-in) | — (Open Shifts list screen) | n/a | Client connects only while the Open Shifts screen is visible | — |
 
-**Exactly one live room per Contract** (M4): an in-process `contractId → roomId` registry, REST-only joins (no client `joinOrCreate`), one room name so a shift-type change never spawns a second room, and a compare-and-set DB lease keyed by room id ([netcode.md §9.3](netcode.md)). Solo Shifts run `RoomSim` in a browser Web Worker from M1 (ADR-0031, §4.1); `RoomSim` stays environment-agnostic so both hosts run identical code.
+**Exactly one live room per Contract**: an in-process `contractId → roomId` registry, REST-only joins (no client `joinOrCreate`), one room name so a shift-type change never spawns a second room, and a compare-and-set DB lease keyed by room id. Solo Shifts run `RoomSim` in a browser Web Worker (§4.1); `RoomSim` stays environment-agnostic so both hosts run identical code.
 
 ## 3. Boot and cold-start sequence
 
-Render Free spins the server down after 15 minutes without inbound traffic, and waking takes about a minute ([platform-limits.md §B2](../research/tech/platform-limits.md)). Assets start streaming at page load, but the client wakes the server only on the **first user interaction on the title screen** (pointer down, key press, or hovering Clock In). A wake costs at least 15 instance-minutes, so waking on every page load would let hub visitors who bounce keep production up ≈ 744 h/month, past the 600 h plan and close to the 750 h workspace limit (M9). The probe is never sent by bots or crawlers (`navigator.webdriver`, bot user-agent list, prerendering, hidden tab), and automated tests never target production.
+Render Free spins the server down after 15 minutes without inbound traffic, and waking takes about a minute. Assets start streaming at page load, but the client wakes the server only on the **first user interaction on the title screen** (pointer down, key press, or hovering Clock In). A wake costs at least 15 instance-minutes, so waking on every page load would let hub visitors who bounce keep production up ≈ 744 h/month, past the 600 h plan and close to the 750 h workspace limit. The probe is never sent by bots or crawlers (`navigator.webdriver`, bot user-agent list, prerendering, hidden tab), and automated tests never target production.
 
-**Solo (ADR-0031):** Clock In on a Solo Shift never waits for the server. The client boots the local sim from IndexedDB, while the probe, guest refresh and checkpoint sync run in the background. The "Waking the moon…" screen appears only for multiplayer joins, "Open to friends", and restoring a Contract that has no local copy (§4.1). The sequence below is the server-room path.
+**Solo :** Clock In on a Solo Shift never waits for the server. The client boots the local sim from IndexedDB, while the probe, guest refresh and checkpoint sync run in the background. The "Waking the moon…" screen appears only for multiplayer joins, "Open to friends", and restoring a Contract that has no local copy (§4.1). The sequence below is the server-room path.
 
 ```mermaid
 sequenceDiagram
@@ -140,8 +138,8 @@ Client wake-up states (owned by `apps/client/src/net`, rendered by `ui`):
 | `awake` | `/healthz` returned our JSON with matching `protocolVersion` | Normal flow |
 | `waking` | First probe failed or >2 s, or a non-JSON / non-CORS response | Only if the player presses Clock In: **"Waking the moon…"** screen with elapsed timer, "usually about a minute", DOT tips |
 | `slow_wake` | 120 s without `awake` | DOT message "The servers are taking longer than usual" + Retry button; probing continues every 10 s |
-| `records_offline` | `/readyz` says `db: down` | DOT message that Contract records are unavailable; Clock In disabled (see [environments.md §6](environments.md#6-database-reconnect-and-migrations)) |
-| `update_required` | Server `protocolVersion` ≠ client's | Older client: "New shift orders — reload" (reload button). Newer client (expected briefly after a protocol-changing push, ADR-0029): "Brightside is updating the servers", probe every 30 s for ≤ 10 min, then stop and show "Still updating — try again in a few minutes" with Retry ([netcode.md §13](netcode.md)) |
+| `records_offline` | `/readyz` says `db: down` | DOT message that Contract records are unavailable; Clock In disabled |
+| `update_required` | Server `protocolVersion` ≠ client's | Older client: "New shift orders — reload" (reload button). Newer client (expected briefly after a protocol-changing push): "Brightside is updating the servers", probe every 30 s for ≤ 10 min, then stop and show "Still updating — try again in a few minutes" with Retry |
 | `at_capacity` | Join refused with 4105 at capacity / 507 storage full | DOT message: "Brightside is at capacity — join an Open Shift or try again later", Open Shifts list button |
 
 ## 4. Session lifecycle
@@ -183,7 +181,7 @@ sequenceDiagram
 
 | Phase | Trigger | Server action | Persistence |
 | --- | --- | --- | --- |
-| Create Contract | `POST /v1/contracts` | Validate quota (≤ 3 owned Contracts per player, GDD) and storage state ([data-model.md §5.1](data-model.md)), generate seed and invite code | Rows in `contracts`, `contract_members` (`holder`) |
+| Create Contract | `POST /v1/contracts` | Validate quota (≤ 3 owned Contracts per player) and storage state, generate seed and invite code | Rows in `contracts`, `contract_members` (`holder`) |
 | Room create | First `POST /v1/contracts/:id/join` with no registry entry | Admission control (tick budget, `MAX_ROOMS` ceiling), lease CAS (409 `CONTRACT_BUSY` if another instance holds it — happens only during deploy overlap), sliced save load, build `RoomSim` | Lease columns updated |
 | Join | Any join | Membership/ban check, `temp` membership for Open drop-ins, seat reservation; onAuth (ticket, JWT, protocol); stream join snapshot | Membership upsert |
 | Play | — | Fixed-step loop, frames, Schema patches | Dirty flag; profile deltas accumulated in memory |
@@ -193,7 +191,7 @@ sequenceDiagram
 | Spin-down | 15 min without inbound traffic | Render stops instance | — |
 | Restart / deploy | SIGTERM | Drain: notice → checkpoint all rooms → close code 4001 → exit ≤ 25 s | All dirty rooms saved |
 
-### 4.1 Solo session, local-first (ADR-0031)
+### 4.1 Solo session, local-first 
 
 ```mermaid
 sequenceDiagram
@@ -221,14 +219,14 @@ sequenceDiagram
 | --- | --- | --- | --- |
 | Clock In (solo) | Player picks a Solo Contract | Web Locks lock `contract:<id>`; load local checkpoint, or download if the server copy is newer/the only one; boot worker | Optional: head check, download |
 | Play | — | Worker fixed step; main-thread prediction + render; local checkpoints | None |
-| Sync | Timer/pause/Clock Out, server reachable | Upload newest checkpoint; on conflict show the prompt | Verify, fast-forward write, flags ([data-model.md §3.7c](data-model.md)) |
+| Sync | Timer/pause/Clock Out, server reachable | Upload newest checkpoint; on conflict show the prompt | Verify, fast-forward write, flags |
 | Open to friends | Holder action | Final checkpoint + upload; `PATCH shiftType`; join via REST; suspend worker | Normal room-create path from that save |
 | Return to solo | Holder action in the room | Download newest save; resume worker | Final checkpoint, dispose, release lease |
 | Server asleep / offline | Probe fails | Keep playing; queue newest checkpoint; sync indicator only | — |
 
 ## 5. Hub metadata kit (`apps/client/public/hub/`)
 
-Owner: devops-engineer (per [module-boundaries.md §3](module-boundaries.md)). Published at `https://<production client origin>/hub/…` by the normal Vercel deploy. `vercel.json` must serve `/hub/*` with `Access-Control-Allow-Origin: *` and `Cache-Control: public, max-age=3600` (the hub site fetches it cross-origin). The hub **links** to the game; the game is not embedded (CSP `frame-ancestors 'self'`, see [security.md](security.md)).
+Published at `https://<production client origin>/hub/…` by the normal Vercel deploy. `vercel.json` must serve `/hub/*` with `Access-Control-Allow-Origin: *` and `Cache-Control: public, max-age=3600` (the hub site fetches it cross-origin). The hub **links** to the game; the game is not embedded (CSP `frame-ancestors 'self'`, see [security.md](security.md)).
 
 ### 5.1 `metadata.json` fields
 
@@ -237,26 +235,26 @@ Owner: devops-engineer (per [module-boundaries.md §3](module-boundaries.md)). P
 | `schemaVersion` | integer | `1` |
 | `slug` | string | `moon-cleanup` |
 | `title` | string | `Clean The Moon!` |
-| `tagline` | string, ≤ 80 chars | Written by game-designer; Brightside voice |
+| `tagline` | string, ≤ 80 chars | Written by design; Brightside voice |
 | `descriptionShort` | string, ≤ 160 chars | For cards |
 | `descriptionLong` | string, ≤ 1,200 chars, plain text | For the detail page |
 | `url` | absolute URL | Production client origin (Vercel production branch `main`) |
-| `status` | enum `prototype` / `alpha` / `beta` / `live` | Honest scope label ([moon-sweepers-reception.md §8](../research/moon-sweepers-reception.md), "Feels unfinished") |
+| `status` | enum `prototype` / `alpha` / `beta` / `live` | Honest scope label |
 | `version` | string | Same value as `VITE_BUILD_VERSION` of the release build (written by the build, not by hand) |
 | `updatedAt` | ISO-8601 date-time | Build time |
 | `players` | object `{min: 1, max: 16}` | |
 | `modes` | array of strings | `["Solo Shift", "Private Shift", "Open Shift"]` |
 | `genres` | array of strings | e.g. `["co-op", "cleaning", "automation", "sandbox"]` |
-| `platforms` | array | `["desktop-web"]` (mobile post-launch, ADR-0021) |
+| `platforms` | array | `["desktop-web"]` |
 | `controls` | array | `["keyboard-mouse", "gamepad"]` |
 | `requirements` | object | `{graphics: "WebGPU preferred, WebGL2 fallback", minRamGb: 8, browsers: ["Chrome 113+", "Edge 113+", "Firefox 141+ (Windows)", "Safari 26"]}` |
-| `onlineRequired` | boolean | `false` for Solo Shifts (local-first Web Worker sim and IndexedDB, [ADR-0031](../adr/0031-local-first-solo.md)); `true` only for multiplayer rooms, restore on a new device and explicit sync |
+| `onlineRequired` | boolean | `false` for Solo Shifts (local-first Web Worker sim and IndexedDB); `true` only for multiplayer rooms, restore on a new device and explicit sync |
 | `coldStartNote` | string | "First visit after a quiet spell can take about a minute while the server wakes." |
 | `thumbnails` | array of `{path, width, height, purpose, format}` | See §5.2; paths relative to `/hub/` |
 | `screenshots` | array of `{path, width, height, caption}` | 3–6 images, 1920×1080 WebP |
 | `trailer` | `{url, poster}` or `null` | Optional |
 | `accentColor` | hex string | From the design tokens (Polished ivory or Brightside brand color) |
-| `contentDisclosure` | string | Accurate statement of how art/audio/text were made (trust lesson C13 in [moon-sweepers-reception.md](../research/moon-sweepers-reception.md)) |
+| `contentDisclosure` | string | Accurate statement of how art/audio/text were made |
 | `credits` | URL | Credits page of the client |
 | `contact` | string | Repository issues URL (no personal email) |
 
@@ -272,7 +270,7 @@ Owner: devops-engineer (per [module-boundaries.md §3](module-boundaries.md)). P
 | `og-1200x630.png` | 1200×630 | PNG | Open Graph / social preview (also referenced from `index.html`) |
 | `capsule-460x215.webp` | 460×215 | WebP | Narrow list capsule |
 
-Rules: each file ≤ 400 KB (hero ≤ 600 KB); the logo wordmark and a half-cleaned moon must read at 640×360; produced by technical-artist from real in-engine captures (`tools/screenshots`), checked by visual-qa-reviewer. Total kit ≤ 3 MB and outside the ≤ 20 MB first-load budget (it is never fetched by the game).
+Rules: each file ≤ 400 KB (hero ≤ 600 KB); the logo wordmark and a half-cleaned moon must read at 640×360; produced from real in-engine captures (`tools/screenshots`). Total kit ≤ 3 MB and outside the ≤ 20 MB first-load budget (it is never fetched by the game).
 
 ## 6. Observability at a glance
 
@@ -282,13 +280,13 @@ Rules: each file ≤ 400 KB (hero ≤ 600 KB); the logo wordmark and a half-clea
 | Traces | Sentry | REST only, sample ≤ 1% | Never per tick |
 | Room stats log line | Render logs (pino JSON) | 1 per room per minute | tick p50/p95/max ms, overruns, players, msgs in/out, **bytes out**, checkpoint ms/size/failures, event-loop p99, RSS/heap |
 | Process usage line | Render logs | 1 per minute | Process CPU % of quota (EWMA), total bytes out since boot, rooms, clients |
-| Usage persisted | `ops_usage_daily` table | Upsert every 10 min | Month-to-date bytes out, instance-seconds, rooms refused and DB size per environment survive restarts ([data-model.md §3.12](data-model.md)); shown on `/status` |
+| Usage persisted | `ops_usage_daily` table | Upsert every 10 min | Month-to-date bytes out, instance-seconds, rooms refused and DB size per environment survive restarts; shown on `/status` |
 | Client perf | Sentry breadcrumbs + F3 perf HUD | On demand | FPS, frame ms, draw calls, backend (WebGPU/WebGL2) |
 
 No bandwidth cap logic exists (owner decision): bandwidth is logged and reviewed, never enforced.
 
 ## 7. Open issues
 
-1. **Moonlet contract size.** [tech-stack.md](tech-stack.md) lists contract sizes "Moonlet m=64 / Standard m=128"; the owner brief for these docs says one Contract = 163,842 plots. These docs size everything for Standard (163,842) and give formulas that scale down; whether Moonlet ships is a game-design decision.
-2. **Production domain.** Exact Vercel production origin (`moon-cleanup.vercel.app` if the name is free) and Render hostnames are only known after the dashboards create them; record them in `docs/SETUP_CHECKLIST.md`.
-3. *(Closed 2026-11-12)* **Roles** are `holder`, `supervisor`, `staff`, `temp` everywhere (GDD §7.5 names; DB, Schema, REST, control messages).
+1. **Moonlet contract size.** tech-stack.md lists contract sizes "Moonlet m=64 / Standard m=128"; one Contract is 163,842 plots. These docs size everything for Standard (163,842) and give formulas that scale down; whether Moonlet ships is a game-design decision.
+2. **Production domain.** Exact Vercel production origin (`moon-cleanup.vercel.app` if the name is free) and Render hostnames are only known after the dashboards create them; record them in the hosting guide.
+3. *(Closed 2026-11-12)* **Roles** are `holder`, `supervisor`, `staff`, `temp` everywhere (DB, Schema, REST, control messages).

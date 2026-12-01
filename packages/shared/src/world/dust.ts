@@ -305,7 +305,7 @@ export interface DustStrokesPayload {
  * `robot.plot` (FRAME section, S->C when a robot starts a plot). Clients replay lane chunks locally keyed by server
  * tick (startTick + k * SIM_TICK_HZ). `laneMask` is two u32 words [low 32 lanes, high 32 lanes]; lane k is bit
  * (k mod 32) of word floor(k / 32), lane 0 at the smallest v. Budget: 158 bits, about 20 B (the WDS estimate of 17 B
- * assumed a shorter mask; flagged to netcode-engineer).
+ * assumed a shorter mask; flagged to netcode).
  */
 export const RobotPlotIntentSchema = z.object({
   robotId: U16,

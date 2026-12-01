@@ -163,9 +163,9 @@ describe("online loop: two clients on the real ShiftRoom", () => {
       b.frame(25);
     };
     await waitFor("both joined with dust mirrors", () => a.dust.ready && b.dust.ready, 30_000, pump);
-    await waitFor("A host running", () => hostA.state === "running", 5_000, pump);
-    await waitFor("each sees an avatar", () => avatarCount(a) >= 1 && avatarCount(b) >= 1, 10_000, pump);
-    await waitFor("A predictor started", () => a.predictor.ready, 5_000, pump);
+    await waitFor("A host running", () => hostA.state === "running", 30_000, pump);
+    await waitFor("each sees an avatar", () => avatarCount(a) >= 1 && avatarCount(b) >= 1, 30_000, pump);
+    await waitFor("A predictor started", () => a.predictor.ready, 30_000, pump);
 
     // B's animation feed: A's avatar from B's interpolation buffer (pool slot 0).
     const avatarsB = createRemoteAvatarFeed(b);
@@ -179,6 +179,7 @@ describe("online loop: two clients on the real ShiftRoom", () => {
     const startX = animIn.pos[0]!;
     const startY = animIn.pos[1]!;
     const startZ = animIn.pos[2]!;
+    const moved = (): number => Math.hypot(animIn.pos[0]! - startX, animIn.pos[1]! - startY, animIn.pos[2]! - startZ);
 
     const hashBefore = b.feed.ledger.worldHash();
     expect(a.feed.ledger.worldHash()).toBe(hashBefore);
@@ -202,19 +203,25 @@ describe("online loop: two clients on the real ShiftRoom", () => {
     }
     a.sendInput({ ...cmd, seq: 61, moveY: 0, buttons: 0 });
     // Quiesce, then both mirrors must agree and differ from the start.
+    // Deterministic wait: both mirrors agree, differ from the start, and stay unchanged for 12 consecutive polls
+    // (~300 ms of pumped frames), so a transient pause under CPU load cannot pass as "settled".
     let last = -1;
+    let stable = 0;
     await waitFor(
       "mirrors agree after the strokes",
       () => {
         const ha = a.feed.ledger.worldHash();
         const hb = b.feed.ledger.worldHash();
         const ok = ha === hb && hb !== hashBefore && hb === last;
+        stable = ok ? stable + 1 : 0;
         last = hb;
-        return ok;
+        return stable >= 12;
       },
-      15_000,
+      60_000,
       pump,
     );
+    // B's interpolation buffer lags the server; wait (pumping) until it has shown A's avatar having moved.
+    await waitFor("B sees A's avatar moved", () => seenByB() && moved() > 0.5, 30_000, pump);
     seenByB();
     animPoolB.update(animFrame);
     expect(animPoolB.animatorFor(0)).not.toBeNull();
@@ -232,7 +239,7 @@ describe("online loop: two clients on the real ShiftRoom", () => {
     animPoolA.update(animFrame);
     expect(animPoolA.animatorFor(avatarsA.ownSlot)).not.toBeNull();
     expect(avatarsA.stats.ownPresent).toBe(true);
-    const movedM = Math.hypot(animIn.pos[0]! - startX, animIn.pos[1]! - startY, animIn.pos[2]! - startZ);
+    const movedM = moved();
     const evidence = {
       movedSeenByB: movedM,
       animB: { ...avatarsB.stats },

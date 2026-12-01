@@ -15,7 +15,7 @@
 // rounded (Math.round) from the gnomonic projection BEFORE any other use, so server and predicting client rasterise
 // identical integers. Range is int16 mm (+-32.767 m): the 25.6 m frame (+-12.8 m) plus spill into neighbours.
 //
-// Special case (v1 decision, flagged [R] for terrain-dust-engineer): a stroke whose start equals its end is a DISC of
+// Special case (v1 decision, flagged [R] for terrain): a stroke whose start equals its end is a DISC of
 // diameter `widthCm` (Detailing, WDS section 4.4: 0.5 m disc, depth16 255). The section 4.5 lattice rule
 // "0 <= t < 1" is degenerate for a zero-length segment, so the rasteriser treats length 0 as "inside if the squared
 // distance to the point <= (width/2)^2".

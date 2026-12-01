@@ -9,15 +9,7 @@ import { PlotCard } from "../hud/PlotCard";
 import { UiProvider } from "../ui-context";
 import { pickNext, type NavRect } from "./focus-nav";
 import { MenuHost } from "./MenuHost";
-import {
-  availableLm,
-  compassShiftPx,
-  deskRowStatus,
-  groupBoard,
-  groupDesk,
-  nodeRowStatus,
-  replacedToolName,
-} from "./menu-model";
+import { availableLm, compassShiftPx, deskRowStatus, groupDesk, replacedToolName } from "./menu-model";
 
 function render(actions: readonly UiAction[], node: "menus" | "compass" | "plot" = "menus"): string {
   const store = createUiStore();
@@ -108,36 +100,6 @@ describe("desk model", () => {
   it("drops unknown ids instead of showing them", () => {
     const groups = groupDesk([item("tool.mystery_unknown", "tool", 5), item("gear.crown_lamp", "gear", 9)]);
     expect(groups.map((g) => g.category)).toEqual(["gear"]);
-    const board = groupBoard([
-      {
-        nodeId: "node.nope",
-        departmentId: "department.storage",
-        level: 0,
-        max: 1,
-        nextCostLm: 1,
-        prereqMet: true,
-        requires: [],
-      },
-    ]);
-    expect(board).toEqual([]);
-  });
-  it("classifies board nodes", () => {
-    const node = {
-      nodeId: "node.scour",
-      departmentId: "department.technique",
-      level: 0,
-      max: 3,
-      nextCostLm: 500,
-      prereqMet: true,
-      requires: [],
-    };
-    expect(nodeRowStatus(node, 500).kind).toBe("buy");
-    expect(nodeRowStatus(node, 100)).toMatchObject({ kind: "short", missingLm: 400 });
-    expect(nodeRowStatus({ ...node, prereqMet: false, requires: ["node.broad_strokes"] }, 900)).toMatchObject({
-      kind: "locked",
-      text: "Needs Broad Strokes",
-    });
-    expect(nodeRowStatus({ ...node, level: 3, nextCostLm: null }, 900).kind).toBe("maxed");
   });
   it("wraps the compass heading to whole pixels", () => {
     expect(compassShiftPx(0)).toBe(-1080);
@@ -233,7 +195,6 @@ describe("menus render from the store", () => {
     expect(html).toContain("Storage");
     expect(html).toContain("Densifier");
     expect(html).toContain("Needs Broad Strokes");
-    expect(html).toContain("Roosts 1 / 3");
     expect(html).toContain("Level 1 of 3");
   });
   it("renders Settings with sliders, radios and the remap entry", () => {

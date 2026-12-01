@@ -1,4 +1,4 @@
-// The visuals bench look (M0-W3-T07 follow-up): the technical-artist rig through the `visuals` public barrel only - `SunRig`
+// The visuals bench look (M0-W3-T07 follow-up): the art rig through the `visuals` public barrel only - `SunRig`
 // (key light + `MoonShadowNode` filtered cascades + regolith fill), `SkyRig` (dome, stars, Earth, sun disk) and
 // `createLookStages` (look grade, bloom, TRAA / SMAA). It mirrors what `VisualsModule` does per frame for a fixed sun, so the
 // bench measures the look the game runs. `?look=visuals` (default); `?look=v0` selects the old bench chain.
@@ -20,6 +20,7 @@ import {
   litFraction,
   parseLookKnobs,
   resolveKey,
+  setSunriseGlint,
   sunShadowsEnabled,
   type KeyState,
   type LookKnobs,
@@ -108,6 +109,7 @@ export class VisualsLook implements LookProvider {
       skyLevel: knobs.skyLevel,
       earthLit: this.lit,
     });
+    setSunriseGlint(this.sky.sunriseGlint01);
     this.velocity.update(camera);
   }
 

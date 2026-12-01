@@ -79,7 +79,7 @@ async function main(): Promise<void> {
         serverFile === undefined ? null : (JSON.parse(readFileSync(serverFile, "utf8")) as ServerReport),
       ),
     );
-    const md = `${formatBudgetRows(rows)}\n\nReport only; performance-reviewer issues the verdict.${result.provisional ? " Capture hardware is provisional." : ""}\n`;
+    const md = `${formatBudgetRows(rows)}\n\nReport only; the perf review issues the verdict.${result.provisional ? " Capture hardware is provisional." : ""}\n`;
     if (flags["out"] !== undefined) writeFileSync(flags["out"], md);
     console.log(md);
     const failed = rows.filter((r) => r.status === "FAIL").length;

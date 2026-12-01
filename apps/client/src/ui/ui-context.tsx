@@ -23,6 +23,7 @@ export interface UiContextValue {
   readonly store: UiStore;
   readonly events: EventBus;
   readonly host: HTMLElement;
+  readonly win: Window;
   readonly reducedMotion: boolean;
   readonly glass: GlassMode;
   readonly setGlass: (mode: GlassMode) => void;
@@ -94,12 +95,13 @@ export function UiProvider(props: UiProviderProps): ReactElement {
   }, [host, reducedMotion, glass]);
 
   const value = useMemo<UiContextValue>(
-    () => ({ store, events, host, reducedMotion, glass, setGlass }),
-    [store, events, host, reducedMotion, glass],
+    () => ({ store, events, host, win, reducedMotion, glass, setGlass }),
+    [store, events, host, win, reducedMotion, glass],
   );
   return (
     <UiContext.Provider value={value}>
-      <MotionConfig reducedMotion={motion === "system" ? "user" : reducedMotion ? "always" : "never"}>
+      {/* The in-game switch must win over "system": "user" alone would ignore it whenever the OS allows motion. */}
+      <MotionConfig reducedMotion={reducedMotion ? "always" : motion === "system" ? "user" : "never"}>
         {props.children}
       </MotionConfig>
     </UiContext.Provider>

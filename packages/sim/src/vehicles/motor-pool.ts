@@ -53,12 +53,19 @@ export class MotorPoolState {
   readonly copies: Uint8Array;
   /** Upgrade level per (kind, line), index kind * lineCount + line. */
   readonly levels: Uint8Array;
+  /** Equipment Tuning (M4-20) per kind: swath, payload, tip-time multipliers copied into each vehicle at spawn. */
+  readonly treeWidthMult: Float64Array;
+  readonly treePayloadMult: Float64Array;
+  readonly treeUnloadTimeMult: Float64Array;
   private readonly lineCount: number;
 
   constructor(tuning: VehicleTuning) {
     this.lineCount = tuning.lines.length;
     this.copies = new Uint8Array(tuning.kinds.length);
     this.levels = new Uint8Array(tuning.kinds.length * this.lineCount);
+    this.treeWidthMult = new Float64Array(tuning.kinds.length).fill(1);
+    this.treePayloadMult = new Float64Array(tuning.kinds.length).fill(1);
+    this.treeUnloadTimeMult = new Float64Array(tuning.kinds.length).fill(1);
   }
 
   levelOf(kindCode: number, lineCode: number): number {
@@ -173,6 +180,9 @@ export function motorPoolSpawn(
   if (free < 0) return MP_NO_FREE_SLOT;
   const v = store.vehicles[free]!;
   for (let l = 0; l < tuning.lines.length; l++) v.levels[l] = pool.levelOf(kindCode, l);
+  v.treeWidthMult = pool.treeWidthMult[kindCode]!;
+  v.treePayloadMult = pool.treePayloadMult[kindCode]!;
+  v.treeUnloadTimeMult = pool.treeUnloadTimeMult[kindCode]!;
   spawnVehicle(v, tuning, cfg, ground, kindCode, ownerSlot, dx, dy, dz, hx, hy, hz);
   return free;
 }

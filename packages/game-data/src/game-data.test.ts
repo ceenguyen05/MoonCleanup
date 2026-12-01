@@ -5,7 +5,15 @@ import {
   MAX_PLAYERS_PER_ROOM,
   type GameDataTable,
 } from "@moon-cleanup/shared";
-import { DISPLAY_NAMES, LABEL_ONLY_IDS, loadGameData, parseGameData, RAW_GAME_DATA } from "./index";
+import {
+  DISPLAY_NAMES,
+  LABEL_ONLY_IDS,
+  loadGameData,
+  parseGameData,
+  RAW_GAME_DATA,
+  WORLD_CONTENT,
+  worldContentIssues,
+} from "./index";
 
 const data = loadGameData();
 const clone = (): Record<GameDataTable, unknown> =>
@@ -169,7 +177,7 @@ describe("section 21 structure", () => {
     expect(data["vehicle-upgrades"].lines).toHaveLength(7);
     expect(data["vehicle-upgrades"].lines.reduce((n, l) => n + l.levels.length, 0)).toBe(16);
     expect(data["build-pieces"].pieces).toHaveLength(98);
-    expect(data["build-pieces"].finishes).toHaveLength(6);
+    expect(data["build-pieces"].finishes).toHaveLength(5);
     expect(data.collectibles.surveyPoints).toHaveLength(24);
     expect(data.collectibles.strayCargo.reduce((n, c) => n + c.count, 0)).toBe(150);
     expect(data.onboarding.induction).toHaveLength(8);
@@ -230,7 +238,16 @@ describe("display-name catalog", () => {
     ...data.onboarding.induction.map((r) => r.id),
     ...data.onboarding.probation.map((r) => r.id),
     ...LABEL_ONLY_IDS,
+    ...WORLD_CONTENT.outposts.map((o) => o.id),
+    ...WORLD_CONTENT.outposts.flatMap((o) => o.services.map((s) => `service.${s.kind}`)),
+    ...WORLD_CONTENT.breakRoom.fixtures,
+    ...WORLD_CONTENT.breakRoom.holdMusicTracks,
+    ...data.collectibles.strayCargo.map((r) => `cargo_size.${r.size}`),
   ]);
+
+  it("world content (outposts, cargo placements, survey sites + memos) is consistent", () => {
+    expect(worldContentIssues(data)).toEqual([]);
+  });
 
   it("labels every player-facing id exactly once, with no orphans", () => {
     expect([...ids].filter((id) => !DISPLAY_NAMES[id])).toEqual([]);

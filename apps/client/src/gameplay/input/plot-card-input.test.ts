@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   BINDINGS_REV,
   DEFAULT_BINDINGS,
@@ -19,6 +19,10 @@ import {
   savePlotCardMode,
   type InputSettingsStore,
 } from "./plot-card-mode";
+
+// parcel-feed -> hud-writer -> ui/shine pulls the whole React/CSS shine barrel (about 4.5 s cold transform), which
+// this feed test never uses; stub just the two notifiers hud-writer imports so the dynamic import stays cheap.
+vi.mock("../../ui/shine", () => ({ notifyRequisitionPing: () => {}, notifyShineMilestone: () => {} }));
 
 const DPAD_UP = 1 << 12;
 const FRAME = { dt: 1 / 60, nowMs: 0 };

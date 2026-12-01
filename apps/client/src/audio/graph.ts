@@ -96,11 +96,12 @@ export class AudioGraph {
     this.limiter = ctx.createDynamicsCompressor();
     this.nodeCount++;
     // Limiter: fast, hard compressor; the buffers are normalised to -3 dBFS so it only catches stacked peaks.
-    this.limiter.threshold.value = -2;
-    this.limiter.knee.value = 0;
+    // Mix pass: -3 dB ceiling with a short soft knee leaves headroom for a stacked music + radio + stinger moment.
+    this.limiter.threshold.value = -3;
+    this.limiter.knee.value = 2;
     this.limiter.ratio.value = 20;
     this.limiter.attack.value = 0.003;
-    this.limiter.release.value = 0.12;
+    this.limiter.release.value = 0.16;
     this.master.connect(this.monoSum);
     this.monoSum.connect(this.limiter);
     this.limiter.connect(ctx.destination);

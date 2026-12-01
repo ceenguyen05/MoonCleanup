@@ -8,14 +8,15 @@ const R = 1737.4e3 / 1000; // any radius works; the stand-in layout scales with 
 
 describe("InteractionWriter", () => {
   it("writes the nearest station prompt, throttled and only on change", () => {
-    const stations = outpostStations(borealStandInSellPoints(R), R, ASSAY_POUR_REACH_M, DUMP_PLATE_RADIUS_M);
+    const rack = { kind: "sweeper_rack" as const, x: 6 / R, y: 1, z: -6 / R, reachM: 2.6 };
+    const stations = outpostStations(borealStandInSellPoints(R), ASSAY_POUR_REACH_M, DUMP_PLATE_RADIUS_M, [rack]);
     expect(stations.map((s) => s.kind)).toEqual([
       "assay_counter",
       "receiving_gate",
       "receiving_gate",
       "receiving_gate",
       "receiving_gate",
-      "desk",
+      "sweeper_rack",
     ]);
     const actions: UiAction[] = [];
     const at = new Float64Array([0, R, 0]);
@@ -51,7 +52,7 @@ describe("InteractionWriter", () => {
       type: "interaction.set",
       patch: { prompt: expect.objectContaining({ labelId: "prompt.pour" }) },
     });
-    // Desk stand-in.
+    // Shop counter.
     const d = stations[5]!;
     at[0] = d.x * R;
     at[1] = d.y * R;
@@ -59,12 +60,12 @@ describe("InteractionWriter", () => {
     w.pump(500);
     expect(actions[2]).toEqual({
       type: "interaction.set",
-      patch: { prompt: expect.objectContaining({ actionId: "open_desk" }) },
+      patch: { prompt: expect.objectContaining({ actionId: "open_desk", labelId: "prompt.open_sweepers" }) },
     });
-    // 8 m from everything: prompt cleared.
-    at[0] = (8 / R) * R;
+    // 10 m from everything: prompt cleared.
+    at[0] = -7;
     at[1] = R;
-    at[2] = (8 / R) * R;
+    at[2] = -7;
     w.pump(700);
     expect(actions[3]).toEqual({ type: "interaction.set", patch: { prompt: null } });
   });

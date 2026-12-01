@@ -1,0 +1,205 @@
+/* Field Log: Milestones and Codex lists. Whole-pixel sizes from the tokens; no transforms or filters; state is a glyph plus a
+   word, never colour alone. The HUD density modes thin the rows (compact hides descriptions, tight hides the hint note). */
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-3);
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--mc-sp-3) var(--mc-sp-1) var(--mc-sp-2) 0;
+  scrollbar-gutter: stable;
+}
+
+.tabs {
+  display: flex;
+  gap: var(--mc-sp-2);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mc-sp-2);
+  min-height: var(--mc-hit);
+  padding: 0 var(--mc-sp-4);
+  font: inherit;
+  font-weight: 600;
+  color: var(--mc-text-2);
+  background: transparent;
+  border: 0;
+  border-radius: var(--mc-r-md);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+  cursor: pointer;
+}
+
+.tab[aria-selected="true"] {
+  color: #0b1d1b;
+  background: var(--mc-teal-hi);
+  box-shadow: none;
+}
+
+.tab:focus-visible,
+.row:focus-visible {
+  outline: var(--mc-focus-width) solid var(--mc-focus);
+  outline-offset: var(--mc-focus-offset);
+}
+
+.summary {
+  margin: 0 0 var(--mc-sp-3);
+  font-size: var(--mc-fs-body);
+  line-height: var(--mc-lh-body);
+  color: var(--mc-text-2);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-2);
+  margin-bottom: var(--mc-sp-3);
+}
+
+.groupTitle {
+  margin: 0;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  font-weight: 600;
+  letter-spacing: var(--mc-caption-tracking);
+  text-transform: uppercase;
+  color: var(--mc-text-2);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  gap: var(--mc-sp-3);
+  padding: var(--mc-sp-3);
+  border-radius: var(--mc-r-md);
+  background: var(--mc-glass-highlight);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+}
+
+/* Reached rows get a solid accent edge (a shape cue as well as colour). */
+.rowOn {
+  box-shadow: inset var(--mc-sp-1) 0 0 0 var(--mc-ok);
+}
+
+.badge {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--mc-hit);
+  height: var(--mc-hit);
+  color: var(--mc-text-2);
+  background: var(--mc-graphite);
+  border-radius: var(--mc-r-md);
+}
+
+.rowOn .badge {
+  color: #0b1d1b;
+  background: var(--mc-ok);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-1);
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--mc-sp-3);
+}
+
+.name {
+  font-weight: 600;
+  color: var(--mc-text-1);
+}
+
+.state {
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  letter-spacing: var(--mc-caption-tracking);
+  text-transform: uppercase;
+  color: var(--mc-text-2);
+}
+
+.rowOn .state {
+  color: var(--mc-ok);
+}
+
+.desc {
+  font-size: var(--mc-fs-body);
+  line-height: var(--mc-lh-body);
+  color: var(--mc-text-1);
+}
+
+.progress {
+  font-family: var(--mc-font-mono);
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-text-2);
+}
+
+.note {
+  margin: 0;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-text-2);
+}
+
+.wrap[data-density="compact"] .desc,
+.wrap[data-density="minimal"] .desc,
+.wrap[data-density="tight"] .desc {
+  display: none;
+}
+
+.wrap[data-density="tight"] .note,
+.wrap[data-density="minimal"] .note {
+  display: none;
+}
+
+.wrap[data-density="tight"] .row,
+.wrap[data-density="minimal"] .row {
+  padding: var(--mc-sp-2);
+}
+
+/* ---- Shift menu launcher ---- */
+.dock {
+  display: flex;
+  pointer-events: none;
+}
+
+.dockButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mc-sp-2);
+  min-height: var(--mc-hit);
+  padding: var(--mc-sp-1) var(--mc-sp-3);
+  font: inherit;
+  color: var(--mc-text-1);
+  background: var(--mc-glass-bg);
+  border: 0;
+  border-radius: var(--mc-r-md);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.dockButton:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.dockButton:focus-visible {
+  outline: var(--mc-focus-width) solid var(--mc-focus);
+  outline-offset: var(--mc-focus-offset);
+}

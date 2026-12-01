@@ -3,24 +3,44 @@
 // debug; the ones with no implementation yet are simply absent), starts the frame loop, installs the DOM overlay and
 // the capture hooks (`__mcReady`, `__mcStep`, `__mcInfo`), and routes every failure to the error boundary.
 
-import { CLIENT_MODULE_IDS, type ClientModule, type ClientModuleId, type ModuleContext } from "@moon-cleanup/shared";
+import {
+  CLIENT_MODULE_IDS,
+  INPUT_BUTTON_MASK,
+  type ClientModule,
+  type ClientModuleId,
+  type ModuleContext,
+} from "@moon-cleanup/shared";
 import {
   FrameLoop,
   GpuTimingModule,
   RenderModule,
   RenderUnsupportedError,
+  chooseTerrainCube,
+  describeTerrainCube,
   installHarnessHooks,
   parseRenderUrlOptions,
+  readTerrainCubeSignals,
+  type DynresPreference,
   type HarnessHookTarget,
 } from "../render";
 import { AnimationModule } from "../animation";
 import { AudioModule, browserEnv } from "../audio";
+import { AvatarAudioEmitter } from "./avatar-audio";
 import { AudioBridge } from "./audio-bridge";
 import { DebugModule } from "../debug";
-import { GameplayModule, PlotFrameMapper, type GameplayDebugHost, type PlotCardMode } from "../gameplay";
+import {
+  GameplayModule,
+  PHOTO_MODE_KEY,
+  PlotFrameMapper,
+  type GameplayDebugHost,
+  type PlotCardMode,
+} from "../gameplay";
+import { installPhotoMode } from "../photo";
 import { InitialFacing, simHeadingBearingDeg } from "./initial-facing";
-import { UiModule, type OnlineEntryPort } from "../ui";
-import { DUST_SCENE_SITE, VisualsModule, type DustFeedPort, type VisualsModuleOptions } from "../visuals";
+import { SweepLookAssist } from "./sweep-look-assist";
+import { UiModule, setGateLoad, type OnlineEntryPort } from "../ui";
+import type { TravelIntentPort } from "../ui/travel";
+import { DUST_SCENE_SITE, VisualsModule, withFollow, type DustFeedPort, type VisualsModuleOptions } from "../visuals";
 import type { CreateLocalRoomHostOptions, LocalRoomHostImpl, SoloDustView } from "../sim-host";
 import { GroundHeight } from "@moon-cleanup/world";
 import { loadTerrainAsset } from "../terrain";
@@ -55,11 +75,13 @@ import {
   wantsSoloHost,
   wantsTimestampQueries,
 } from "./launch-policy";
-import { wantsCheckpointSync, wantsPlayerInput } from "./boot-policy";
+import { isLoopbackHost, wantsCheckpointSync, wantsPlayerInput } from "./boot-policy";
 import { assertInstallableStore } from "./install-guard";
 import { AppNetModule } from "./modules";
 import { createOnlineDevHooks, type AnimationBinder, type OnlineDevHooks, type OnlineRoomSlot } from "./online-launch";
 import { createRosterPort } from "./online-roster";
+import { createMarksFeed, createPeerPort, createRailshotPort, type MarkVehicle } from "./moments-port";
+import { ShiftIdentityWriter } from "./shift-identity";
 import {
   bindSaveSyncRequests,
   createLocalInstallPort,
@@ -83,10 +105,60 @@ import {
   type SoloIdentity,
 } from "./solo-host";
 import { createUiStore } from "./ui-store";
-import { HudWriter, withHudPump } from "./hud-writer";
+import { HudWriter, holsterSlotsByLevel, withHudPump } from "./hud-writer";
+import { ShineFeed } from "./shine-wiring";
 import { installHandbookKey } from "./handbook-key";
+import { createSocialMetaPorts } from "./social-meta-ports";
+import { installSocialMetaWiring } from "./social-meta-wiring";
+import { installSocialMetaFeeds, socialMetaOf } from "./social-meta-feeds";
+import { installProgressionWiring, WorkFrontMarkerFeed } from "./progression-wiring";
+import { installBeaconRunWiring } from "./beacon-run-wiring";
+import { installSurveyWiring } from "./survey-wiring";
+import { globeSitesOf, type SurveyGlobeSiteDef, type SurveyGlobeSource } from "../sim-host/survey-readout";
+import { surveyStore } from "../ui/survey/survey-store";
+import { beaconRunPortHandle } from "../ui/beacon-run/beacon-run-intents";
+import { beaconRunStore } from "../ui/beacon-run/beacon-run-store";
+import { BreakRoomProximityFeed, installBreakRoomWiring } from "./break-room-wiring";
+import { breakRoomPortHandle } from "../ui/break-room/break-room-intents";
+import { breakRoomStore } from "../ui/break-room/break-room-store";
+import { installRadioWiring } from "./radio-wiring";
+import { createSocialSessionSend, createPingResolver } from "./social-session-send";
+import { withHopPlumes } from "./hop-plumes";
+import { withMeteorShower } from "./meteor-shower-wiring";
+import { waitForPlayGate } from "./play-gate";
+import { installVisorControl } from "./visor-control";
+import {
+  COMFORT_STORAGE_KEY,
+  SUIT_TAP_CODES,
+  createButtonTap,
+  createSuitIntents,
+  followComfort,
+  installSuitAudio,
+  readComfort,
+} from "./suit-wiring";
+import { TravelUi, type TravelRules } from "./travel-ui";
+import type { VehicleKitLibrary } from "./vehicle-kits";
+import type { RobotPresenter } from "./robot-presenter";
+import { installRobotCard } from "./robot-card";
+import { installLogisticsWiring } from "./logistics-wiring";
+import type { BuildingPresenter } from "./building-presenter";
+import {
+  createBuildingCatalogue,
+  createBuildingHandle,
+  installBuildingWiring,
+  type BuildingCatalogue,
+} from "./building-wiring";
+import type { ProductionPresenter } from "./production-presenter";
+import { installProductionWiring } from "./production-wiring";
+import { installMachineCard } from "./machine-card";
+import { installVehicleWiring } from "./vehicle-wiring";
+import { createEquipmentHandle, installEquipmentWiring, type EquipmentWiring } from "./equipment-wiring";
+import { createMotorPoolHandle, installMotorPoolUi } from "./motorpool-ui";
+import { WorldTravel } from "./world-travel";
 import { ObjectiveMarkers, type MarkerStation } from "./objective-markers";
 import { OnboardingWriter, createOnboardingStorage } from "./onboarding-writer";
+import { CodexTracker } from "./codex-tracker";
+import { codexStore } from "../ui/codex/codex-store";
 import { createPurchasePort, InteractionWriter, outpostStations } from "./hud-interaction";
 import { MenuWriter, UiFrameBridge, catalogItemIds, createMenuPricing, menuCatalogFromGameData } from "./menu-writer";
 import { createControlsPort } from "./controls-port";
@@ -114,6 +186,8 @@ declare global {
 
 export interface AppHandle {
   readonly boundary: ErrorBoundary;
+  /** Authored vehicle kits (carryall, bulldust, behemoth, skiff): loaded in the background, cached for the visuals layer. */
+  readonly vehicleKits?: VehicleKitLibrary;
   /** Stops the frame loop and disposes the overlay and every module in reverse registration order. */
   dispose(): void;
 }
@@ -183,16 +257,33 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
     // in a lazy chunk off the first-frame path.
     const hudWriter = new HudWriter({ store });
     disposers.push(hudWriter.follow(roomHost), () => hudWriter.dispose());
+    // Own slot / role / shift type of an open online room (`online` is declared below; read at call time).
+    const shiftIdentity = new ShiftIdentityWriter({
+      store,
+      selfPlayerId: () => online.current?.session.roster().find((r) => r.self)?.playerId ?? null,
+    });
+    disposers.push(shiftIdentity.follow(roomHost), () => shiftIdentity.dispose());
     // Induction Checklist, DOT lines and achievements from real room events (progress persists in localStorage).
     const guidanceQuery = new URLSearchParams(win.location.search);
     const guidanceFlag = guidanceQuery.get("onboarding");
     const onboarding = new OnboardingWriter({
       store,
+      // DOT lines ask audio for their voice (chime -> bloop cue, radio -> dot.message) over the presentation bus.
+      bus: events,
       // `?onboarding=0` or `?capture=1` hides first-run guidance so it cannot cover captures; `?onboarding=1` forces it on.
       guidance: guidanceFlag === "1" || (guidanceFlag !== "0" && guidanceQuery.get("capture") !== "1"),
       storage: createOnboardingStorage(safeLocalStorage(win), (source, error) => boundary.report(source, error)),
     });
     disposers.push(onboarding.follow(roomHost), () => onboarding.dispose());
+    // Field Log (milestones + Codex) from the same room events; client-only, persisted in localStorage.
+    const codexTracker = new CodexTracker({
+      store,
+      codex: codexStore,
+      storage: safeLocalStorage(win),
+      report: (source, error) => boundary.report(source, error),
+      grantAchievement: (id, quiet) => onboarding.grantAchievement(id, quiet),
+    });
+    disposers.push(codexTracker.follow(roomHost), () => codexTracker.dispose());
     void import("@moon-cleanup/game-data")
       .then((data) => {
         const gameData = data.loadGameData();
@@ -200,13 +291,18 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
           induction: gameData.onboarding.induction.map((s) => ({ id: s.id, trigger: s.trigger })),
           achievementIds: gameData.achievements.achievements.map((a) => a.id),
         });
+        codexTracker.setAchievementRules(gameData.achievements.achievements);
         const tools = data.loadGameData().tools.tools;
+        toolReachById = new Map(tools.map((t) => [t.id, t.reachM]));
+        equipmentToolIds = tools.map((t) => t.id);
+        equipmentWiring?.setToolIds(equipmentToolIds);
         const catalog = menuCatalogFromGameData(data.loadGameData());
         menuWriter.setCatalog(catalog);
         readoutLink.setItemIds(catalogItemIds(catalog));
         hudWriter.setCatalog({
           toolIds: tools.map((t) => t.id),
           cellBaseGrams: tools.map((t) => Math.round(t.cellBaseKg * 1000)),
+          holsterSlotsByLevel: holsterSlotsByLevel(gameData),
         });
       })
       .catch((error: unknown) => boundary.report("HUD tool catalog", error));
@@ -220,11 +316,23 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
     // Interaction prompt (Assay Counter / Gates / Desk): set once gameplay and the sim's sell points are loaded.
     // Desk / Ops Console slices (menus) from game-data + shift state; the frame bridge (gamepad menu nav, open Desk,
     // compass heading) is set once gameplay exists. All pumped right before each UI flush.
+    // Equipment Tuning wiring is installed later (needs the UiModule); catalogue tool ids and the sim quote may arrive first.
+    let equipmentWiring: EquipmentWiring | null = null;
+    let equipmentToolIds: readonly string[] = [];
+    // Reach (m) per tool id, from game-data: the camera rig's aim and toolParam use the equipped tool's real reach.
+    let toolReachById: ReadonlyMap<string, number> = new Map();
+    let equipmentQuote: ((itemId: string) => number) | null = null;
     const menuWriter = new MenuWriter(store);
     disposers.push(menuWriter.follow(roomHost), () => menuWriter.dispose());
     // Sim read-outs (Hop gauge, Crown Lamp mode, Plot Card, Desk / Board price quotes): the authoritative sim runs in the
     // Solo worker, so these stay unfed until a `SimReadoutSource` is attached (`interactionPump.attachSimReadouts`).
-    const readoutSlot = (): number => (roomHost.current?.kind === "remote" ? store.getState().shift.mySlot : 0);
+    // Online: the host's own roster slot (Schema players + session id) once known, else the store's `shift.mySlot`.
+    const readoutSlot = (): number => {
+      const h = roomHost.current;
+      if (h?.kind !== "remote") return 0;
+      const own = (h as { ownSlot?: number }).ownSlot;
+      return own !== undefined && own >= 0 ? own : store.getState().shift.mySlot;
+    };
     const readoutWriter = new ReadoutWriter({ store, mySlot: readoutSlot });
     const interactionPump: {
       writer: InteractionWriter | null;
@@ -233,15 +341,42 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
       parcels: ParcelFeed | null;
       markers: ObjectiveMarkers | null;
       facing: InitialFacing | null;
+      sweepLook: SweepLookAssist | null;
+      syncToolReach: (() => void) | null;
+      travel: WorldTravel | null;
+      travelUi: TravelUi | null;
+      shine: ShineFeed | null;
+      workFront: WorkFrontMarkerFeed | null;
+      breakRoomNear: BreakRoomProximityFeed | null;
       pump(nowMs: number): void;
     } = {
+      breakRoomNear: null,
+      workFront: null,
       writer: null,
       bridge: null,
       parcels: null,
       markers: null,
       facing: null,
+      sweepLook: null,
+      syncToolReach: null,
+      travel: null,
+      travelUi: null,
+      shine: null,
       attachSimReadouts(source) {
-        attachSimReadouts({ readouts: readoutWriter, menus: menuWriter, mySlot: readoutSlot }, source);
+        attachSimReadouts(
+          {
+            readouts: readoutWriter,
+            menus: {
+              setQuote(quote) {
+                menuWriter.setQuote(quote);
+                equipmentQuote = quote;
+                equipmentWiring?.setQuote(quote);
+              },
+            },
+            mySlot: readoutSlot,
+          },
+          source,
+        );
       },
       pump(nowMs) {
         this.writer?.pump(nowMs);
@@ -250,6 +385,13 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
         this.parcels?.pump(nowMs);
         this.markers?.pump(nowMs);
         this.facing?.pump();
+        this.syncToolReach?.();
+        this.sweepLook?.pump(nowMs);
+        this.travel?.pump(nowMs);
+        this.travelUi?.pump(nowMs);
+        this.shine?.pump(nowMs);
+        this.workFront?.pump(nowMs);
+        this.breakRoomNear?.pump(nowMs);
         this.bridge?.pump();
       },
     };
@@ -296,6 +438,8 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
     // Perf tooling (M0-W2-T06): the debug module (HUD, window hooks) exists only in dev builds or with `?perf=1`, so
     // production carries none of it. Production keeps only the GpuTimingModule below.
     const perfEnabled = import.meta.env.DEV || new URLSearchParams(win.location.search).get("perf") === "1";
+    // Hooks that change the game (teleport, starting wallet): dev builds, or `?perf=1` on this machine's own server only.
+    const devTools = import.meta.env.DEV || (perfEnabled && isLoopbackHost(win.location.hostname));
     const perfHudVisible = new URLSearchParams(win.location.search).get("perf") === "1";
     let loop: FrameLoop<ClientServices> | null = null;
     // Online room slot (M1-W4-T04): stays empty in solo; the room chunk is loaded only when a remote room is opened.
@@ -307,9 +451,15 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
     // Default launch (M1-W3-T05): the playable Solo game on the dust worksite at Boreal (launch-policy `wantsGameWorksite`).
     const gameLaunch = wantsGameWorksite(win.location.search);
     // The terrain game runs only with its asset: a failed load is reported and the game falls back to the flat worksite.
+    // Cube size chosen once from device capability (M4-02); fixed for the session.
     const terrainAsset = wantsTerrainGame(win.location.search)
       ? await loadTerrainGameAsset(
-          () => loadTerrainAsset({ baseUrl: "/assets/terrain/" }),
+          () => {
+            const signals = readTerrainCubeSignals(win.navigator, win.location.search);
+            const choice = chooseTerrainCube(signals);
+            console.info(describeTerrainCube(choice, signals));
+            return loadTerrainAsset({ baseUrl: "/assets/terrain/", cube: choice.size });
+          },
           (error) => boundary.report("terrain asset (falling back to the flat worksite)", error),
         )
       : null;
@@ -348,6 +498,8 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
     let dustSite: number = DUST_SCENE_SITE;
     let worksiteMapper: PlotFrameMapper | null = null;
     let momentsPort: VisualsModuleOptions["moments"] = null;
+    // Own Trundle for the dust marks' wheel tracks; set when the cold Trundle chunk loads (flat worksite only).
+    let marksVehicle: ((out: MarkVehicle) => boolean) | null = null;
     // Set once the gameplay module exists (the worksite's follow reads the avatar's feet).
     const followAvatar: { gameplay: GameplayModule | null } = { gameplay: null };
     let simHostModule: typeof import("../sim-host") | null = null;
@@ -381,6 +533,7 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
                 out.z = f[2]!;
                 return true;
               },
+              reducedMotion: () => followAvatar.gameplay?.rig.settings.reducedMotion ?? false,
               ...(terrainGame ? {} : { frame: mapper }),
             },
           }
@@ -391,7 +544,51 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
         const out = new Float64Array(3);
         const dir = { x: 0, y: 0, z: 0 };
         const radiusM = view.grid.params.radiusM;
+        // Railshot launcher (Boreal gates) from the sim's layout; the chunk is loaded off the boot path (events fire later).
+        let gateDirs: readonly { readonly x: number; readonly y: number; readonly z: number }[] = [];
+        let serviceBase = 0;
+        void import("@moon-cleanup/sim")
+          .then((sim) => {
+            gateDirs = sim.borealStandInSellPoints(radiusM);
+            serviceBase = sim.SERVICE_ENTITY_ID_BASE;
+          })
+          .catch((error: unknown) => boundary.report("railshot placement", error));
+        const peer = createPeerPort(() => online.current, mapper);
+        // Footprints and wheel tracks (render space, like the moments): own feet (not while seated), the other players,
+        // the own Trundle; the ring follows the Trundle while driving.
+        const seated = (): boolean => {
+          const g = followAvatar.gameplay;
+          return g !== null && (g.drive.isActive || g.drive.engaged);
+        };
+        const marks = createMarksFeed({
+          own: (o) => {
+            const g = followAvatar.gameplay;
+            if (g === null || g.stats.posedFrames === 0 || seated()) return false;
+            mapper.point(g.rig.feet, 0, out, 0);
+            o.x = out[0]!;
+            o.y = out[1]!;
+            o.z = out[2]!;
+            mapper.direction(g.rig.heading, 0, out, 0);
+            const len = Math.hypot(out[0]!, out[2]!);
+            o.dirX = len > 1e-6 ? out[0]! / len : 0;
+            o.dirZ = len > 1e-6 ? out[2]! / len : 1;
+            o.grounded = g.predictor === null || g.predictor.state.moveState === 0;
+            return true;
+          },
+          peer,
+          ownSlot: () => readoutSlot(),
+          vehicle: (o) => marksVehicle !== null && marksVehicle(o),
+          seated,
+        });
+        if (dustFeed !== null) dustFeed = { ...dustFeed, marks };
         momentsPort = {
+          peer,
+          railshot: createRailshotPort(
+            () => gateDirs,
+            () => serviceBase,
+            radiusM,
+            mapper,
+          ),
           ownSlot: () => readoutSlot(),
           avatar: (o) => {
             const g = followAvatar.gameplay;
@@ -422,8 +619,16 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
       disposers.push(() => view.dispose());
     }
 
+    const resolutionSelectable =
+      gameLaunch && renderUrl.scale === null && renderUrl.dynres === null && !renderUrl.capture;
+    let fullResolution = resolutionSelectable && settings.loadFullResolution();
+    // "Prefer: Sharpness / Frame rate" (owner 2026-11-21): null = never chosen, the preset's default applies.
+    const dynresPreference = resolutionSelectable ? settings.loadDynresPreference() : null;
     const render = new RenderModule({
       container: stage,
+      playable: gameLaunch,
+      fullResolution,
+      dynresPreference,
       search: moduleSearch,
       smokeScene: scenePlan.smokeScene,
       trackTimestamp,
@@ -479,12 +684,25 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
       // paused and restored on close. Reconnect token refreshes go through the shared guest account.
       {
         publisher: roomHost,
+        ...(wantsAudio(win.location.search)
+          ? {
+              attachAvatarAudio: (feed: { audio: AvatarAudioEmitter | null }) => {
+                feed.audio = new AvatarAudioEmitter(events, readoutSlot);
+              },
+            }
+          : {}),
         auth: () => loadGuestAuth(),
+        // Latch "the Holder returned to solo" while the room is alive (the room is disposed before the UI reads it).
+        onRoomOpened: (room) => {
+          room.shiftTypeTap = (type) => {
+            if (type === "solo") holderReturned = true;
+          };
+        },
         animation: {
           bind: (provider, ground, radius) => avatarBinder.bind(provider, ground, radius),
           setLocalSlot: (slot) => avatarBinder.setLocalSlot(slot),
         },
-        dustFeed: { bind: (feed) => void visuals.setDustFeed(feed ?? dustFeed) },
+        dustFeed: { bind: (feed) => void visuals.setDustFeed(feed === null ? dustFeed : withFollow(feed, dustFeed)) },
       },
     );
     // The experiment's cube/save format is not served by the flat online host yet.
@@ -502,6 +720,7 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
       online,
     });
     // Online intent is the only thing (besides `?wake=1`) that wakes the server: solo play makes no request.
+    let holderReturned = false;
     const onlinePort: OnlineEntryPort = {
       httpUrl: config.httpUrl,
       auth: () => {
@@ -510,9 +729,15 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
       },
       open: (contractId, accessToken) => {
         netModule.wakeForOnline();
+        holderReturned = false;
         return onlineHooks.open(contractId, accessToken);
       },
       close: () => onlineHooks.close(),
+      // Sticky: set by the room's shift_type_changed "solo" tap (and read live here), kept after the room is disposed.
+      holderReturned: () => {
+        if (online.current?.returningToSolo === true) holderReturned = true;
+        return holderReturned;
+      },
       // Roster list + Holder kick / ban of the open room (M1-W8-T01); solo has no room, so nothing runs.
       roster: createRosterPort(online),
     };
@@ -521,7 +746,7 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
           win,
           lockTarget: stage,
           online: online as { current: OnlineRoomSlot["current"] },
-          debugHost: perfEnabled ? win : null,
+          debugHost: devTools ? win : null,
           ...(avatarResources === null ? {} : { placeholder: false }),
           ...(worksiteMapper !== null ? { mapper: worksiteMapper } : {}),
           ...(sharedGround === null ? {} : { mapper: MOON_CENTRED_MAPPER, ground: sharedGround }),
@@ -545,11 +770,41 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
     // Objective marker factory (set below, once the UI module exists); built when the moon radius is loaded, so the
     // marker's distance chip (`compass.objectiveDistanceM`) is fed from the first pump.
     let createMarkers: ((moonRadiusM: number) => ObjectiveMarkers) | null = null;
+    // Travel balance values (game-data), set once the lazy chunk loads; the Travel panel stays empty until then.
+    let travelRules: TravelRules | null = null;
+    // Survey Globe sites (Outposts + Relay Pads, unit directions) and the on-a-Relay-Pad radius; set with the lazy chunk.
+    let globeSites: readonly SurveyGlobeSiteDef[] | null = null;
+    let globeRelayHereM = 0;
+    // Break Room proximity inputs (moon radius and the pad reach, game-data), set with the lazy chunk; 0 = unknown (chips stay).
+    let breakRoomMoonRadiusM = 0;
+    let breakRoomReachM = 0;
     if (gameplay !== null) {
       void Promise.all([import("@moon-cleanup/sim"), import("@moon-cleanup/game-data")])
         .then(([sim, data]) => {
           const gameData = data.loadGameData();
           const moonRadiusM = gameData.world.moonRadiusM;
+          breakRoomMoonRadiusM = moonRadiusM;
+          breakRoomReachM = data.BREAK_ROOM_RULES.reachFromOutpostM;
+          const homeOutpost = data.WORLD_CONTENT.outposts.find((o) => o.home) ?? data.WORLD_CONTENT.outposts[0];
+          if (homeOutpost !== undefined)
+            travelRules = {
+              relayFeeLm: gameData.economy.relayFeeLm,
+              recallFeeLm: gameData.economy.recallFeeLm,
+              relayWindupS: data.WORLD_CONTENT.travel.relayWindupS,
+              recallHoldS: data.WORLD_CONTENT.travel.recallHoldS,
+              padRadiusM: homeOutpost.padRadiusM,
+              moonRadiusM,
+            };
+          {
+            const table = new sim.OutpostTable(data.WORLD_CONTENT, moonRadiusM);
+            globeSites = globeSitesOf(
+              table.ids,
+              table.pad,
+              table.relayPad,
+              data.WORLD_CONTENT.outposts.map((o) => o.services.some((sv) => sv.kind === "relay_pad")),
+            );
+            globeRelayHereM = 2 * data.WORLD_CONTENT.travel.relayArrivalRingM;
+          }
           if (createMarkers !== null) interactionPump.markers = createMarkers(moonRadiusM);
           menuWriter.setPricing(
             createMenuPricing(
@@ -563,9 +818,22 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
           const feet = gameplay.rig.feet;
           const stations = outpostStations(
             sim.borealStandInSellPoints(moonRadiusM),
-            moonRadiusM,
             sim.ASSAY_POUR_REACH_M,
             sim.DUMP_PLATE_RADIUS_M,
+            homeOutpost === undefined
+              ? []
+              : [
+                  ...data.BASE_HALL.counters,
+                  {
+                    kind: "vehicle_yard" as const,
+                    reachM: data.VEHICLE_YARD.kiosk.reachM,
+                    ...data.vehicleYardPoint(data.VEHICLE_YARD.kiosk.f, data.VEHICLE_YARD.kiosk.r),
+                  },
+                ].map((c) => ({
+                  kind: c.kind,
+                  reachM: c.reachM,
+                  ...data.outpostLocalToUnit(homeOutpost, c.eastM, c.northM, moonRadiusM),
+                })),
           );
           markerStations = stations;
           if (perfEnabled) {
@@ -617,16 +885,94 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
         save: (t) => settings.saveBindings(t),
       });
     }
+    // Suit panel intents tap the same lampCycle / ballast buttons the keys use (the sim owns the switches).
+    const tapButton = gameplay !== null ? createButtonTap(gameplay.input, SUIT_TAP_CODES) : () => false;
+    const suitIntents = createSuitIntents({ store, tap: tapButton });
+    disposers.push(() => suitIntents.dispose());
+    // Earth-feel Comfort: persisted choice applied to every published local host (and live from Settings).
+    const comfortStorage = safeLocalStorage(win);
+    let comfortOn = readComfort(win.location.search, comfortStorage);
+    disposers.push(followComfort(roomHost, () => comfortOn));
+    // Stable delegate: TravelUi needs the UiModule, which needs this port first.
+    let travelUi: TravelUi | null = null;
+    const travelPort: TravelIntentPort = {
+      relayTeleport: (outpostId) => travelUi?.relayTeleport(outpostId),
+      outpostRecall: () => travelUi?.outpostRecall(),
+      cancelTravel: () => travelUi?.cancelTravel(),
+    };
+    const motorPoolHandle = createMotorPoolHandle();
+    const equipmentHandle = createEquipmentHandle();
+    const buildingHandle = createBuildingHandle();
+    // W10 social / W11 meta intents: sim-local ones ride RoomHost.sendIntent. `sendSession` (quick_chat, ping_marker, roles,
+    // vote_kick) and `resolvePing` have no client path yet, so those calls are dropped (see social-meta-ports.ts).
+    const sessionSend = createSocialSessionSend({ room: () => online.current });
+    const resolvePing = createPingResolver({
+      aim: () => gameplay?.rig.aim ?? null,
+      grid: () => dustView?.grid ?? null,
+    });
+    const socialMetaPorts = createSocialMetaPorts({
+      send: (intent) => roomHost.current?.sendIntent(intent),
+      sendSession: sessionSend.sendSession,
+      sendKick: sessionSend.sendKick,
+      resolvePing,
+      newRequestId: () => win.crypto.randomUUID(),
+    });
     const uiModule = new UiModule<ClientServices>({
+      social: socialMetaPorts.social,
+      meta: socialMetaPorts.meta,
+      motorPool: motorPoolHandle.port,
+      equipment: equipmentHandle.port,
+      build: buildingHandle.port,
+      suit: suitIntents,
+      travel: travelPort,
       store: withHudPump(store, hudWriter, interactionPump),
       win,
       search: win.location.search,
       online: onlinePort,
+      // Stable lazy delegate: the hooks are installed once checkpoint sync is up (absent: "unavailable").
+      handoff: {
+        openToFriends: async () => (await onlineHooks.openToFriends?.()) ?? { ok: false, why: "unavailable" },
+        returnToSolo: async () => (await onlineHooks.returnToSolo?.()) ?? { ok: false, why: "unavailable" },
+      },
       intents: createUiIntents({
         store,
         purchase: (itemId, priceLm) => purchasePort.purchase(itemId, priceLm),
         quality: { setPreset: (preset, source) => services.get("quality").setPreset(preset, source) },
         saveQuality: (preset) => settings.saveQuality(preset),
+        ...(resolutionSelectable
+          ? {
+              fullResolution: {
+                get: () => fullResolution,
+                set: (on: boolean) => {
+                  fullResolution = on;
+                  render.setDynamicResolution(!on);
+                  if (on) render.setRenderScale(1);
+                  settings.saveFullResolution(on);
+                },
+              },
+              dynresPreference: {
+                get: () => render.dynresPreference,
+                set: (preference: DynresPreference) => {
+                  render.setDynresPreference(preference);
+                  settings.saveDynresPreference(preference);
+                },
+              },
+            }
+          : {}),
+        trackRequisition: (itemId) => interactionPump.shine?.trackItem(itemId),
+        comfort: {
+          get: () => comfortOn,
+          set: (on) => {
+            comfortOn = on;
+            try {
+              comfortStorage?.setItem(COMFORT_STORAGE_KEY, on ? "1" : "0");
+            } catch (error) {
+              boundary.report("settings save", error);
+            }
+            const host = roomHost.current as { kind: string; setComfort?: (on: boolean) => void } | null;
+            if (host !== null && host.kind === "local") host.setComfort?.(on);
+          },
+        },
         ...(gameplay !== null
           ? {
               setPlotCardMode: (mode: PlotCardMode) => {
@@ -639,6 +985,120 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
       plotCardMode,
       ...(controls !== undefined ? { controls } : {}),
     });
+    // Refusal notices of social / meta intents, the local slot and the roster / chat / ping keys.
+    // Survey Globe source (M4-10): cached per grid; plot states come from the Solo main-thread dust view (online hosts
+    // report unknown, so the Globe shows sites without coverage there). Called once per Globe build, never per frame.
+    let globeSrc: SurveyGlobeSource | null = null;
+    let globeStates: Uint8Array | null = null;
+    const globeRow = { id: "", x: 0, y: 0, z: 0, visited: false };
+    const globeSourceNow = (): SurveyGlobeSource | null => {
+      const view = dustView;
+      const rules = travelRules;
+      const sites = globeSites;
+      const gp = gameplay;
+      if (view === null || rules === null || sites === null || gp === null) return null;
+      globeStates = roomHost.current?.kind === "local" ? view.ledger.state : null;
+      if (globeSrc !== null && globeSrc.grid === view.grid && globeSrc.sites === sites) return globeSrc;
+      const feet = gp.rig.feet;
+      globeSrc = {
+        grid: view.grid,
+        moonRadiusM: rules.moonRadiusM,
+        plotState: (id) => (globeStates === null ? -1 : (globeStates[id] ?? -1)),
+        pos: (out) => {
+          if (gp.stats.posedFrames === 0) return false;
+          out.x = feet[0]!;
+          out.y = feet[1]!;
+          out.z = feet[2]!;
+          return true;
+        },
+        sites,
+        discovered: (outpostId) => {
+          const src = nearSource;
+          if (src === null) return false;
+          const row = globeRow as { id: string; x: number; y: number; z: number; visited?: boolean };
+          for (let k = 0; k < src.outpostCount; k++) {
+            row.visited = false;
+            if (src.outpost(k, row) && row.id === outpostId)
+              return (globeRow as { visited?: boolean }).visited === true;
+          }
+          return false;
+        },
+        outpostHereM: rules.padRadiusM,
+        relayHereM: globeRelayHereM,
+        relayFeeLm: rules.relayFeeLm,
+        relayWindupS: rules.relayWindupS,
+      };
+      return globeSrc;
+    };
+    disposers.push(
+      installSocialMetaWiring({
+        win,
+        store,
+        roomHost,
+        handle: uiModule.socialMeta,
+        social: socialMetaPorts.social,
+        ownSlot: readoutSlot,
+      }),
+      installSocialMetaFeeds({ roomHost, handle: uiModule.socialMeta }),
+      installProgressionWiring({
+        win,
+        ui: uiModule,
+        store,
+        roomHost,
+        newRequestId: () => win.crypto.randomUUID(),
+        ownSlot: readoutSlot,
+      }),
+      // Survey Punch List feed (2 Hz while the panel is open; Solo worker sample or the online dust-mirror build) and
+      // the Survey Globe feed (2 Hz only while the Globe view shows; built from the main-thread Solo dust view).
+      installSurveyWiring({
+        roomHost,
+        setSurveyReadout: (r) => uiModule.setSurveyReadout(r),
+        isOpen: () => surveyStore.getState().open,
+        globeSource: () => globeSourceNow(),
+        setGlobeReadout: (r) => surveyStore.setGlobeReadout(r),
+        globeVisible: () => surveyStore.globeVisible(),
+      }),
+      // Break Room UI (Puck Toss, Notice Board): intents and `puck_toss.*` / `notice.*` events.
+      installBreakRoomWiring({
+        roomHost,
+        store: breakRoomStore,
+        port: breakRoomPortHandle,
+        newRequestId: () => win.crypto.randomUUID(),
+        ownSlot: readoutSlot,
+      }),
+      // Beacon Run UI: intents, `beacon_run.*` events and (with a gameplay rig) the next-gate arrow.
+      installBeaconRunWiring({
+        roomHost,
+        store: beaconRunStore,
+        port: beaconRunPortHandle,
+        newRequestId: () => win.crypto.randomUUID(),
+        ownSlot: readoutSlot,
+        ...(gameplay !== null
+          ? {
+              arrow: {
+                beaconDir: (index: number, out: { x: number; y: number; z: number }) => {
+                  const d = uiModule.progression.getState().readout.beaconDirs?.[index];
+                  if (d == null) return false;
+                  out.x = d[0];
+                  out.y = d[1];
+                  out.z = d[2];
+                  return true;
+                },
+                samplePos: (out: { x: number; y: number; z: number }) => {
+                  if (gameplay.stats.posedFrames === 0) return false;
+                  out.x = gameplay.rig.feet[0]!;
+                  out.y = gameplay.rig.feet[1]!;
+                  out.z = gameplay.rig.feet[2]!;
+                  return true;
+                },
+                bearing: simHeadingBearingDeg,
+                headingDeg: () => (gameplay.input.yawRad * 180) / Math.PI,
+              },
+            }
+          : {}),
+      }),
+    );
+    disposers.push(installRadioWiring({ win, storage: safeLocalStorage(win) }));
     if (gameplay !== null) {
       const feet = gameplay.rig.feet;
       // Every render frame in use is right-handed (the worksite's plot frame since the W3-T05 mirror fix), so HUD
@@ -661,9 +1121,87 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
           bridgeInput.yawRad = y;
         },
       });
+      // A hand tool lands at most its reach ahead of the feet (Desk Duster 1.2 m), below a level first-person view: the
+      // first press of the sweep button eases the view down until the contact point shows (sweep-look-assist.ts).
+      // The rig aims (and encodes toolParam) against its own reach; feed it the equipped tool's (Desk Duster 1.2 m, not the
+      // 2.2 m default), from the Holster slice whose slot 0 is the equipped tool.
+      interactionPump.syncToolReach = () => {
+        const h = store.getState().holster;
+        const id = h.slots[h.active]?.toolId ?? null;
+        const reach = id === null ? undefined : toolReachById.get(id);
+        if (reach !== undefined && reach > 0 && gameplay.rig.toolReachM !== reach) gameplay.rig.toolReachM = reach;
+      };
+      interactionPump.sweepLook = new SweepLookAssist({
+        onFoot: () => gameplay.rig.mode === "first" && !bridgeInput.driving,
+        toolDown: () => (bridgeInput.heldButtons() & INPUT_BUTTON_MASK.toolPrimary) !== 0,
+        getPitch: () => bridgeInput.pitchRad,
+        setPitch: (p) => {
+          bridgeInput.pitchRad = p;
+        },
+        reachM: () => gameplay.rig.toolReachM,
+        eyeHeightM: () => gameplay.rig.settings.eyeHeightM,
+        // Read per press: the render module registers the scene roots after this wiring runs.
+        vfovDeg: () => (services.has("sceneRoots") ? services.get("sceneRoots").camera.fov : 60),
+        reducedMotion: () => gameplay.rig.settings.reducedMotion,
+      });
       interactionPump.parcels = new ParcelFeed({
         ui: uiModule,
         source: () => nearSource,
+        samplePos: (out) => {
+          if (gameplay.stats.posedFrames === 0) return false;
+          out.x = feet[0]!;
+          out.y = feet[1]!;
+          out.z = feet[2]!;
+          return true;
+        },
+        bearing,
+      });
+      // Break Room chips only within the pad reach (Solo read-out outposts + avatar position).
+      interactionPump.breakRoomNear = new BreakRoomProximityFeed({
+        store: breakRoomStore,
+        source: () => nearSource,
+        samplePos: (out) => {
+          if (gameplay.stats.posedFrames === 0) return false;
+          out.x = feet[0]!;
+          out.y = feet[1]!;
+          out.z = feet[2]!;
+          return true;
+        },
+        moonRadiusM: () => breakRoomMoonRadiusM,
+        reachM: () => breakRoomReachM,
+      });
+      // W9: Shine crew split, Spot Check (= key) and Next Requisition tracking (0 key) from the Solo worker read-outs.
+      const shineFeed = new ShineFeed({
+        win,
+        store,
+        host: () => roomHost.current,
+        samplePos: (out) => {
+          if (gameplay.stats.posedFrames === 0) return false;
+          out.x = feet[0]!;
+          out.y = feet[1]!;
+          out.z = feet[2]!;
+          return true;
+        },
+        bearing,
+        yawRad: () => bridgeInput.yawRad,
+        ownSlot: readoutSlot,
+        finisherCertified: () => socialMetaOf(roomHost.current)?.finisherCertified === true,
+      });
+      interactionPump.shine = shineFeed;
+      disposers.push(() => shineFeed.dispose());
+      // Work Front flag on the compass track: the tagged Flare Beacon's direction rides the progression read-out (Solo worker
+      // sample or the online `progression_state.beaconDirs`).
+      interactionPump.workFront = new WorkFrontMarkerFeed({
+        progression: uiModule.progression,
+        setMarkerBearing: (id, deg) => uiModule.setMarkerBearing(id, deg),
+        beaconDir: (index, out) => {
+          const d = uiModule.progression.getState().readout.beaconDirs?.[index];
+          if (d == null) return false;
+          out.x = d[0];
+          out.y = d[1];
+          out.z = d[2];
+          return true;
+        },
         samplePos: (out) => {
           if (gameplay.stats.posedFrames === 0) return false;
           out.x = feet[0]!;
@@ -692,6 +1230,55 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
         });
       // H opens / closes the DOT Handbook (keyboard + mouse).
       disposers.push(installHandbookKey({ win, store }));
+      // Lowlight Visor (N; default off) and world travel keys (F4 Relay Pad, U Outpost Recall) with the compass outposts.
+      disposers.push(installVisorControl({ win, store, cycleLamp: () => void tapButton("lampCycle") }));
+      // Travel panel (T when not seated), feed <= 15 Hz from the interaction pump, intents to the host.
+      const seatedNow = (): boolean => gameplay.drive.isActive || gameplay.drive.engaged;
+      travelUi = new TravelUi({
+        win,
+        ui: uiModule,
+        store,
+        roomHost,
+        source: () => nearSource,
+        samplePos: (out) => {
+          if (gameplay.stats.posedFrames === 0) return false;
+          out[0] = feet[0]!;
+          out[1] = feet[1]!;
+          out[2] = feet[2]!;
+          return true;
+        },
+        inVehicle: seatedNow,
+        ownSlot: readoutSlot,
+        newRequestId: () => win.crypto.randomUUID(),
+        rules: () => travelRules,
+        // Survey Point scan progress (Solo read-out feed) and its audio tick.
+        scanProgress: () => {
+          const src = nearSource as { readonly surveyScan01?: number } | null;
+          return src?.surveyScan01 ?? -1;
+        },
+        onScanTick: (progress01) => audio?.surveyScanTick(progress01),
+      });
+      interactionPump.travelUi = travelUi;
+      const travelUiRef = travelUi;
+      disposers.push(() => travelUiRef.dispose());
+      const travel = new WorldTravel({
+        win,
+        store,
+        source: () => nearSource,
+        host: () => roomHost.current,
+        setOutposts: (list) => readoutWriter.setOutposts(list),
+        samplePos: (out) => {
+          if (gameplay.stats.posedFrames === 0) return false;
+          out[0] = feet[0]!;
+          out[1] = feet[1]!;
+          out[2] = feet[2]!;
+          return true;
+        },
+        newRequestId: () => win.crypto.randomUUID(),
+        recallActive: () => travelUiRef.recallActive,
+      });
+      interactionPump.travel = travel;
+      disposers.push(() => travel.dispose());
       interactionPump.bridge = new UiFrameBridge({
         store,
         ui: uiModule,
@@ -725,18 +1312,71 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
         : visuals;
     const registered = new Map<ClientModuleId, ClientModule<ClientServices>>([
       ["render", render],
-      ["visuals", presentedVisuals],
+      [
+        "visuals",
+        // Hop Pack plumes (flat worksite only, like the moments): own jump / spent charge -> burst, landing -> puff.
+        // Micrometeor showers (M4-21): sky streaks, decorative impacts and far-off thumps, same flat-worksite port.
+        momentsPort !== null && momentsPort !== undefined
+          ? withMeteorShower(
+              withHopPlumes(presentedVisuals, { avatar: momentsPort.avatar, ownSlot: momentsPort.ownSlot, store }),
+              {
+                avatar: momentsPort.avatar,
+                ownSlot: momentsPort.ownSlot,
+                host: () => roomHost.current,
+                reducedMotion: () => gameplay?.rig.settings.reducedMotion ?? false,
+                audio: () => audio,
+              },
+            )
+          : presentedVisuals,
+      ],
       ["animation", avatarModule ?? animation],
       ["net", netModule],
       ["ui", uiModule],
     ]);
+    // Photo mode (M3-W2-T02): free camera + native-DPR capture. Wraps the animation / ui slots in `registered`; Solo may pause.
+    const photoSim = (): { pause?: () => void; resume?: () => void } | null =>
+      online.current === null
+        ? (roomHost.current as unknown as { pause?: () => void; resume?: () => void } | null)
+        : null;
+    installPhotoMode({
+      registered,
+      win,
+      stage,
+      toggleKey: PHOTO_MODE_KEY,
+      setInputSuspended: gameplay !== null ? (on) => gameplay.input.setSuspended(on) : null,
+      canEnter: () => {
+        const { menus, shift } = store.getState();
+        return menus.open === null && menus.modal === null && shift.ready;
+      },
+      sim: {
+        isSolo: () => photoSim() !== null,
+        pause: () => photoSim()?.pause?.(),
+        resume: () => photoSim()?.resume?.(),
+      },
+      photoPort: uiModule.photoPort,
+    });
     // Audio: synthesis runs in a Worker. The AudioContext is built suspended during boot (below, before the frame loop
     // starts) because its construction blocks the main thread for ~300 ms on some machines; the first gesture then only
     // calls resume() (about 0.4 ms). The module's own idle hook and gesture path stay as fallbacks.
     const audio = wantsAudio(win.location.search) ? new AudioModule<ClientServices>({ env: browserEnv(win) }) : null;
+    if (audio === null && momentsPort !== null) {
+      // Audio off (`?audio=0`) still needs the sim events on the bus for the juicy moments (Stamp, pour, Railshot).
+      const momentsBridge = new AudioBridge(events, readoutSlot);
+      momentsBridge.follow(roomHost);
+      disposers.push(() => momentsBridge.dispose());
+      // The avatar emitter also publishes footfalls / hops / landings for the plumes' dust (no audio listener needed).
+      if (avatarModule !== null) avatarModule.feed.audio = new AvatarAudioEmitter(events, readoutSlot);
+    }
     if (audio !== null) {
-      const audioBridge = new AudioBridge(events, readoutSlot);
+      const audioBridge = new AudioBridge(events, readoutSlot, {
+        room: () => online.current, // other players' Trundles (null in solo)
+        listener: () => gameplay?.rig ?? null,
+      });
       audioBridge.follow(roomHost);
+      // Own footsteps / jump / landing from the predicted state (the sim emits none); Solo avatar feed only.
+      if (avatarModule !== null) avatarModule.feed.audio = new AvatarAudioEmitter(events, readoutSlot);
+      // Hop burst / landing, Ballast and Visor switch cues (the Vehicle Horn has no key yet).
+      disposers.push(installSuitAudio({ bus: events, store, audio, ownSlot: readoutSlot }));
       registered.set("audio", {
         id: "audio",
         init: (ctx) => audio.init(ctx),
@@ -750,15 +1390,159 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
         },
       });
     }
+    // Vehicle kits (Skiff, Carryall, Bulldust, Behemoth): loaded in the background, cached for the kit presenter below.
+    let robotPresenter: RobotPresenter | null = null;
+    let productionPresenter: ProductionPresenter | null = null;
+    let buildingPresenter: BuildingPresenter | null = null;
+    let buildingCatalogue: BuildingCatalogue | null = null;
+    let buildingStep: ((dt: number, time: number) => void) | null = null;
+    let vehicleKits: VehicleKitLibrary | undefined;
     if (gameplay !== null) {
-      // Own Trundle (M1-W7-T02): cold chunk wrapping gameplay; a failed load keeps plain gameplay.
-      const trundle = outpostMapper !== null && gameLaunch ? await import("./trundle-wiring").catch(() => null) : null;
-      registered.set(
-        "gameplay",
-        trundle !== null && outpostMapper !== null
-          ? trundle.withTrundle(gameplay, outpostMapper, () => roomHost.current)
-          : gameplay,
+      // Settings > Reduce motion (or the OS setting) also calms the on-foot camera: no bob, landing dip, kick or glide.
+      const sysReduced = (): boolean =>
+        typeof win.matchMedia === "function" && win.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let lastReduce = store.getState().settings.reduceMotion;
+      gameplay.setReducedMotion(lastReduce || sysReduced());
+      disposers.push(
+        store.subscribe(() => {
+          const on = store.getState().settings.reduceMotion;
+          if (on === lastReduce) return;
+          lastReduce = on;
+          gameplay.setReducedMotion(on || sysReduced());
+        }),
       );
+      // Own Trundle (M1-W7-T02): cold chunk wrapping gameplay; a failed load keeps plain gameplay.
+      const worldChunk = import("./world-presenters");
+      const trundle = outpostMapper !== null && gameLaunch ? await import("./trundle-wiring").catch(() => null) : null;
+      if (trundle !== null && outpostMapper !== null && dustFeed?.marks != null)
+        marksVehicle = trundle.createTrundleMarksVehicle(
+          trundle.createTrundleSource(gameplay, () => roomHost.current),
+          outpostMapper,
+        );
+      const withTrundled =
+        trundle !== null && outpostMapper !== null
+          ? trundle.withTrundle(gameplay, outpostMapper, () => roomHost.current, {
+              room: () => online.current, // other players' Trundles (null in solo)
+              ownSlot: readoutSlot,
+            })
+          : gameplay;
+      // Vehicle kits, robots, logistics / production and building views (heavy vfx): one cold chunk, awaited here so every
+      // view exists before the first frame and the renderer warm-up still covers it.
+      let gameplayModule: ClientModule<ClientServices> = withTrundled;
+      if (gameLaunch && outpostMapper !== null) {
+        const gameDataPkg = await import("@moon-cleanup/game-data");
+        buildingCatalogue = createBuildingCatalogue(gameDataPkg.loadGameData(), gameDataPkg.DISPLAY_NAMES);
+        const world = (await worldChunk).createWorldPresenters({
+          gameplay,
+          withTrundled,
+          mapper: outpostMapper,
+          host: () => roomHost.current,
+          online: () => online.current,
+          readoutSlot,
+          report: (source, error) => boundary.report(source, error),
+          audio,
+          onGateLoad: setGateLoad,
+          building: { pieceIds: buildingCatalogue.pieceIds, finishIds: buildingCatalogue.finishIds },
+          buildingStep: (dt, time) => buildingStep?.(dt, time),
+        });
+        robotPresenter = world.robot;
+        productionPresenter = world.production;
+        buildingPresenter = world.building;
+        vehicleKits = world.vehicleKits;
+        disposers.push(() => world.vehicleKits.dispose());
+        gameplayModule = world.module;
+      }
+      registered.set("gameplay", gameplayModule);
+    }
+    // Roost / Nest Equipment Card (Y): ground / re-site / Uplink / Plover upgrade intents, refusal notices.
+    if (robotPresenter !== null)
+      disposers.push(
+        installRobotCard({
+          win,
+          doc,
+          parent: doc.body,
+          store,
+          roomHost,
+          presenter: robotPresenter,
+          newRequestId: () => win.crypto.randomUUID(),
+        }),
+      );
+    // Logistics events onto the bus, refusal / Railshot / Gate-overload notices, Railshot launch cue.
+    disposers.push(installLogisticsWiring({ store, bus: events, roomHost, audio }));
+    // Production / power events onto the bus, refusal / hand-feed / no-power / Remote Assay notices and cues.
+    disposers.push(
+      installProductionWiring({ store, bus: events, roomHost, audio, presenter: () => productionPresenter }),
+    );
+    // Machine / power status card (]): switch on / off, pour a Dust Cell, Remote Assay uplink intents.
+    if (productionPresenter !== null)
+      disposers.push(
+        installMachineCard({
+          win,
+          doc,
+          parent: doc.body,
+          store,
+          roomHost,
+          near: () => productionPresenter?.near ?? null,
+          newRequestId: () => win.crypto.randomUUID(),
+        }),
+      );
+    // Vehicle events onto the bus, K / I / Z keys, call-out and refusal notices, horn and hopper-unload audio.
+    disposers.push(
+      installVehicleWiring({
+        win,
+        store,
+        bus: events,
+        roomHost,
+        ownSlot: readoutSlot,
+        newRequestId: () => win.crypto.randomUUID(),
+        audio,
+        setCameraSteady: (steady) => {
+          const g = followAvatar.gameplay;
+          if (g !== null) g.drive.camera.settings.steady = steady;
+        },
+        setDriverMults: (speedMult, boostCapMult) =>
+          followAvatar.gameplay?.seated.setDriverMults(speedMult, boostCapMult),
+      }),
+    );
+    // Equipment Tuning panel: tree readout from the shift state, quotes, purchase routing (opener is the dock button).
+    equipmentWiring = installEquipmentWiring({
+      win,
+      store: uiModule.equipmentStore,
+      roomHost,
+      handle: equipmentHandle,
+      purchase: (itemId, priceLm) => purchasePort.purchase(itemId, priceLm),
+      mySlot: readoutSlot,
+    });
+    equipmentWiring.setToolIds(equipmentToolIds);
+    equipmentWiring.setQuote(equipmentQuote);
+    disposers.push(() => equipmentWiring?.dispose());
+    // Motor Pool panel (P): rows from the Solo read-outs, buy / call out / send home intents.
+    disposers.push(
+      installMotorPoolUi({
+        win,
+        ui: uiModule,
+        store,
+        roomHost,
+        purchase: (itemId, priceLm) => purchasePort.purchase(itemId, priceLm),
+        newRequestId: () => win.crypto.randomUUID(),
+        handle: motorPoolHandle,
+      }),
+    );
+    // Assembly Gun: palette feed, ghost preview, place / reclaim intents, rotate / snap / browse keys, refusal notices.
+    if (gameplay !== null && buildingPresenter !== null && buildingCatalogue !== null) {
+      const building = installBuildingWiring({
+        win,
+        ui: uiModule,
+        store,
+        roomHost,
+        gameplay,
+        presenter: buildingPresenter,
+        catalogue: buildingCatalogue,
+        handle: buildingHandle,
+        newRequestId: () => win.crypto.randomUUID(),
+      });
+      buildingStep = building.step;
+      disposers.push(building.dispose);
     }
     if (perfEnabled) {
       registered.set("debug", new DebugModule({ getLoop: () => loop, win, doc, startVisible: perfHudVisible }));
@@ -875,12 +1659,22 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
               ...(terrainAsset === null ? {} : terrainHostOptions(terrainAsset)),
               onSaveEvent: saveEventForwarder(events),
               // Dev / perf only: `?lm=500` starts a fresh Solo game with that wallet (smoke tests buy at the Desk).
-              ...devWallet(perfEnabled, win.location.search),
+              ...devWallet(devTools, win.location.search),
             },
           });
         };
-        startHost();
-        disposers.push(() => void solo.handle?.stop());
+        // Play / Clock In waits (at most 8 s, with a subtle "Preparing..." note) for the pipeline warm-up, so starting
+        // inside that window does not hitch. Other input is unaffected; the loop is already running.
+        let hostCancelled = false;
+        const playGate = waitForPlayGate({ ready: render.whenPipelinesReady(), host: doc });
+        void playGate.done.then(() => {
+          if (!hostCancelled) startHost();
+        });
+        disposers.push(() => {
+          hostCancelled = true;
+          playGate.cancel();
+          void solo.handle?.stop();
+        });
         // Background checkpoint sync (and its guest sign-in POST) only when a game server is configured for this build
         // (VITE_SERVER_HTTP_URL), or forced with `?sync=1`: a local/preview build without a server makes no request.
         // It never blocks boot or solo input: lazy chunks, network failures back off 30 s -> 5 min, nothing is thrown.
@@ -899,12 +1693,60 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
             onProblem,
             disposers,
             loadGuestAuth,
+            // Open to friends / Return to solo (M1-W8-T07): built on first use (lazy chunk), needs the sync controller.
+            onSync: (sync) => {
+              let handoff: Promise<import("../net/solo-handoff").SoloHandoff> | null = null;
+              const get = (): Promise<import("../net/solo-handoff").SoloHandoff> =>
+                (handoff ??= import("../net/solo-handoff").then((m) =>
+                  m.createSoloHandoff({
+                    httpUrl: config.httpUrl,
+                    contractId: () => identity.contractId,
+                    localHost: () => {
+                      const h = roomHost.current;
+                      return h !== null && h.kind === "local"
+                        ? (h as import("@moon-cleanup/shared").LocalRoomHost)
+                        : null;
+                    },
+                    flush: (id) => sync.flush(id, "handoff"),
+                    restoreFromServer: (id) => sync.restoreFromServer(id),
+                    accessToken: async (force) => (await loadGuestAuth()).getAccessToken(force),
+                    openRoom: (id, token) => {
+                      netModule.wakeForOnline();
+                      return onlineHooks.open(id, token);
+                    },
+                    room: () => online.current?.handoffPort() ?? null,
+                    closeRoom: () => onlineHooks.close(),
+                    onProblem,
+                  }),
+                ));
+              onlineHooks.openToFriends = async () => (await get()).openToFriends();
+              onlineHooks.returnToSolo = async () => (await get()).returnToSolo();
+            },
           });
       }
     }
 
     // Dev / `?perf=1` only: join a remote room from the console (`__mcOnline.open(contractId, accessToken)`). Production
     // installs no console hook; solo never loads the online chunk.
+    // DEV server only (`import.meta.env.DEV` is a build-time constant, so a production build drops this branch and the
+    // chunk): `window.__mcCapture` for QA screenshots (cleaned disc, driven Trundle). Needs `?perf=1`.
+    if (import.meta.env.DEV && perfEnabled && gameplay !== null) {
+      const g = gameplay;
+      (win as unknown as { __mcUiStore?: unknown }).__mcUiStore = store; // DEV only: HUD layout captures push notices
+      void import("./dev-capture-hooks")
+        .then((m) => {
+          disposers.push(
+            m.installCaptureHooks({
+              win,
+              roomHost,
+              gameplay: g,
+              purchase: (itemId, priceLm) => purchasePort.purchase(itemId, priceLm),
+              newRequestId: () => win.crypto.randomUUID(),
+            }),
+          );
+        })
+        .catch((error: unknown) => boundary.report("dev capture hooks", error));
+    }
     if (perfEnabled) {
       win.__mcOnline = onlineHooks;
       disposers.push(() => {
@@ -912,8 +1754,19 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
       });
     }
 
-    await installHarnessHooks(win, { loop: frameLoop, renderer: render, quality, capture: renderUrl.capture });
-    return { boundary, dispose };
+    // `__mcReady` (harnesses, fast clickers) means "the first stable frame": outside capture mode that waits for the pipeline
+    // warm-up too (<= 10 s, never rejects), so an immediate Clock In / walk does not meet the shader-compile stall.
+    // Capture mode keeps its fixed-step warm-up untouched.
+    await installHarnessHooks(win, {
+      loop: frameLoop,
+      renderer: render,
+      quality,
+      capture: renderUrl.capture,
+      ...(renderUrl.capture
+        ? {}
+        : { alsoReady: () => waitForPlayGate({ ready: render.whenPipelinesReady(), host: null }).done }),
+    });
+    return vehicleKits === undefined ? { boundary, dispose } : { boundary, dispose, vehicleKits };
   } catch (error) {
     // Unsupported / fatal screens were already shown for module init; anything else (config, wiring) is shown here.
     if (doc.documentElement.dataset["mcError"] === undefined) boundary.showFatal("boot", error);
@@ -954,6 +1807,8 @@ interface CheckpointSyncDeps {
   readonly disposers: (() => void)[];
   /** The tab's shared guest account (also the online entry UI's). */
   readonly loadGuestAuth: () => Promise<GuestAuthInstance>;
+  /** Called once with the started sync controller (Open to friends / Return to solo wiring). */
+  readonly onSync?: (sync: import("../sync").SaveSync) => void;
 }
 
 /**
@@ -1010,6 +1865,7 @@ function startCheckpointSync(d: CheckpointSyncDeps): void {
       gameDataVersion: gameDataVersionOf(gameData.RAW_GAME_DATA),
     });
     const offRequests = bindSaveSyncRequests(d.store, sync, d.onProblem);
+    d.onSync?.(sync);
     let stopSignIn: () => void = () => undefined;
     teardown = () => {
       stopSignIn();
@@ -1067,9 +1923,9 @@ export function boot(): void {
   bootApp().catch(() => undefined);
 }
 
-/** `?lm=N` (dev / perf builds only): fresh-game wallet override; empty in production. */
-function devWallet(perfEnabled: boolean, search: string): Partial<CreateLocalRoomHostOptions> {
-  if (!perfEnabled) return {};
+/** `?lm=N` (`devTools` only): fresh-game wallet override; empty on a deployed build. */
+function devWallet(devTools: boolean, search: string): Partial<CreateLocalRoomHostOptions> {
+  if (!devTools) return {};
   const lm = Number(new URLSearchParams(search).get("lm"));
   return Number.isFinite(lm) && lm > 0 ? { fresh: { walletLm: lm, spawnDirection: undefined } } : {};
 }

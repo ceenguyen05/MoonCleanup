@@ -3,7 +3,7 @@
 // MVP needs a readable day/night cycle, so gameplay uses this arc instead.
 //
 // `world.json` carries the cycle (dayLengthS, daylightFrac, contractStartSunPhase). The peak/trough elevations are not
-// in any table yet because `WorldSchema` is a strict object; they live here until contracts-architect adds
+// in any table yet because `WorldSchema` is a strict object; they live here until contracts adds
 // `world.sunPath { maxElevationDeg, minElevationDeg }` (proposal in the M1-W2-T05 report). Then this constant becomes the
 // default for that field and the file shrinks to the function.
 //

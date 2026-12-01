@@ -25,9 +25,10 @@ import {
   IDLE_CLOSE_AFTER_S,
   INBOUND_BYTES_LIMIT,
   JoinOptionsSchema,
-  KickPayloadSchema,
   MAX_PLAYERS_PER_ROOM,
   MESSAGE_CATALOG,
+  ONLINE_INTENT_KINDS,
+  ONLINE_INTENT_ROUTES,
   PING_MAX_PER_SECOND,
   PROTOCOL_VERSION,
   PurchasePayloadSchema,
@@ -35,19 +36,26 @@ import {
   SEAT_HOLD_S,
   SelectToolPayloadSchema,
   SetShiftTypePayloadSchema,
+  SetTrackedPayloadSchema,
   ShiftTypeSchema,
   VIOLATION_LIMIT,
   VisibilityPayloadSchema,
   type ContractId,
   type ContractRole,
   type HelloPayload,
+  type IntentRefusedPayload,
   type IntentResult,
+  type KickNoticePayload,
+  type Permissions,
   type PlayerId,
+  type VehicleInfo,
   type ProtocolMismatchInfo,
   type PurchaseResultPayload,
+  type RenewalContractPayload,
   type WireSimEvent,
 } from "@moon-cleanup/shared";
-import { FRAME_TYPE_ID } from "@moon-cleanup/shared";
+import { FRAME_TYPE_ID, sanitizeNoticeText } from "@moon-cleanup/shared";
+import type { PuckTossMedal } from "@moon-cleanup/shared";
 import { PONG_BODY_BYTES, readPingBody, writePongBody } from "@moon-cleanup/protocol";
 import type { GameData } from "@moon-cleanup/game-data";
 import { SIM_CHECKPOINT_META_VERSION, type SimWorld } from "@moon-cleanup/sim";
@@ -59,21 +67,35 @@ import { socketBufferedBytes } from "../socket-buffer";
 import type { JoinTickets } from "./join-ticket";
 import { InputVerdict, ShiftCore, type ShiftSink } from "./shift-core";
 import { createShiftLedger } from "./shift-ledger";
+import { intentWritesProfile } from "./shift-intents";
+import { ShiftBanBook, ShiftSocial, type SocialPeer, type SocialVerdict } from "./shift-social";
 import { ShiftDustPersistence, type ShiftDustPersistenceLogger, type ShiftDustStore } from "./shift-persistence";
 import {
   ArraySchema,
   BeaconState,
   PermissionsState,
   PlayerInfoState,
+  VehicleInfoState,
   ShiftStateSchemaClass,
   nearParcelsMask,
 } from "./shift-state";
+import { ShiftProfileSync, type ProfileMetaLoader, type ProfileMetaPersister } from "./shift-profile";
+import { ShiftBeaconBoard, type BeaconBoardLoader } from "./shift-beacon-board";
+import { ShiftBreakRoomBoards } from "./shift-break-room-boards";
+import { isNoticeTextBlocked } from "./shift-notice-filter";
+import { ShiftReadoutSync } from "./shift-readouts";
+import { ShiftProgressionSync } from "./shift-progression";
+import { ShiftRequisitionSync, eventActorSlot, requisitionPingSeat } from "./shift-requisition";
+import { ShiftStructureSync } from "./shift-structures";
 import { TokenBucket } from "./token-bucket";
 
 export const SHIFT_ROOM_NAME = "shift";
 /** Max catch-up steps per wake (netcode.md section 3). */
 export const SHIFT_MAX_CATCHUP_STEPS = 3;
+/** `intent_refused` code (kind `set_shift_type`): Return to solo could not store the final checkpoint. */
+export const RETURN_TO_SOLO_SAVE_FAILED = "save_failed";
 const TIMING_RING = 4096;
+const DAY_MS = 86_400_000;
 
 /** Options the REST join route reserves with (server-trusted: public matchmake is disabled). */
 export const ShiftReservedOptionsSchema = JoinOptionsSchema.extend({
@@ -102,14 +124,48 @@ export interface ShiftRoomDeps {
   /** `bakeCheck` byte of the stored chunks (first byte of the world bakeHash; 0 until the server world is baked). */
   readonly bakeCheck?: number;
   readonly logger?: ShiftDustPersistenceLogger;
+  /** Bans / kick blocks across rooms of this process (default: one book per registered room class). */
+  readonly bans?: ShiftBanBook;
+  /**
+   * Storage half of `appoint_role`: writes a staff / supervisor change to the member row (`setMemberRole`) so it survives
+   * the room. Only called for members (Temps have no row). Fire-and-forget: a failure is logged, the in-room role stands.
+   */
+  readonly persistRole?: ShiftRolePersister;
+  /** Reads a member's stored `ProfileMeta` (seeds the sim's Locker / Commendations / ending view on join). Absent: defaults. */
+  readonly loadProfileMeta?: ProfileMetaLoader;
+  /** Writes a member's `ProfileMeta` keys back (Locker buy / equip, ending, Fulfilment, leave). Absent: not kept. */
+  readonly persistProfileMeta?: ProfileMetaPersister;
+  /** Reads the Contract members (names + stored ProfileMeta) for the `beacon_run_board` message. Absent: no board is sent. */
+  readonly loadBeaconRunBoard?: BeaconBoardLoader;
+  /**
+   * Renewal, successor half: on `renewal.ready` (after the archive) opens the next Contract and moves the members.
+   * Absent (tests, memory without repo): no hand-over message is sent.
+   */
+  readonly renewContract?: ShiftContractRenewer;
 }
 
-const BAN_LIST_MAX = 64;
+/** The successor Contract of a Renewal, as the room needs it to tell its seats. */
+export interface ShiftRenewalOutcome {
+  readonly contractId: string;
+  readonly name: string;
+  /** Invite code of a Private successor (sent to its Holder only); null for Solo. */
+  readonly inviteCode: string | null;
+  /** Player id of the successor's Holder (the old Holder: the host stays host). */
+  readonly holderPlayerId: string;
+}
+
+/** Archives `oldContractId` as fulfilled and creates its successor with the same members. `null`: nothing was created. */
+export type ShiftContractRenewer = (oldContractId: string) => Promise<ShiftRenewalOutcome | null>;
+
+/** Persists an appointed role of a Contract member (staff <-> supervisor). */
+export type ShiftRolePersister = (contractId: string, playerId: string, role: "staff" | "supervisor") => Promise<void>;
 
 interface PerClient {
   readonly seat: number;
   readonly playerId: string;
-  readonly role: ContractRole;
+  /** Mutable: `appoint_role` changes it (mirrored in the Schema and the sim). */
+  role: ContractRole;
+  readonly joinedMs: number;
   readonly ping: TokenBucket;
   readonly control: TokenBucket;
   readonly purchase: TokenBucket;
@@ -128,9 +184,14 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
   /** Dropped messages (unknown, malformed, rate-limited); tests and ops. */
   dropped = 0;
   idleWatch = new IdleWatch();
+  private readonly structureSync = new ShiftStructureSync();
+  private readonly readoutSync = new ShiftReadoutSync();
+  private readonly requisitionSync = new ShiftRequisitionSync();
+  private readonly progressionSync = new ShiftProgressionSync();
   private stats: SpikeRoomStats | undefined;
   private hello!: HelloPayload;
   private archivedHelloPending = false;
+  private renewalHandedOver = false;
   private readonly perClient = new Map<string, PerClient>();
   private readonly clientsBySeat: (Client | undefined)[] = [];
   private readonly sessionBySeat: (string | undefined)[] = [];
@@ -140,8 +201,20 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
   private dtMs = 50;
   private nextDueMs = 0;
   private disposed = false;
-  /** Session-scoped bans (the room's life; the api layer owns lasting bans). Capped. */
-  private readonly banned = new Set<string>();
+  /** Return to solo in progress: loop stopped, final checkpoint being written (endForSolo). */
+  private endingForSolo = false;
+  /** The Contract lease was lost: the room is closing with 4108 and must not be resumed. */
+  private leaseLost = false;
+  /** Bans and kick blocks (process memory; the api layer owns lasting bans). Replaced by the bound class. */
+  protected bans: ShiftBanBook = new ShiftBanBook();
+  /** Social layer (chat, pings, permissions, roles, kick / ban, vote-kick, reports). */
+  social!: ShiftSocial;
+  /** Member `ProfileMeta` seed / write-back (./shift-profile). */
+  private profile!: ShiftProfileSync;
+  /** Beacon Run records board (./shift-beacon-board): `beacon_run_board` on join and after a finished run. */
+  private beaconBoard!: ShiftBeaconBoard;
+  /** Break Room boards (./shift-break-room-boards): `puck_toss_board` / `notice_board` on join and on change. */
+  private breakBoards!: ShiftBreakRoomBoards;
   private lateReported = 0;
   /** Tick durations (ms) ring for p95 reporting. */
   readonly tickMs = new Float64Array(TIMING_RING);
@@ -184,7 +257,10 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
         throw error;
       }
       // netcode.md 9.3: a Contract lease found gone stops the checkpoints and closes the room with 4108.
-      this.persistence.watchLease(() => void this.disconnect(CloseCode.CONTRACT_UNAVAILABLE));
+      this.persistence.watchLease(() => {
+        this.leaseLost = true;
+        void this.disconnect(CloseCode.CONTRACT_UNAVAILABLE);
+      });
     }
     // One spare Colyseus seat: a player re-joining from a second tab must reach THIS room (one room per Contract) so
     // onJoin can close the older connection with 4106. The core still seats at most MAX_PLAYERS_PER_ROOM; a 7th
@@ -229,9 +305,26 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
         }
       }
     }
+    // Social (Incident Reports, Cleanup Orders) and meta-ending (Showcase, Beacon Run bests) state: the room header's
+    // extras section. Absent in a header written before it (the sim keeps its zero state, nothing to log).
+    if (restored?.simExtras !== undefined) {
+      const r = this.core.restoreSharedExtras(restored.simExtras);
+      if (!r.ok) {
+        deps.logger?.warn({ code: r.code }, "shift room extras section refused; social / ending state not restored");
+      } else if (!r.social || !r.ending) {
+        deps.logger?.warn(
+          { social: r.social, ending: r.ending },
+          "shift room extras section half refused; that half starts from its zero state",
+        );
+      }
+    }
+    // Daily Service Call cap: today's UTC day, set after the META / extras restore (a stored older day resets the count)
+    // and BEFORE the persistence baseline below, so the day rollover itself never makes a pristine room write a header.
+    this.core.sim.setUtcDay(Math.floor(Date.now() / DAY_MS));
     this.persistence?.setStateProvider(
       () => ({ walletLm: this.core.sim.wallet, nearParcelsMask: nearParcelsMask(this.core.sim) }),
       () => this.core.captureSharedMeta(),
+      () => this.core.captureSharedExtras(),
     );
     this.stats = deps.stats?.addRoom(this.roomId);
     this.hello = {
@@ -242,6 +335,70 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
     };
     this.archivedHelloPending = this.persistence?.archivedOnRestore === true;
     this.state = this.buildState(options.contractId, options.shiftType);
+    this.social = this.createSocial(options.contractId);
+    this.profile = new ShiftProfileSync(
+      this.core.sim,
+      options.contractId,
+      deps.loadProfileMeta,
+      deps.persistProfileMeta,
+      deps.logger,
+    );
+    this.beaconBoard = new ShiftBeaconBoard(
+      options.contractId,
+      deps.loadBeaconRunBoard,
+      (playerId) => {
+        for (const entry of this.perClient.values()) {
+          if (entry.playerId === playerId) return this.core.sim.memberBeaconRunRecords(entry.seat).records;
+        }
+        return undefined;
+      },
+      (seats, rows) => {
+        const payload = { rows };
+        if (seats === null) {
+          for (const entry of this.perClient.values()) {
+            this.clientsBySeat[entry.seat]?.send(MESSAGE_CATALOG.BEACON_RUN_BOARD.id, payload);
+          }
+        } else {
+          for (const seat of seats) this.clientsBySeat[seat]?.send(MESSAGE_CATALOG.BEACON_RUN_BOARD.id, payload);
+        }
+      },
+      () => {
+        for (const entry of this.perClient.values()) return entry.playerId;
+        return undefined;
+      },
+      deps.logger,
+    );
+    this.breakBoards = new ShiftBreakRoomBoards(
+      () => this.core.sim.puckTossBoard(),
+      () => this.core.sim.noticeBoard(),
+      (seats, rows) => {
+        const send = (seat: number): void => {
+          this.clientsBySeat[seat]?.send(MESSAGE_CATALOG.PUCK_TOSS_BOARD.id, {
+            rows,
+            own: this.profile.puckTossBest(seat),
+          });
+        };
+        if (seats === null) for (const entry of this.perClient.values()) send(entry.seat);
+        else for (const seat of seats) send(seat);
+      },
+      (seats, notices) => {
+        const payload = {
+          notices: notices.map((n) => ({ ...n, authorName: n.authorName.slice(0, 32) })),
+        };
+        if (seats === null) {
+          for (const entry of this.perClient.values())
+            this.clientsBySeat[entry.seat]?.send(MESSAGE_CATALOG.NOTICE_BOARD.id, payload);
+        } else {
+          for (const seat of seats) this.clientsBySeat[seat]?.send(MESSAGE_CATALOG.NOTICE_BOARD.id, payload);
+        }
+      },
+    );
+    this.profile.onPuckBestLoaded = (seat) => this.breakBoards.puckSeatChanged(seat);
+    // The Schema mirror starts from the sim's Temp permissions (a restored META `sp` key, or the sim default).
+    const simPerms = this.core.sim.socialRoster().permissions;
+    this.state.permissions.tempCanBuild = simPerms.tempCanBuild;
+    this.state.permissions.tempCanSpendShared = simPerms.tempCanSpendShared;
+    this.state.permissions.tempCanDriveShared = simPerms.tempCanDriveShared;
 
     this.onMessageBytes(MESSAGE_CATALOG.INPUT.id, (c: Client, b: Uint8Array) => this.handleInput(c, b));
     this.onMessageBytes(MESSAGE_CATALOG.PING.id, (c: Client, b: Uint8Array) => this.handlePing(c, b));
@@ -265,12 +422,40 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
       }),
     );
     this.onMessage(MESSAGE_CATALOG.PURCHASE.id, (c: Client, m: unknown) => this.handlePurchase(c, m));
+    // Assembly Gun intents (control bucket, zod at the edge, sim rules decide; refusals return as `build.rejected` events).
+    for (const entry of [
+      MESSAGE_CATALOG.BUILD_PLACE,
+      MESSAGE_CATALOG.BUILD_SHIFT,
+      MESSAGE_CATALOG.BUILD_RECLAIM,
+      MESSAGE_CATALOG.BUILD_FINISH,
+      MESSAGE_CATALOG.BUILD_REVERT,
+    ]) {
+      const kind = entry.id;
+      this.onMessage(kind, (c: Client, m: unknown) =>
+        this.control(c, (e) => {
+          if (typeof m !== "object" || m === null) return false;
+          const base: Record<string, unknown> = { ...(m as Record<string, unknown>), kind };
+          // Incident Report from a client always targets the sender's own pieces (a client never names another seat).
+          if (kind === "build_revert") base["authorSlot"] = e.seat;
+          const intent = ControlIntentSchema.safeParse(base);
+          if (!intent.success) return false;
+          this.core.queueIntent(e.seat, intent.data);
+          return true;
+        }),
+      );
+    }
+    this.registerSimIntentHandlers();
     this.onMessage(MESSAGE_CATALOG.SET_SHIFT_TYPE.id, (c: Client, m: unknown) =>
       this.control(c, (e) => {
         const p = SetShiftTypePayloadSchema.safeParse(m);
         if (!p.success) return false;
-        if (e.role !== "holder" || (p.data.shiftType === "solo" && this.core.activeSeats > 1)) {
+        if (e.role !== "holder") {
           c.send(MESSAGE_CATALOG.ERROR.id, { code: "FORBIDDEN", ref: MESSAGE_CATALOG.SET_SHIFT_TYPE.id });
+          return true;
+        }
+        if (p.data.shiftType === "solo") {
+          // Return to solo (netcode.md 19.3): members are told, then final checkpoint, lease release and close.
+          void this.endForSolo();
           return true;
         }
         if (this.state.shiftType !== p.data.shiftType) {
@@ -280,35 +465,7 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
         return true;
       }),
     );
-    this.onMessage(MESSAGE_CATALOG.KICK.id, (c: Client, m: unknown) =>
-      this.control(c, (e) => {
-        const p = KickPayloadSchema.safeParse(m);
-        if (!p.success) return false;
-        const targetEntry = this.entryOfPlayer(p.data.playerId);
-        if (
-          e.role !== "holder" ||
-          targetEntry === undefined ||
-          targetEntry[1].playerId === e.playerId ||
-          targetEntry[1].role === "holder"
-        ) {
-          c.send(MESSAGE_CATALOG.ERROR.id, { code: "FORBIDDEN", ref: MESSAGE_CATALOG.KICK.id });
-          return true;
-        }
-        const ban = p.data.ban === true;
-        if (ban && this.banned.size < BAN_LIST_MAX) this.banned.add(p.data.playerId);
-        const code = ban ? CloseCode.BANNED : CloseCode.KICKED;
-        const [sid, entry] = targetEntry;
-        const target = this.clientsBySeat[entry.seat];
-        if (target !== undefined && target.sessionId === sid) {
-          target.send(MESSAGE_CATALOG.KICK_NOTICE.id, { by: "holder", reasonCode: p.data.reasonCode });
-          target.leave(code);
-        } else {
-          // Held (dropped) seat: free it now; a reconnect inside the grace is refused in onReconnect.
-          this.releaseSeat(sid, entry);
-        }
-        return true;
-      }),
-    );
+    this.registerSocialHandlers();
     // Unknown control or bytes types: drop and count (netcode.md section 2).
     this.onMessage("*", (c: Client) => this.violation(c));
 
@@ -328,7 +485,13 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
       sessionId: client.sessionId,
     });
     if (!ok) throw new ServerError(CloseCode.AUTH_INVALID, "invalid join ticket");
-    if (this.banned.has(parsed.data.playerId)) throw new ServerError(CloseCode.BANNED, "banned from this shift");
+    const block = this.social.blockOf(parsed.data.playerId, Date.now());
+    if (block !== null) {
+      throw new ServerError(
+        block.code,
+        block.code === CloseCode.BANNED ? "banned from this shift" : "kicked from this shift",
+      );
+    }
     return { playerId: parsed.data.playerId };
   }
 
@@ -362,6 +525,7 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
       seat,
       playerId: o.playerId,
       role: o.role,
+      joinedMs: now,
       ping: new TokenBucket(PING_MAX_PER_SECOND, PING_MAX_PER_SECOND, now),
       control: TokenBucket.of(RATE_LIMITS.control, now),
       purchase: TokenBucket.of(RATE_LIMITS.purchase, now),
@@ -375,6 +539,11 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
     });
     this.clientsBySeat[seat] = client;
     this.sessionBySeat[seat] = client.sessionId;
+    this.requisitionSync.reset(seat);
+    this.progressionSync.reset(seat);
+    this.profile.seed(seat, o.playerId);
+    this.beaconBoard.requestSeat(seat);
+    this.breakBoards.requestSeat(seat);
     const info = new PlayerInfoState();
     info.playerId = o.playerId;
     info.displayName = o.displayName;
@@ -421,6 +590,8 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
     }
     this.core.resumeSeat(entry.seat, Date.now());
     this.clientsBySeat[entry.seat] = client;
+    this.requisitionSync.reset(entry.seat);
+    this.progressionSync.reset(entry.seat);
     this.idleWatch.add(client, Date.now());
     const info = this.state.players.get(client.sessionId);
     if (info !== undefined) info.connected = true;
@@ -447,6 +618,54 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
     }
   }
 
+  /**
+   * Return to solo (M1-W8-T07): the room stops its loop (no tick after the final checkpoint), writes the final checkpoint,
+   * then announces `shift_type_changed {solo}`, releases the Contract lease (the Holder's solo uploads are accepted again)
+   * and closes every client with 4108. The Holder's client then downloads that save and resumes its worker. Cold path.
+   *
+   * A final checkpoint that could not be stored (storage full, database unreachable) ends nothing: no announcement, the
+   * lease and every client stay, the loop and its checkpoints go on, and the Holder is told (`intent_refused`). The room
+   * is locked only after the save, so a join in between reaches this room, never a second one of the same Contract.
+   */
+  private async endForSolo(): Promise<void> {
+    if (this.endingForSolo || this.disposed || this.leaseLost) return;
+    this.endingForSolo = true;
+    if (this.timer !== undefined) clearTimeout(this.timer);
+    this.timer = undefined;
+    const persistence = this.persistence;
+    if (persistence !== undefined) {
+      const stored = await persistence.saveFinal(Date.now(), this.core.sim.tick);
+      // Emptied, shut down or lease lost while writing: the dispose path writes what is left and releases.
+      if (this.disposed || this.leaseLost) return;
+      if (!stored) {
+        this.resumeAfterFailedReturn();
+        return;
+      }
+      this.persistence = undefined; // onDispose must not write again after the lease is gone
+    }
+    void this.lock();
+    this.state.shiftType = "solo";
+    this.broadcast(MESSAGE_CATALOG.SHIFT_TYPE_CHANGED.id, { shiftType: "solo" });
+    await persistence?.abort(); // everything is stored: release only
+    void this.disconnect(CloseCode.CONTRACT_UNAVAILABLE);
+  }
+
+  /** Return to solo could not store the final checkpoint: the shift goes on and the Holder may try again. */
+  private resumeAfterFailedReturn(): void {
+    this.deps.logger?.warn({}, "return to solo: final checkpoint failed; the room stays open");
+    this.endingForSolo = false;
+    this.nextDueMs = performance.now() + this.dtMs;
+    this.timer = setTimeout(this.onTimer, this.dtMs);
+    const refused: IntentRefusedPayload = {
+      kind: MESSAGE_CATALOG.SET_SHIFT_TYPE.id,
+      requestId: "",
+      code: RETURN_TO_SOLO_SAVE_FAILED,
+    };
+    for (const entry of this.perClient.values()) {
+      if (entry.role === "holder") this.clientsBySeat[entry.seat]?.send(MESSAGE_CATALOG.INTENT_REFUSED.id, refused);
+    }
+  }
+
   /** Runs one step now (tests). */
   stepNow(): void {
     this.batchMessages(this.runStep);
@@ -464,7 +683,7 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
   // ---- loop ---------------------------------------------------------------------------------------------------------
 
   private wake(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.endingForSolo) return;
     const now = performance.now();
     let steps = 0;
     while (now >= this.nextDueMs && steps < SHIFT_MAX_CATCHUP_STEPS) {
@@ -501,10 +720,25 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
         const info = this.state.players.get(sid);
         if (info !== undefined) this.syncPlayer(s, info);
       }
+      this.syncVehicles(core);
+      this.structureSync.sync(core.sim, this.state);
+      this.readoutSync.sync(core.sim, this.state);
+      const nowMs = Date.now();
+      for (let s = 0; s < MAX_PLAYERS_PER_ROOM; s++) {
+        const c = this.clientsBySeat[s];
+        if (c === undefined) continue;
+        const req = this.requisitionSync.sync(core.sim, s);
+        if (req !== null) c.send(MESSAGE_CATALOG.REQUISITION_STATE.id, req);
+        const prog = this.progressionSync.sync(core.sim, s, nowMs);
+        if (prog !== null) c.send(MESSAGE_CATALOG.PROGRESSION_STATE.id, prog);
+      }
       this.broadcastPatch();
     }
     const tick = core.sim.tick;
     if (tick % this.deps.simTickHz === 0) {
+      this.profile.flushDue(Date.now());
+      this.beaconBoard.flushDue(Date.now());
+      this.breakBoards.flushDue(Date.now());
       this.sweepIdle(tick);
       this.persistence?.maybeSave(Date.now(), tick);
     }
@@ -527,6 +761,8 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
       if (info !== undefined && info.afk !== afk) info.afk = afk;
       if (idle >= IDLE_CLOSE_AFTER_S * hz) this.clientsBySeat[s]?.leave(CloseCode.IDLE_TIMEOUT);
     }
+    this.core.sim.setUtcDay(Math.floor(Date.now() / DAY_MS));
+    this.social.step(Date.now());
     void tick;
   }
 
@@ -674,8 +910,91 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
   }
 
   private sendEvents(events: readonly WireSimEvent[]): void {
-    // Rare (purchases, day/night, Cell near-full): one msgpack broadcast, encoded once by Colyseus.
-    this.broadcast(MESSAGE_CATALOG.SIM_EVENTS.id, { events: events.slice() });
+    // Rare (purchases, day/night, Cell near-full): one msgpack broadcast, encoded once by Colyseus. A member's Next
+    // Requisition ping is private to that seat (the Solo HUD shows only the own pings): it goes to its owner alone.
+    let pings = 0;
+    for (const e of events) if (requisitionPingSeat(e) >= 0) pings++;
+    if (pings === 0) this.broadcast(MESSAGE_CATALOG.SIM_EVENTS.id, { events: events.slice() });
+    else {
+      const shared = events.filter((e) => requisitionPingSeat(e) < 0);
+      if (shared.length > 0) this.broadcast(MESSAGE_CATALOG.SIM_EVENTS.id, { events: shared });
+      for (const e of events) {
+        const seat = requisitionPingSeat(e);
+        if (seat >= 0) this.clientsBySeat[seat]?.send(MESSAGE_CATALOG.SIM_EVENTS.id, { events: [e] });
+      }
+    }
+    // Fulfilment payout (Locker item, Commendations, Tenure) landed in the members' sim view: persist it once per Contract.
+    for (const e of events) {
+      if (e.name === "contract.rewards_granted") this.profile.saveAll(true);
+      // Renewal hand-over, archive half: flush every member's profile (Fulfilment already recorded the Contract in
+      // `fulfilledContracts` on `contract.rewards_granted`) and write the Contract's final checkpoint now; then the
+      // successor half (`handOverRenewal`): new Contract row, members copied, `renewal_contract` to every seat.
+      else if (e.name === "renewal.ready") {
+        this.profile.saveAll(false);
+        const archived = this.persistence?.save(Date.now(), this.core.sim.tick);
+        void Promise.resolve(archived)
+          .catch(() => undefined)
+          .then(() => this.handOverRenewal());
+      }
+      // Commendations earned by Reviews / Briefs / Core Samples / Docket and a Tenure level-up: persist the author's
+      // profile now (rare events). Plain Tenure XP (frequent) only marks the member dirty: written by the coarse
+      // `flushDue` timer, on the next profile write, or when the member leaves.
+      else if (e.name === "commendations.awarded" || e.name === "tenure.level_up") {
+        const slot = eventActorSlot(e);
+        if (slot >= 0) this.profile.save(slot);
+      } else if (e.name === "tenure.xp_awarded") {
+        const slot = eventActorSlot(e);
+        if (slot >= 0) this.profile.noteDirty(slot);
+      } else if (e.name === "beacon_run.finished") {
+        // Beacon Run (rare): a personal best is written at once, any other finish marks the member dirty (the run count
+        // rides the coarse `flushDue` timer). The board goes to every seat, coalesced by the board itself.
+        const slot = eventActorSlot(e);
+        if (slot >= 0) {
+          if ((e.payload as { readonly personalBest?: boolean }).personalBest === true) this.profile.save(slot);
+          else this.profile.noteDirty(slot);
+        }
+        this.beaconBoard.requestAll();
+      } else if (e.name === "puck_toss.finished") {
+        // Break Room Puck Toss (rare): the personal best is written at once, any other round rides the coarse timer.
+        const slot = eventActorSlot(e);
+        if (slot >= 0) {
+          const f = e.payload as { readonly score: number; readonly bulls: number; readonly medal: PuckTossMedal };
+          if (this.profile.notePuckToss(slot, f.score, f.bulls, f.medal)) this.profile.save(slot);
+        }
+        this.breakBoards.puckChanged();
+      } else if (e.name === "notice.posted" || e.name === "notice.removed") {
+        this.breakBoards.noticesChanged();
+      }
+    }
+  }
+
+  /**
+   * Renewal, successor half (after the archive checkpoint): opens the next Contract (`deps.renewContract`: old row
+   * `fulfilled`, members copied) and tells every seated client with `renewal_contract`. Once per room; a failure is logged
+   * and leaves the room as it was (the clients simply stay).
+   */
+  private handOverRenewal(): void {
+    const renew = this.deps.renewContract;
+    if (renew === undefined || this.renewalHandedOver || this.disposed) return;
+    this.renewalHandedOver = true;
+    const oldContractId = this.state.contractId;
+    void renew(oldContractId)
+      .then((outcome) => {
+        if (outcome === null || this.disposed) return;
+        for (const entry of this.perClient.values()) {
+          const client = this.clientsBySeat[entry.seat];
+          if (client === undefined) continue;
+          const payload: RenewalContractPayload =
+            outcome.inviteCode !== null && entry.playerId === outcome.holderPlayerId
+              ? { contractId: outcome.contractId, name: outcome.name, inviteCode: outcome.inviteCode }
+              : { contractId: outcome.contractId, name: outcome.name };
+          client.send(MESSAGE_CATALOG.RENEWAL_CONTRACT.id, payload);
+        }
+      })
+      .catch(() => {
+        // The successor was not created: the archive stands, nothing else to undo. Allow a later `renewal.ready` to retry.
+        this.renewalHandedOver = false;
+      });
   }
 
   // ---- state helpers ------------------------------------------------------------------------------------------------
@@ -709,6 +1028,39 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
     return state;
   }
 
+  /** ShiftState.vehicles (type, owner, upgrades, occupied) from the sim's vehicles out; no cost while none exist. */
+  private syncVehicles(core: ShiftCore): void {
+    const map = this.state.vehicles;
+    if (core.sim.vehicles.store.activeCount() === 0) {
+      if (map.size > 0) map.clear();
+      return;
+    }
+    const recs: VehicleInfo[] = [];
+    core.sim.vehicles.shiftRecords((slot) => this.playerIdOfSeat(slot) as PlayerId, recs);
+    const live = new Set<string>();
+    for (const r of recs) {
+      const key = String(r.entityId);
+      live.add(key);
+      let info = map.get(key);
+      if (info === undefined) {
+        info = new VehicleInfoState();
+        info.entityId = r.entityId;
+        info.type = r.type;
+        info.ownerPlayerId = r.ownerPlayerId;
+        map.set(key, info);
+      }
+      if (info.ownerPlayerId !== r.ownerPlayerId) info.ownerPlayerId = r.ownerPlayerId;
+      if (info.occupied !== r.occupied) info.occupied = r.occupied;
+      for (const id in r.upgrades) if (info.upgrades.get(id) !== r.upgrades[id]) info.upgrades.set(id, r.upgrades[id]!);
+    }
+    for (const key of Array.from(map.keys())) if (!live.has(key)) map.delete(key);
+  }
+
+  private playerIdOfSeat(seat: number): string {
+    const sid = this.sessionBySeat[seat];
+    return (sid === undefined ? undefined : this.perClient.get(sid)?.playerId) ?? "";
+  }
+
   private syncPlayer(seat: number, info: PlayerInfoState): void {
     const t = this.core.sim.toolState(seat);
     const owned = t.owned & 0xff;
@@ -719,6 +1071,175 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
   private entryOfPlayer(playerId: string): [string, PerClient] | undefined {
     for (const pair of this.perClient) if (pair[1].playerId === playerId) return pair;
     return undefined;
+  }
+
+  // ---- social (shift-social.ts; cold path) -------------------------------------------------------------------------
+
+  private peerOfEntry(e: PerClient): SocialPeer {
+    return {
+      seat: e.seat,
+      playerId: e.playerId,
+      role: e.role,
+      joinedMs: e.joinedMs,
+      connected: !this.core.isHeld(e.seat),
+    };
+  }
+
+  private createSocial(contractId: string): ShiftSocial {
+    const logger = this.deps.logger;
+    return new ShiftSocial(
+      {
+        peerOfPlayer: (playerId) => {
+          const pair = this.entryOfPlayer(playerId);
+          return pair === undefined ? undefined : this.peerOfEntry(pair[1]);
+        },
+        peers: () => Array.from(this.perClient.values(), (e) => this.peerOfEntry(e)),
+        setRole: (playerId, role) => {
+          const pair = this.entryOfPlayer(playerId);
+          if (pair === undefined) return;
+          const previousRole = pair[1].role;
+          pair[1].role = role;
+          const info = this.state.players.get(pair[0]);
+          if (info !== undefined) info.role = role;
+          // Persist staff <-> supervisor only; a Temp has no member row and a Holder is never re-roled.
+          const persist = this.deps.persistRole;
+          if (
+            persist !== undefined &&
+            (previousRole === "staff" || previousRole === "supervisor") &&
+            (role === "staff" || role === "supervisor") &&
+            previousRole !== role
+          ) {
+            persist(contractId, playerId, role).catch((err: unknown) => {
+              logger?.warn(
+                { code: (err as { code?: unknown } | null)?.code ?? "unknown" },
+                "appointed role not persisted",
+              );
+            });
+          }
+        },
+        setPermissions: (p: Permissions) => {
+          const perms = this.state.permissions;
+          perms.tempCanBuild = p.tempCanBuild;
+          perms.tempCanSpendShared = p.tempCanSpendShared;
+          perms.tempCanDriveShared = p.tempCanDriveShared;
+        },
+        applySocial: (actorSeat, intent) => this.core.sim.applySocialIntent(actorSeat, intent),
+        broadcast: (type, payload) => this.broadcast(type, payload),
+        evict: (playerId, code, notice: KickNoticePayload | null) => {
+          const pair = this.entryOfPlayer(playerId);
+          if (pair === undefined) return;
+          const [sid, entry] = pair;
+          const target = this.clientsBySeat[entry.seat];
+          if (target !== undefined && target.sessionId === sid) {
+            if (notice !== null) target.send(MESSAGE_CATALOG.KICK_NOTICE.id, notice);
+            target.leave(code);
+          } else {
+            // Held (dropped) seat: free it now; a reconnect inside the grace is refused in onReconnect.
+            this.releaseSeat(sid, entry);
+          }
+        },
+        plotCount: this.core.sim.world.grid.count,
+        ...(logger === undefined ? {} : { warn: (obj: object, msg: string) => logger.warn(obj, msg) }),
+      },
+      contractId,
+      this.bans,
+      { voteKickMinVotes: this.deps.data.moderation.tempVoteKick.minVotes },
+    );
+  }
+
+  /** Runs one social handler behind the shared control gate and maps its verdict to the wire (`error`, drop count). */
+  private runSocial(c: Client, ref: string, run: (peer: SocialPeer, nowMs: number) => SocialVerdict): void {
+    this.control(c, (e) => {
+      const verdict = run(this.peerOfEntry(e), Date.now());
+      if (verdict === "invalid") return false;
+      if (verdict === "forbidden") c.send(MESSAGE_CATALOG.ERROR.id, { code: "FORBIDDEN", ref });
+      else if (verdict === "dropped") this.dropped++;
+      return true;
+    });
+  }
+
+  /**
+   * Sim-local intents routed online (shared `ONLINE_INTENT_ROUTES`): vehicle, robot, travel, logistics, production, W10
+   * social, W11 ending / Beacon Run and Locker, plus `set_tracked`. Same shape as the build_* handlers: control bucket, zod
+   * at the edge, then the sim decides; only a refusal goes back (`intent_refused`, the sim's own code).
+   */
+  private registerSimIntentHandlers(): void {
+    for (const kind of ONLINE_INTENT_KINDS) {
+      const schema = ONLINE_INTENT_ROUTES[kind].schema;
+      this.onMessage(kind, (c: Client, m: unknown) =>
+        this.control(c, (e) => {
+          const p = schema.safeParse(m);
+          if (!p.success) return false;
+          const seat = e.seat;
+          // Free-text notices pass the server's text filter before the sim sees them (the sim sanitises, this blocks).
+          if (kind === "notice_post") {
+            const post = p.data as { readonly requestId: string; readonly text?: string };
+            if (post.text !== undefined && isNoticeTextBlocked(sanitizeNoticeText(post.text))) {
+              this.clientsBySeat[seat]?.send(MESSAGE_CATALOG.INTENT_REFUSED.id, {
+                kind,
+                requestId: post.requestId,
+                code: "filtered",
+              });
+              return true;
+            }
+          }
+          this.core.queueSimIntent(seat, { ...p.data, kind }, (o) => {
+            // Locker / ending / Certification / Benefit changes write through to the profile (the sim only holds a per-room
+            // view; ShiftProfileSync.save carries certsOwned, certs, benefits, balance and the rest). Beacon / Beacon Run /
+            // Renewal intents only touch room state: no profile write.
+            if (o.code === null && intentWritesProfile(kind)) this.profile.save(seat);
+            if (o.code === null) return;
+            this.clientsBySeat[seat]?.send(MESSAGE_CATALOG.INTENT_REFUSED.id, {
+              kind: o.kind,
+              requestId: o.requestId,
+              code: o.code,
+            });
+          });
+          return true;
+        }),
+      );
+    }
+    this.onMessage(MESSAGE_CATALOG.SET_TRACKED.id, (c: Client, m: unknown) =>
+      this.control(c, (e) => {
+        const p = SetTrackedPayloadSchema.safeParse(m);
+        if (!p.success) return false;
+        this.core.setTrackedRequisition(e.seat, p.data.itemId);
+        return true;
+      }),
+    );
+  }
+
+  private registerSocialHandlers(): void {
+    const C = MESSAGE_CATALOG;
+    const social = (): ShiftSocial => this.social;
+    this.onMessage(C.QUICK_CHAT.id, (c: Client, m: unknown) =>
+      this.runSocial(c, C.QUICK_CHAT.id, (p, now) => social().quickChat(p, m, now)),
+    );
+    this.onMessage(C.PING_MARKER.id, (c: Client, m: unknown) =>
+      this.runSocial(c, C.PING_MARKER.id, (p, now) => social().pingMarker(p, m, now)),
+    );
+    this.onMessage(C.SET_PERMISSIONS.id, (c: Client, m: unknown) =>
+      this.runSocial(c, C.SET_PERMISSIONS.id, (p) => social().setPermissions(p, m)),
+    );
+    this.onMessage(C.APPOINT_ROLE.id, (c: Client, m: unknown) =>
+      this.runSocial(c, C.APPOINT_ROLE.id, (p) => social().appointRole(p, m)),
+    );
+    this.onMessage(C.KICK.id, (c: Client, m: unknown) =>
+      this.runSocial(c, C.KICK.id, (p, now) => social().moderate(p, m, false, now)),
+    );
+    this.onMessage(C.BAN.id, (c: Client, m: unknown) =>
+      this.runSocial(c, C.BAN.id, (p, now) => social().moderate(p, m, true, now)),
+    );
+    this.onMessage(C.VOTE_KICK.id, (c: Client, m: unknown) =>
+      this.runSocial(c, C.VOTE_KICK.id, (p, now) => social().voteKick(p, m, now)),
+    );
+    this.onMessage(C.REPORT_PLAYER.id, (c: Client, m: unknown) =>
+      this.runSocial(c, C.REPORT_PLAYER.id, (p, now) => {
+        const r = social().report(p, m, now);
+        if (r.ack !== null) c.send(C.REPORT_ACK.id, { ok: r.ack });
+        return r.verdict;
+      }),
+    );
   }
 
   private findByPlayer(playerId: string): Client | undefined {
@@ -740,6 +1261,8 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
   private releaseSeat(sessionId: string, entry: PerClient): void {
     if (this.perClient.get(sessionId) !== entry) return;
     this.perClient.delete(sessionId);
+    this.social.peerLeft(entry.playerId, Date.now());
+    this.profile.release(entry.seat);
     this.core.removeSeat(entry.seat);
     if (this.sessionBySeat[entry.seat] === sessionId) {
       this.clientsBySeat[entry.seat] = undefined;
@@ -753,8 +1276,10 @@ export class ShiftRoom extends Room<{ state: ShiftStateSchemaClass }> {
 
 /** Binds dependencies into a room class for `define` (the matchmaker constructs rooms itself). */
 export function createShiftRoomClass(deps: ShiftRoomDeps): typeof ShiftRoom {
+  const bans = deps.bans ?? new ShiftBanBook();
   return class BoundShiftRoom extends ShiftRoom {
     protected override deps = deps;
+    protected override bans = bans;
   };
 }
 

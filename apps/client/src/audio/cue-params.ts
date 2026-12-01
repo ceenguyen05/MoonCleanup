@@ -1,11 +1,8 @@
 // Maps a cue's typed parameters (shared/audio/cues.ts AudioCueParamMap) to playback rate and gain. Pure; writes into a
 // caller-owned `Controls` object so the play path allocates nothing.
 
-import {
-  AUDIO_CELL_FILL_PITCH_SEMITONES,
-  AUDIO_STAMP_STREAK_MAX_SEMITONES,
-  type AudioCueId,
-} from "@moon-cleanup/shared";
+import { AUDIO_CELL_FILL_PITCH_SEMITONES, AUDIO_STAMP_STREAK_MAX_SEMITONES } from "@moon-cleanup/shared";
+import type { CueKey } from "./cue-registry";
 import { clamp } from "./dsp";
 
 export interface Controls {
@@ -24,6 +21,9 @@ export interface LooseParams {
   readonly rate01?: number;
   readonly streak?: number;
   readonly streak01?: number;
+  readonly step01?: number;
+  readonly level01?: number;
+  readonly tier01?: number;
   readonly distance01?: number;
   readonly impact01?: number;
   readonly load01?: number;
@@ -43,11 +43,13 @@ export function semitoneRate(semis: number): number {
 }
 
 /** Computes rate and gain of cue `id` for `p`. Neutral cues return rate 1, gain 1 (times the common params). */
-export function controlsFor(id: AudioCueId, p: LooseParams, out: Controls): Controls {
+export function controlsFor(id: CueKey, p: LooseParams, out: Controls): Controls {
   let semis = p.pitchSemitones ?? 0;
   let gain = p.gain ?? 1;
   switch (id) {
-    case "tool.sweep": {
+    case "tool.sweep":
+    case "tool.rake_loop":
+    case "tool.curtain_loop": {
       const speed = clamp(p.speed01 ?? 0.5, 0, 1);
       const grime = clamp(p.grime01 ?? 1, 0, 1);
       // Swirl rate +-15 percent with speed; clean ground is thinner and higher (about +3 semitones), and quieter.
@@ -70,10 +72,28 @@ export function controlsFor(id: AudioCueId, p: LooseParams, out: Controls): Cont
     case "ui.lumen_tick":
       semis += 5 * clamp(p.streak01 ?? 0, 0, 1);
       break;
+    case "progression.docket_goal":
+      semis += 5 * clamp(p.step01 ?? 0, 0, 1);
+      break;
+    case "progression.tenure_up":
+      semis += 4 * clamp(p.level01 ?? 0, 0, 1);
+      break;
+    case "progression.monument_tier":
+      semis += 4 * clamp(p.tier01 ?? 0, 0, 1);
+      break;
+    case "puck_toss.land":
+      // Closer to the bull = higher ping; a miss is a touch lower and quieter.
+      semis += -2 + 7 * clamp(p.tier01 ?? 0, 0, 1);
+      gain *= 0.7 + 0.3 * clamp(p.tier01 ?? 0, 0, 1);
+      break;
+    case "puck_toss.finish":
+      semis += 5 * clamp(p.tier01 ?? 0, 0, 1);
+      break;
     case "railshot.thoom":
       gain *= 1 - 0.6 * clamp(p.distance01 ?? 0, 0, 1);
       break;
     case "avatar.land":
+    case "hop.land_plume":
       gain *= 0.35 + 0.65 * clamp(p.impact01 ?? 0.5, 0, 1);
       break;
     case "avatar.footstep":
@@ -83,6 +103,16 @@ export function controlsFor(id: AudioCueId, p: LooseParams, out: Controls): Cont
       out.rate = 0.7 + 0.8 * clamp(p.speed01 ?? 0, 0, 1);
       out.gain = gain * (0.35 + 0.65 * clamp(p.speed01 ?? 0, 0, 1));
       return out;
+    case "vehicle.carryall_loop":
+    case "vehicle.bulldust_blade":
+    case "vehicle.behemoth_loop": {
+      const sp = clamp(p.speed01 ?? 0, 0, 1);
+      const heavy = id === "vehicle.behemoth_loop";
+      out.rate = (heavy ? 0.85 : 0.72) + (heavy ? 0.4 : 0.7) * sp;
+      out.gain =
+        gain * (0.35 + 0.65 * sp) * (id === "vehicle.bulldust_blade" ? 0.85 + 0.3 * clamp(p.load01 ?? 0, 0, 1) : 1);
+      return out;
+    }
     case "vehicle.work_loop":
       out.rate = 0.9 + 0.2 * clamp(p.intensity01 ?? 0.5, 0, 1);
       out.gain = gain * (0.3 + 0.7 * clamp(p.intensity01 ?? 0.5, 0, 1));

@@ -5,16 +5,28 @@
 // most 15 Hz); the Lumens count-up and the bars animate locally with transform / opacity only.
 
 import { AnimatePresence, motion } from "motion/react";
-import { Brush, Eraser, Lamp, Moon, Rocket, Sun } from "lucide-react";
+import {
+  BatteryCharging,
+  BatteryLow,
+  BatteryMedium,
+  BatteryWarning,
+  Brush,
+  Eraser,
+  Lamp,
+  Moon,
+  Rocket,
+  Sun,
+} from "lucide-react";
 import { memo, useEffect, useRef, useState, type ReactElement } from "react";
 import type { UiHolsterSlot, UiNotice } from "@moon-cleanup/shared";
 import { GlassPanel } from "../components/GlassPanel";
-import { TickNumber } from "../components/TickNumber";
+import { TickNumber, TickTemplate } from "../components/TickNumber";
 import toastStyles from "../components/ToastStack.module.css";
 import { DustCellIcon, LumenIcon, ShineIcon } from "../icons/custom";
 import { Icon, type IconComponent } from "../icons/Icon";
 import { EASE, fadeTransition } from "../motion/presets";
 import { SyncIndicator } from "../save/SyncIndicator";
+import { TOOL_ICON_V2 } from "../suit/tool-icons";
 import { formatString, STRINGS } from "../strings";
 import { useReducedMotion, useSpring, useUi, useUiSelector } from "../ui-context";
 import {
@@ -32,14 +44,21 @@ import {
 } from "./hud-model";
 import { AchievementToasts } from "../onboarding/AchievementToasts";
 import { DotSubtitle } from "../onboarding/DotSubtitle";
+import { FirstNightGuide } from "../onboarding/FirstNightGuide";
 import { InductionChecklist } from "../onboarding/InductionChecklist";
 import { CompassStrip } from "./CompassStrip";
+import { useGateLoadPct } from "./gate-load-store";
+import { RAIL_CARGO_KINDS, useRailCargo } from "./rail-cargo-store";
+import { useHudDensity } from "./hud-density";
+import { RadioChip } from "../radio/Radio";
+import { ShineHud } from "../shine/ShineHud";
 import { PlotCard } from "./PlotCard";
 import styles from "./Hud.module.css";
 
 const TOOL_ICON: Readonly<Record<string, IconComponent>> = {
   "tool.desk_duster": Brush,
   "tool.crescent_squeegee": Eraser,
+  ...TOOL_ICON_V2,
 };
 
 const FLOATER_MS = 950;
@@ -126,6 +145,59 @@ const NextRequisition = memo(function NextRequisition(): ReactElement | null {
   );
 });
 
+/** Receiving Gate rail load (the busiest gate); hidden while no gate is loaded. */
+const GateLoadCard = memo(function GateLoadCard(): ReactElement | null {
+  const pct = useGateLoadPct();
+  if (pct <= 0) return null;
+  const over = pct > 100;
+  const state = over ? STRINGS.hud.gateLoadOverloaded : pct === 100 ? STRINGS.hud.gateLoadFull : null;
+  return (
+    <GlassPanel
+      as="section"
+      className={`${styles["gate"]} ${over ? styles["gateOver"] : ""}`}
+      aria-label={formatString(STRINGS.hud.gateLoadValue, { pct })}
+      data-testid="hud-gate-load"
+    >
+      <span className={styles["caption"]}>{STRINGS.hud.gateLoad}</span>
+      <span
+        className={styles["meter"]}
+        role="progressbar"
+        aria-label={STRINGS.hud.gateLoad}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.min(100, pct)}
+      >
+        <span className={styles["meterFill"]} style={{ transform: `scaleX(${Math.min(1, pct / 100)})` }} />
+      </span>
+      <span className={styles["nextFoot"]}>{state === null ? `${pct}%` : `${pct}% · ${state}`}</span>
+    </GlassPanel>
+  );
+});
+
+/** Rail cargo per item type (puck / stack / bale in flight, delivered kg); hidden while idle and in minimal density. */
+const RailCargoRow = memo(function RailCargoRow(): ReactElement | null {
+  const cargo = useRailCargo();
+  const density = useHudDensity();
+  if (!cargo.active || density === "minimal") return null;
+  const showKg = density === "full" || density === "compact";
+  const kinds = STRINGS.railCargoKinds;
+  return (
+    <GlassPanel as="section" className={styles["gate"]} aria-label={STRINGS.hud.railCargo} data-testid="hud-rail-cargo">
+      {density === "full" && <span className={styles["caption"]}>{STRINGS.hud.railCargo}</span>}
+      {RAIL_CARGO_KINDS.map((k, i) => (
+        <span key={k} className={styles["nextFoot"]} data-testid={`hud-rail-cargo-${k}`}>
+          <TickTemplate
+            template={showKg ? STRINGS.hud.railCargoItemKg : STRINGS.hud.railCargoItem}
+            slot="kg"
+            value={cargo.deliveredKg[i]!}
+            values={{ kind: kinds[k], count: cargo.inFlight[i]! }}
+          />
+        </span>
+      ))}
+    </GlassPanel>
+  );
+});
+
 const ShinePanel = memo(function ShinePanel(): ReactElement {
   const shine = useUiSelector((state) => state.shine);
   const pct = formatShinePct(shine.pct);
@@ -186,7 +258,9 @@ function SlotView({ slot, index, active }: { slot: UiHolsterSlot; index: number;
           <span className={styles["cellBar"]}>
             <span className={styles["cellFill"]} style={{ transform: `scaleX(${cell / 100})` }} />
           </span>
-          <span className={styles["cellPct"]}>{cell}%</span>
+          <span className={styles["cellPct"]}>
+            <TickNumber value={cell} flash={false} />%
+          </span>
         </span>
       )}
     </li>
@@ -206,6 +280,65 @@ const Holster = memo(function Holster(): ReactElement | null {
     </GlassPanel>
   );
 });
+
+/**
+ * Suit power meter: hidden at 100 % (the writer sends null then). Amber from the first low warning, a calm red pulse at
+ * brownout. Never colour alone: the icon changes (battery, low, empty) and the text names the state. The pulse is an
+ * opacity loop on an overlay; reduced motion keeps a static red ring (CSS).
+ */
+export function SuitPowerMeter({
+  power,
+}: {
+  readonly power:
+    | {
+        readonly pct: number;
+        readonly warnLevel: number;
+        readonly brownout: boolean;
+        readonly charging: boolean;
+      }
+    | null
+    | undefined;
+}): ReactElement | null {
+  if (power === null || power === undefined) return null;
+  const pct = Math.max(0, Math.min(100, Math.round(power.pct)));
+  const state = power.brownout ? "brownout" : power.warnLevel >= 0 ? "low" : "ok";
+  const IconFor =
+    state === "brownout"
+      ? BatteryWarning
+      : state === "low"
+        ? BatteryLow
+        : power.charging
+          ? BatteryCharging
+          : BatteryMedium;
+  const note =
+    state === "brownout"
+      ? STRINGS.hud.suitPowerBrownout
+      : state === "low"
+        ? STRINGS.hud.suitPowerLow
+        : power.charging
+          ? STRINGS.hud.suitPowerCharging
+          : null;
+  const label = `${formatString(STRINGS.hud.suitPowerValue, { pct })}${note === null ? "" : `, ${note}`}`;
+  return (
+    <span
+      className={`${styles["power"]} ${styles[state === "ok" ? "powerOk" : state === "low" ? "powerLow" : "powerOut"]}`}
+      role="img"
+      aria-label={label}
+      title={STRINGS.hud.suitPower}
+      data-testid="hud-suit-power"
+      data-state={state}
+    >
+      <span className={styles["powerPulse"]} aria-hidden="true" />
+      <Icon icon={IconFor} size={20} />
+      <span className={styles["powerBar"]} aria-hidden="true">
+        <span className={styles["powerFill"]} style={{ transform: `scaleX(${pct / 100})` }} />
+      </span>
+      <span className={styles["powerPct"]} aria-hidden="true">
+        {pct}%
+      </span>
+    </span>
+  );
+}
 
 const SuitRow = memo(function SuitRow(): ReactElement {
   const suit = useUiSelector((state) => state.suit);
@@ -243,6 +376,7 @@ const SuitRow = memo(function SuitRow(): ReactElement {
           </span>
         </span>
       )}
+      <SuitPowerMeter power={suit.power} />
       <span className={styles["day"]} title={suit.day.isDay ? STRINGS.hud.dayLabel : STRINGS.hud.nightLabel}>
         <Icon icon={suit.day.isDay ? Sun : Moon} size={20} />
         <span>{dayText(suit.day.isDay, suit.day.minutesToTerminator)}</span>
@@ -327,8 +461,15 @@ const Notices = memo(function Notices(): ReactElement {
 
 /** Mounted by UiRoot while a shift is playable. Pointer-transparent; nothing here takes focus. */
 export function Hud({ guidance = true }: { readonly guidance?: boolean } = {}): ReactElement {
+  const density = useHudDensity();
   return (
-    <div className={styles["hud"]} role="region" aria-label={STRINGS.hud.region} data-testid="hud">
+    <div
+      className={styles["hud"]}
+      role="region"
+      aria-label={STRINGS.hud.region}
+      data-testid="hud"
+      data-density={density}
+    >
       <div className={styles["topLeft"]}>
         <Wallet />
         <NextRequisition />
@@ -341,14 +482,19 @@ export function Hud({ guidance = true }: { readonly guidance?: boolean } = {}): 
       </div>
       <div className={styles["topRight"]}>
         <ShinePanel />
+        <ShineHud />
         <PlotCard />
       </div>
       <div className={styles["bottomLeft"]}>
         <SyncIndicator />
+        <GateLoadCard />
+        <RailCargoRow />
+        <RadioChip />
         <SuitRow />
       </div>
       <div className={styles["bottomCenter"]}>
         <Prompt />
+        {guidance && <FirstNightGuide />}
         {guidance && <DotSubtitle />}
       </div>
       <div className={styles["bottomRight"]}>

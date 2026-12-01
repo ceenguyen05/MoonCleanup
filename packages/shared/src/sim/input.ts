@@ -20,6 +20,24 @@ import { RequestIdSchema } from "../ids";
 import type { RequestId } from "../ids";
 import type { Lumens } from "../units";
 import type { PurchaseRejectReason } from "../events/gameplay";
+import {
+  BuildFinishPayloadSchema,
+  BuildPlacePayloadSchema,
+  BuildReclaimPayloadSchema,
+  BuildRevertPayloadSchema,
+  BuildShiftPayloadSchema,
+  LogisticsPlacePayloadSchema,
+  LogisticsSetPayloadSchema,
+} from "./intents-v2";
+import type {
+  BuildFinishIntent,
+  BuildPlaceIntent,
+  BuildReclaimIntent,
+  BuildRevertIntent,
+  BuildShiftIntent,
+  LogisticsPlaceIntent,
+  LogisticsSetIntent,
+} from "./intents-v2";
 
 // ---- Buttons ------------------------------------------------------------------------------------------------------
 
@@ -111,7 +129,12 @@ export const INPUT_BUTTON_MEANING = {
   lampCycle: { onFoot: "Crown Lamp / Lowlight Visor / off", driver: "Running Lamps", passenger: null, build: null },
   holsterNext: { onFoot: "next tool slot", driver: "Wide Mouth cycle", passenger: null, build: "mode cycle" },
   holsterPrev: { onFoot: "previous tool slot", driver: null, passenger: null, build: null },
-  seatSwitch: { onFoot: null, driver: "load / unload pucks and stacks", passenger: "next seat", build: null },
+  seatSwitch: {
+    onFoot: "call out / send home your vehicle at a Motor Pool (edge)",
+    driver: "load / unload pucks and stacks",
+    passenger: "next seat",
+    build: null,
+  },
   laneLock: {
     onFoot: "Lane Lock toggle (locks the sweep angle)",
     driver: "Throttle Lock toggle",
@@ -239,13 +262,30 @@ export const SelectToolPayloadSchema = z.object({
 });
 
 /** Intent kinds the sim consumes. Same names as their control message ids. */
-export const CONTROL_INTENT_KINDS = ["purchase", "select_tool"] as const;
+export const CONTROL_INTENT_KINDS = [
+  "purchase",
+  "select_tool",
+  "logistics_place",
+  "logistics_set",
+  "build_place",
+  "build_shift",
+  "build_reclaim",
+  "build_finish",
+  "build_revert",
+] as const;
 export type ControlIntentKind = (typeof CONTROL_INTENT_KINDS)[number];
 
 /** A rare, validated request from a player to the sim (`RoomHost.sendIntent`, `RoomSim.applyIntent`). */
 export const ControlIntentSchema = z.discriminatedUnion("kind", [
   PurchasePayloadSchema.extend({ kind: z.literal("purchase") }),
   SelectToolPayloadSchema.extend({ kind: z.literal("select_tool") }),
+  LogisticsPlacePayloadSchema.extend({ kind: z.literal("logistics_place") }),
+  LogisticsSetPayloadSchema.extend({ kind: z.literal("logistics_set") }),
+  BuildPlacePayloadSchema.extend({ kind: z.literal("build_place") }),
+  BuildShiftPayloadSchema.extend({ kind: z.literal("build_shift") }),
+  BuildReclaimPayloadSchema.extend({ kind: z.literal("build_reclaim") }),
+  BuildFinishPayloadSchema.extend({ kind: z.literal("build_finish") }),
+  BuildRevertPayloadSchema.extend({ kind: z.literal("build_revert") }),
 ]);
 export interface PurchaseIntent {
   readonly kind: "purchase";
@@ -257,7 +297,18 @@ export interface SelectToolIntent {
   readonly kind: "select_tool";
   readonly slot: number;
 }
-export type ControlIntent = PurchaseIntent | SelectToolIntent;
+/** `logistics_place` and `logistics_set` are defined in intents-v2 (shapes of the sim's logistics intents) and promoted here. */
+/** The five `build_*` intents (W8 Assembly Gun) are promoted here too; they stay in `ControlIntentV2Added` (add, migrate, remove). */
+export type ControlIntent =
+  | PurchaseIntent
+  | SelectToolIntent
+  | LogisticsPlaceIntent
+  | LogisticsSetIntent
+  | BuildPlaceIntent
+  | BuildShiftIntent
+  | BuildReclaimIntent
+  | BuildFinishIntent
+  | BuildRevertIntent;
 
 /**
  * Synchronous outcome of `RoomSim.applyIntent` for a purchase. A server room turns it into `purchase_result`; both

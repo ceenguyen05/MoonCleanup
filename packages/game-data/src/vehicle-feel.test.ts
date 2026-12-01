@@ -25,12 +25,11 @@ describe("vehicle-feel table", () => {
     expect(t.tipS).toBe(2);
   });
 
-  it("Fast Tip reduces unload time without a vehicle trip-time effect at either level", () => {
+  it("Fast Tip carries reference-matched unload and trip-time multipliers (owner decision 2026-11-19)", () => {
     const line = loadGameData()["vehicle-upgrades"].lines.find((l) => l.id === "vehicle_upgrade.fast_tip")!;
-    const unload = line.levels.map((lv) => lv.effects.find((e) => "stat" in e && e.stat === "vehicleUnloadTimeMult"));
-    expect(unload.map((e) => (e && "value" in e ? e.value : null))).toEqual([0.6, 0.3]);
-    for (const level of line.levels) {
-      expect(level.effects.some((e) => "stat" in e && e.stat === "vehicleTripTimeMult")).toBe(false);
+    for (const stat of ["vehicleUnloadTimeMult", "vehicleTripTimeMult"]) {
+      const values = line.levels.map((lv) => lv.effects.find((e) => "stat" in e && e.stat === stat));
+      expect(values.map((e) => (e && "value" in e ? e.value : null))).toEqual([0.6, 0.3]);
     }
   });
 

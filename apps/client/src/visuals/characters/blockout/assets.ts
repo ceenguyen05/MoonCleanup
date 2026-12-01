@@ -24,12 +24,14 @@ export const DUSTER_ASSET_ID = "desk_duster_v0";
 export const CHARACTERS_BASE_URL = "/assets/characters/";
 export const TOOLS_BASE_URL = "/assets/tools/";
 export const SUIT_ASSET_ID = "custodian_suit";
-/** Tool asset ids by animation tool class (`TOOL_CLASS`: palm, blade, broom, bar). */
+/** Tool asset ids by animation tool class (`TOOL_CLASS`: palm, blade, broom, bar, comb, curtain). */
 export const TOOL_ASSET_IDS: ReadonlyMap<number, string> = new Map([
   [1, "desk_duster"],
   [2, "crescent_squeegee"],
   [3, "bristle_broom"],
   [4, "lane_broom"],
+  [5, "static_rake"],
+  [6, "ion_curtain"],
 ]);
 
 export interface AssetSocket {
@@ -197,22 +199,14 @@ export async function loadProductionAssets(
   renderer: Ktx2Renderer | null = null,
   fetchFn: typeof fetch = fetch,
 ): Promise<ProductionAssets> {
-  const [{ GLTFLoader }, { KTX2Loader }, { MeshoptDecoder }, basis] = await Promise.all([
+  const [{ GLTFLoader }, { GameKTX2Loader }, { MeshoptDecoder }] = await Promise.all([
     import("three/addons/loaders/GLTFLoader.js"),
-    import("three/addons/loaders/KTX2Loader.js"),
+    import("../../game-ktx2-loader"),
     import("three/addons/libs/meshopt_decoder.module.js"),
-    Promise.all([
-      import("three/examples/jsm/libs/basis/basis_transcoder.js?url"),
-      import("three/examples/jsm/libs/basis/basis_transcoder.wasm?url"),
-    ]),
   ]);
   const { LoadingManager } = await import("three/webgpu");
-  const [basisJs, basisWasm] = [basis[0].default, basis[1].default];
   const manager = new LoadingManager();
-  manager.setURLModifier((url) =>
-    url.endsWith("basis_transcoder.js") ? basisJs : url.endsWith("basis_transcoder.wasm") ? basisWasm : url,
-  );
-  const ktx = new KTX2Loader(manager).setTranscoderPath("/").setWorkerLimit(1);
+  const ktx = new GameKTX2Loader(manager).setWorkerLimit(1);
   if (renderer !== null) ktx.detectSupport(renderer);
   else
     ktx.workerConfig = {

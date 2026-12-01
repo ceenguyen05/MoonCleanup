@@ -13,7 +13,12 @@ import {
 import { encodeInput, type MutableInput } from "@moon-cleanup/protocol";
 import { loadGameData } from "@moon-cleanup/game-data";
 import { createPlotGrid, WorldDustLedger } from "@moon-cleanup/world";
-import { MoonRoomSim, SIM_CHECKPOINT_META_MAX_BYTES, createRoomDustLedger, type SimWorld } from "@moon-cleanup/sim";
+import {
+  MoonRoomSim,
+  SIM_CHECKPOINT_META_WIDE_MAX_BYTES,
+  createRoomDustLedger,
+  type SimWorld,
+} from "@moon-cleanup/sim";
 import { ROOM_SIM_META_MAX_BYTES } from "@moon-cleanup/db";
 import { describe, expect, it } from "vitest";
 import { ShiftCore, type ShiftSink } from "./shift-core";
@@ -292,10 +297,10 @@ describe("ShiftDustPersistence room header state", () => {
   });
 
   it("review N1: tools and suit gear bought survive a room restart through the sim META section", async () => {
-    expect(ROOM_SIM_META_MAX_BYTES).toBe(SIM_CHECKPOINT_META_MAX_BYTES); // the db bound mirrors the sim bound
+    expect(ROOM_SIM_META_MAX_BYTES).toBe(SIM_CHECKPOINT_META_WIDE_MAX_BYTES); // the db bound mirrors the sim bound
     const store = new MemoryShiftDustStore();
     const opts = { data, world, contractId: CONTRACT, shiftType: "private" as const, simTickHz: 20 };
-    const items = ["tool.crescent_squeegee", "gear.holster_rig"];
+    const items = ["tool.crescent_squeegee", "gear.ballast_soles"];
     const warnings: string[] = [];
     const logger = { warn: (_o: object, msg: string) => void warnings.push(msg) };
 
@@ -339,10 +344,11 @@ describe("ShiftDustPersistence room header state", () => {
 
     const second = await roomLifetime(); // everyone left, the room was disposed, the Holder rejoins
     expect(warnings).toEqual([]);
-    // Everything bought is still owned: re-buying is refused and costs nothing; the wallet is the one left after spending.
-    expect(second.results.map((x) => x?.ok)).toEqual([false, false]);
+    // Everything bought is still owned and nothing is charged twice. An owned cleaning tool that is not in the restored
+    // holster is handed back free (ok, 0 Lm: purchaseTool); the one-level suit gear is refused with max_level.
     const codes = second.results.map((x) => (x && !x.ok ? x.code : null));
-    expect(codes).toEqual(["already_owned", "max_level"]);
+    expect(codes).toEqual([null, "max_level"]);
+    expect(second.results[0]?.ok).toBe(true);
     expect(second.core.sim.wallet).toBe(100_000 - spent);
     expect(second.core.sim.tick).toBeGreaterThan(first.core.sim.tick); // the sun clock continues from the save
   });

@@ -20,6 +20,7 @@ import {
 } from "three/webgpu";
 import {
   INPUT_BUTTON_MASK,
+  STANDARD_GRID_PARAMS,
   type ClientModule,
   type FrameInfo,
   type ModuleContext,
@@ -27,7 +28,8 @@ import {
   type Unsubscribe,
 } from "@moon-cleanup/shared";
 import { yawFromCode } from "@moon-cleanup/protocol";
-import type { SimConfig, SimGround, VehicleTuning } from "@moon-cleanup/sim";
+import { createWorksiteGround, type SimConfig, type SimGround, type VehicleTuning } from "@moon-cleanup/sim";
+import { sharedPlotGrid } from "@moon-cleanup/world";
 import { VehicleDriveView } from "./vehicles/vehicle-drive";
 import { SeatedTrundle } from "./vehicles/seated-trundle";
 import { TrundlePredictor } from "./vehicles/trundle-predictor";
@@ -44,6 +46,7 @@ import {
 } from "./avatar/pose-source";
 import { SoloPredictor } from "./avatar/solo-predictor";
 import { CameraRig, TangentPlaneMapper, type RenderMapper } from "./camera/camera-rig";
+import { LandingDetector } from "./camera/landing-detector";
 
 /** What the module needs of an open online room (app/online-room.ts OnlineRoom satisfies it structurally). */
 export interface OnlineRoomLike extends InputSink {
@@ -52,6 +55,15 @@ export interface OnlineRoomLike extends InputSink {
 
 /** Flat ground (H = 0): the Solo worker's world until the terrain module hands it a height cube (app/solo-host.ts). */
 export const FLAT_GROUND: SimGround = { heightAtXYZ: () => 0 };
+
+let worksiteGround: SimGround | null = null;
+/**
+ * Flat worksite ground WITH the scatter obstacles (boulders, tors, crates): the Solo worker's and the server's flat world
+ * (sim-host/worker-core.ts, server createShiftWorld), so the predictors collide exactly like the authority. Built once.
+ */
+export function flatWorksiteGround(): SimGround {
+  return (worksiteGround ??= createWorksiteGround(sharedPlotGrid(STANDARD_GRID_PARAMS)));
+}
 
 export interface GameplayModuleOptions {
   /** Device events (default `window`); null = no DOM input (tests, capture lanes). */
@@ -111,6 +123,9 @@ export interface GameplayDebugHost {
 
 /** Re-centre the default floating origin once the avatar is this far from it (m). */
 const RECENTER_M = 1000;
+/** Vehicle landing shake (M4-25): none below this impact (m/s), full strength this much above it. */
+const VEHICLE_SHAKE_MIN_MPS = 1;
+const VEHICLE_SHAKE_SPAN_MPS = 3;
 
 export class GameplayModule implements ClientModule<RenderServices> {
   readonly id = "gameplay" as const;
@@ -125,11 +140,22 @@ export class GameplayModule implements ClientModule<RenderServices> {
   private useMix = false;
   private readonly mixEye = new Float64Array(3);
   private readonly mixFwd = new Float64Array(3);
+  /** Vehicle landings (free fall then touchdown of the driven point) for the camera impact shake (M4-25). */
+  private readonly vehicleLanding = new LandingDetector();
   private baseFov = 0;
   private fovTouched = false;
   readonly framePose: FrameAvatarSource;
   /** Solo predictor (null until the sim config is ready, or with `prediction: false`). */
   predictor: SoloPredictor | null = null;
+  /** Own slot browned out (worker's `suit.warning`), kept so a predictor created later starts at the right speed. */
+  private soloBrownout = false;
+  /** `cfg.suitPower.brownoutSpeedMult` of the Solo sim config (x1 until it loads, or with suit power off). */
+  private brownoutSpeedMult = 1;
+  /** Own board levels (last Solo shift state's `sharedUpgrades`) and Lope Training, kept for a later predictor. */
+  private soloUpgrades: Readonly<Record<string, number>> | null = null;
+  private soloLopeMult = 1;
+  /** `boardMoveSpeedMult` over a `sharedUpgrades` record (built with the predictor's lazy sim chunk). */
+  private moveSpeedOf: ((levels: Readonly<Record<string, number>>) => number) | null = null;
   private dom: DomInput | null = null;
   private pose: AvatarPoseSource;
   private onlineRoom: OnlineRoomLike | null = null;
@@ -197,6 +223,11 @@ export class GameplayModule implements ClientModule<RenderServices> {
       this.dom.attach();
       this.disposers.push(() => this.dom?.detach());
     }
+    // OS-level "reduce motion": no bob, landing dip, kick or camera glide (Settings can override via the rig).
+    const win0 = globalThis as { matchMedia?: (q: string) => { matches: boolean } };
+    if (typeof win0.matchMedia === "function") {
+      this.rig.settings.reducedMotion = win0.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    }
     const roots = ctx.services.get("sceneRoots");
     if (this.options.cameraControl !== false) this.camera = roots.camera;
     if (this.options.placeholder !== false) {
@@ -248,6 +279,19 @@ export class GameplayModule implements ClientModule<RenderServices> {
     this.rig.reset();
   }
 
+  /**
+   * View kick for presentation events (a stroke reversal, a hop thrust, a heavy pour): `pitchRad` + up, `yawRad` + right
+   * (small: a few hundredths of a radian). Visual only; never reaches the aim or the sim input.
+   */
+  kickCamera(pitchRad: number, yawRad: number): void {
+    this.rig.kick(pitchRad, yawRad);
+  }
+
+  /** Reduced motion on or off for the on-foot camera. */
+  setReducedMotion(on: boolean): void {
+    this.rig.settings.reducedMotion = on;
+  }
+
   /** Rebind from settings. */
   setBindings(table: BindingTable): void {
     this.input.setBindings(table);
@@ -263,7 +307,7 @@ export class GameplayModule implements ClientModule<RenderServices> {
     this.dom?.pollGamepads();
     const input = this.input;
     input.advance(clock);
-    for (let n = input.takeCameraToggles(); n > 0; n--) this.rig.mode = this.rig.mode === "first" ? "third" : "first";
+    for (let n = input.takeCameraToggles(); n > 0; n--) this.rig.toggleMode();
     const slot = input.takeSlot();
     if (slot >= 0) {
       this.host?.sendIntent({ kind: "select_tool", slot });
@@ -296,10 +340,22 @@ export class GameplayModule implements ClientModule<RenderServices> {
         this.feet[2]! += this.debugShift[2]!;
       }
       this.stats.posedFrames++;
+      this.rig.airborne = input.airborne;
+      this.rig.driving = this.drive.engaged;
       this.rig.update(this.feet, input, clock);
       this.useMix = false;
-      if (this.drive.engaged) this.updateDriveCamera(input, clock);
-      else if (this.fovTouched) this.restoreFov();
+      if (this.drive.engaged) {
+        // Hard vehicle landing: a small impact shake (presentation only; the rig drops it under reduced motion).
+        if (this.vehicleLanding.step(this.feet, clock)) {
+          const imp = this.vehicleLanding.impactMps[0]!;
+          if (imp >= VEHICLE_SHAKE_MIN_MPS)
+            this.rig.shake(0.3 + (0.7 * (imp - VEHICLE_SHAKE_MIN_MPS)) / VEHICLE_SHAKE_SPAN_MPS);
+        }
+        this.updateDriveCamera(input, clock);
+      } else {
+        this.vehicleLanding.reset();
+        if (this.fovTouched) this.restoreFov();
+      }
       input.toolParam = this.rig.toolParam;
       this.recenterIfFar(!this.hasPose);
       this.hasPose = true;
@@ -427,6 +483,21 @@ export class GameplayModule implements ClientModule<RenderServices> {
     return this.predictor ?? this.framePose;
   }
 
+  /** Solo predictor brownout speed from the own-slot `suit.warning` state (x1 exact when not browned out). */
+  private applySoloSuit(): void {
+    this.predictor?.setSuitSpeedMult(this.soloBrownout ? this.brownoutSpeedMult : 1);
+  }
+
+  /** Solo predictor board move speed and Lope Training (stepActor `mods.moveSpeedMult` / `mLope`); x1 until known. */
+  private applySoloMods(): void {
+    const p = this.predictor;
+    if (p === null) return;
+    const up = this.soloUpgrades;
+    const of = this.moveSpeedOf;
+    p.setMoveSpeedMult(up !== null && of !== null ? of(up) : 1);
+    p.setLopeSpeedMult(this.soloLopeMult);
+  }
+
   private checkOnline(): void {
     const slot = this.options.online;
     if (slot === undefined) return;
@@ -439,8 +510,14 @@ export class GameplayModule implements ClientModule<RenderServices> {
 
   private createPredictor(cfg: SimConfig, vehicleTuning: VehicleTuning | null): void {
     if (this.disposed || this.predictor !== null) return;
-    const ground = this.options.ground ?? FLAT_GROUND;
+    const ground = this.options.ground ?? flatWorksiteGround();
     this.predictor = new SoloPredictor(cfg, ground, this.now);
+    this.brownoutSpeedMult = cfg.suitPower?.brownoutSpeedMult ?? 1;
+    this.applySoloSuit();
+    this.applySoloMods();
+    // Third-person camera terrain and wall checks on the same ground and radius as the prediction.
+    this.rig.setGround(ground, cfg.moonRadiusM);
+    this.drive.camera.setGround(ground);
     // Same tuning, ground and config as the worker's vehicles; starts at once if already seated.
     if (vehicleTuning !== null) this.seated.attach(new TrundlePredictor(cfg, vehicleTuning, ground, this.now));
     this.framePose.selfListener = this.reconcileFn;
@@ -457,6 +534,9 @@ export class GameplayModule implements ClientModule<RenderServices> {
       .then(([sim, data]) => {
         const gameData = data.loadGameData();
         const cfg = sim.createSimConfig(gameData, { tickHz });
+        const board = new sim.PromotionsBoard(gameData);
+        const levels = new Uint8Array(board.count);
+        this.moveSpeedOf = (rec) => sim.boardMoveSpeedMult(board, sim.boardLevelsFromRecord(board, rec, levels));
         this.createPredictor(cfg, sim.resolveVehicleTuning(gameData, cfg));
       })
       .catch((error: unknown) => console.warn("[gameplay] Solo prediction unavailable:", error));
@@ -472,6 +552,11 @@ export class GameplayModule implements ClientModule<RenderServices> {
     this.seated.reset();
     this.framePose.attach(host);
     this.predictor?.reset();
+    this.soloBrownout = false;
+    this.soloUpgrades = null;
+    this.soloLopeMult = 1;
+    this.applySoloSuit();
+    this.applySoloMods();
     if (this.onlineRoom === null) this.pump.setSink(host);
     this.pump.setTickHz(host?.simTickHz ?? 20);
     this.hasPose = false;
@@ -483,6 +568,16 @@ export class GameplayModule implements ClientModule<RenderServices> {
       this.offEvents = host.onEvent((e) => {
         if (e.name === "vehicle.entered" && e.payload.actorSlot === 0) this.setDriving(true, e.payload.kindId);
         else if (e.name === "vehicle.exited" && e.payload.actorSlot === 0) this.setDriving(false, "");
+        // Own suit brownout (rare): the prediction walks at the worker's speed (stepActor `brownoutPick`).
+        else if (e.name === "suit.warning" && e.payload.actorSlot === 0 && e.payload.kind !== "low") {
+          this.soloBrownout = e.payload.kind === "brownout";
+          this.applySoloSuit();
+        }
+        // Own Lope Training (member Benefit): the prediction Lopes at the worker's speed (stepActor `mLope`).
+        else if (e.name === "member.modifiers_changed" && e.payload.actorSlot === 0) {
+          this.soloLopeMult = e.payload.modifiers.lopeSpeedMult;
+          this.applySoloMods();
+        }
         this.seated.onEvent(e);
       });
     }
@@ -492,6 +587,9 @@ export class GameplayModule implements ClientModule<RenderServices> {
       if (host.kind !== "local") return;
       const me = state.players.find((p) => p.slot === 0);
       if (me !== undefined) this.predictor?.setTool(me.equippedTool);
+      // Board ground speed (Cadence, Second Wind): stepActor `mods.moveSpeedMult` from the shared node levels.
+      this.soloUpgrades = state.sharedUpgrades;
+      this.applySoloMods();
       this.seated.onShiftState(state);
     });
   }
@@ -513,8 +611,10 @@ export class GameplayModule implements ClientModule<RenderServices> {
     const m = this.mapper;
     const r = this.r;
     m.point(this.useMix ? this.mixEye : rig.eye, 0, r, 0);
-    m.direction(this.useMix ? this.mixFwd : rig.forward, 0, r, 3);
-    m.direction(rig.up, 0, r, 6);
+    // Lean and impact shake ride on the final view axes only (aim, heading and feet keep the live look).
+    rig.applyView(this.useMix ? this.mixFwd : rig.forward);
+    m.direction(rig.viewForward, 0, r, 3);
+    m.direction(rig.viewUp, 0, r, 6);
     const cam = this.camera;
     if (cam !== null) {
       cam.position.set(r[0]!, r[1]!, r[2]!);

@@ -56,9 +56,13 @@ def rounded_path(points, radius, steps):
 
 
 class Kit:
-    def __init__(self, sheet, lod, density=320.0, v_bands=0.0):
+    def __init__(self, sheet, lod, density=320.0, v_bands=0.0, ao_step=None):
         self.sheet = sheet
         self.detail = DETAIL[lod]
+        # ao_step: spacing (m) of the vertex-AO loops that `greebles` levels cut along long boxes and tubes. None keeps
+        # the defaults (0.45 m boxes, 0.5 m tubes) so existing assets rebuild unchanged; very long parts (the 60 m
+        # Railshot rail) pass a coarser step to stay inside their triangle budget.
+        self.ao_step = ao_step
         self.density = density  # px per metre along U
         # v_bands (M1-W5-T03): target V density as a fraction of the U density. A box face wider than its strip can
         # carry at that density is cut into equal bands, each mapped onto the whole strip (reads as plank / panel
@@ -185,7 +189,7 @@ class Kit:
             )
         # Extra loops along the long axis give the vertex-AO bake something to interpolate between.
         long_axis = max(range(3), key=lambda k: size[k])
-        cuts = int(size[long_axis] / 0.45) if self.detail["greebles"] else 0
+        cuts = int(size[long_axis] / (self.ao_step or 0.45)) if self.detail["greebles"] else 0
         for k in range(1, cuts + 1):
             position = [0.0, 0.0, 0.0]
             position[long_axis] = -size[long_axis] * 0.5 + size[long_axis] * k / (cuts + 1)
@@ -242,7 +246,7 @@ class Kit:
         coarse = rounded_path(points, corner, self.detail["arc"])
         path = [coarse[0]]
         for point in coarse[1:]:  # split long straight runs (vertex-AO resolution); LOD2 keeps them whole
-            pieces = int((point - path[-1]).length / 0.5) + 1 if self.detail["greebles"] else 1
+            pieces = int((point - path[-1]).length / (self.ao_step or 0.5)) + 1 if self.detail["greebles"] else 1
             start = path[-1]
             for k in range(1, pieces + 1):
                 path.append(start.lerp(point, k / pieces))

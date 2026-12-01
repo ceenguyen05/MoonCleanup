@@ -1,4 +1,4 @@
-// @contract ids/ids v1
+// @contract ids/ids v1.1
 // @consumers every package and app that names a player, Contract, plot, entity or request (apps/server/src/{api,net,
 //   persistence}, apps/client/src/{net,sim-host,gameplay}, packages/{sim,protocol,db}, tools/bots)
 //
@@ -55,3 +55,37 @@ export const EntityIdSchema = z
   .min(0)
   .max(ENTITY_ID_MAX)
   .transform((value) => value as EntityId);
+
+// ---- v1.1 (M2-W0-T01, additive): v1.0 world-object identifiers -----------------------------------------------------
+
+/** Identifier of a placed structure (build piece instance), u32 (netcode.md section 4.2 STRUCTURES_CHUNK). */
+export type StructureId = Brand<number, "StructureId">;
+
+/** Identifier of a Glide Rail segment, u16 (netcode.md section 4.2 Events: `railSegmentId`). */
+export type RailSegmentId = Brand<number, "RailSegmentId">;
+
+/** Identifier of a connected power grid (a set of power nodes and consumers), u16. Recomputed by the sim on change. */
+export type PowerGridId = Brand<number, "PowerGridId">;
+
+/** Largest StructureId (u32). */
+export const STRUCTURE_ID_MAX = 0xffff_ffff;
+/** Largest RailSegmentId (u16). */
+export const RAIL_SEGMENT_ID_MAX = 0xffff;
+/** Largest PowerGridId (u16). */
+export const POWER_GRID_ID_MAX = 0xffff;
+
+export const StructureIdSchema = z
+  .int()
+  .min(0)
+  .max(STRUCTURE_ID_MAX)
+  .transform((value) => value as StructureId);
+export const RailSegmentIdSchema = z
+  .int()
+  .min(0)
+  .max(RAIL_SEGMENT_ID_MAX)
+  .transform((value) => value as RailSegmentId);
+export const PowerGridIdSchema = z
+  .int()
+  .min(0)
+  .max(POWER_GRID_ID_MAX)
+  .transform((value) => value as PowerGridId);

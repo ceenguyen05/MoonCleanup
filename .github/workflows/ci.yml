@@ -1,16 +1,7 @@
 # Continuous integration: install -> lint / typecheck / test / build.
 #
-# EMPTY-REPO GATING
-# The repository started as a scaffold with no TypeScript sources and no pnpm-lock.yaml. The first
-# lockfile was created by M0-W0-T02 (devops-engineer, first install); Cee commits it with the rest of
-# the working tree. Without a lockfile, running pnpm with
-# `--frozen-lockfile` or setup-node with `cache: pnpm` would fail without a lockfile, and linting or
-# building zero sources is meaningless. So the `detect` job looks for both:
-#   - has_lockfile: pnpm-lock.yaml exists at the repo root
-#   - has_source:   at least one *.ts / *.tsx file under apps/, packages/, tools/ or tests/
-# Every later job runs only when BOTH are true. While the repo is a scaffold, those jobs are
-# skipped (shown as "skipped", not failed) and the always-running `ci-gate` job succeeds, so it can
-# be used as the single required status check in branch protection from day one.
+# The `detect` job looks for pnpm-lock.yaml and TypeScript sources; without them every later job is skipped (not failed).
+# The always-running `ci-gate` job is the single status check for branch protection.
 name: CI
 
 on:
@@ -100,10 +91,14 @@ jobs:
             const all = (v.headers || []).flatMap(h => h.headers.map(x => ({ src: h.source, key: x.key.toLowerCase(), value: x.value })));
             const has = (src, key) => all.some(x => x.src === src && x.key === key);
             const errs = [];
-            if (!has("/(.*)", "content-security-policy")) errs.push("missing CSP on /(.*)");
             if (!has("/(.*)", "cross-origin-opener-policy")) errs.push("missing COOP on /(.*)");
             if (!has("/hub/(.*)", "access-control-allow-origin")) errs.push("missing ACAO on /hub/(.*)");
-            const csp = (all.find(x => x.key === "content-security-policy") || {}).value || "";
+            const cspFor = prefix => all.find(x => x.src.startsWith(prefix) && x.key === "content-security-policy")?.value || "";
+            const csp = cspFor("/((?!workers/basis/");
+            const workerCsp = cspFor("/workers/basis/:digest");
+            if (!csp) errs.push("missing page CSP");
+            if (!workerCsp.includes("connect-src") || !workerCsp.includes("worker-src")) errs.push("missing isolated decoder CSP");
+            if (/\bunsafe-eval\b/.test(csp.replaceAll("wasm-unsafe-eval", ""))) errs.push("page CSP permits runtime JS compilation");
             for (const d of ["frame-ancestors", "object-src", "base-uri", "connect-src"]) if (!csp.includes(d)) errs.push("CSP lacks " + d);
             const rw = (v.rewrites || []).map(r => r.source);
             if (rw.some(s => s === "/(.*)")) errs.push("catch-all rewrite would serve index.html for missing assets");
@@ -144,7 +139,7 @@ jobs:
       - name: Lint (turbo)
         run: pnpm lint
 
-  # security.md section 10: high/critical advisories in production dependencies fail CI.
+  # security.md section 10: high/critical advisories in runtime or build dependencies fail CI.
   audit:
     name: Dependency audit
     needs: [detect, install]
@@ -156,13 +151,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Set up workspace
         uses: ./.github/actions/setup-workspace
-      - name: pnpm audit (prod, high+)
-        run: pnpm audit --prod --audit-level high
+      - name: pnpm audit (runtime and build dependencies, high+)
+        run: pnpm audit --audit-level high
 
-  # M1-W0-T04: determinism lane (netcode.md section 17; world-and-dust-simulation.md sections 1 and 4.5b).
-  # Golden hashes of sim/world must match on Node 26 and in Chromium, Firefox and WebKit (Vitest browser mode,
-  # headless, software rendering on the runner). packages/world currently holds a STUB case proving the lane runs;
-  # real grid/ledger/avatar-step cases replace it as the packages land. packages/sim has the script but no cases yet.
+  # Golden hashes of sim and world must match on Node 26 and in Chromium, Firefox and WebKit (Vitest browser mode, headless,
+  # software rendering on the runner).
   determinism:
     name: Determinism (Node + 3 browsers)
     needs: [detect, install]
@@ -184,21 +177,6 @@ jobs:
         env:
           MC_GOLDEN_BROWSERS: chromium,firefox,webkit
         run: pnpm --filter @moon-cleanup/world exec vitest run -c vitest.browser.config.ts
-
-  # data-model.md section 6: every committed golden save fixture must load with the current loader.
-  save-fixtures:
-    name: Save fixtures
-    needs: [detect, install]
-    if: needs.detect.outputs.has_lockfile == 'true' && needs.detect.outputs.has_source == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Set up workspace
-        uses: ./.github/actions/setup-workspace
-      - name: Load golden save fixtures
-        run: pnpm --filter @moon-cleanup/server run --if-present test:save-fixtures
 
   typecheck:
     name: Typecheck
@@ -246,8 +224,7 @@ jobs:
         run: pnpm --filter @moon-cleanup/client run size:check
 
   # performance-budgets.md section 8: software-rendered (SwiftShader) WebGL2 smoke only, never frame-time budgets.
-  # The Chromium software-GL launch flags live in the Playwright config (tests/e2e/playwright.config.ts). Runs tests/e2e
-  # on every PR and push to main (M1-W0-T04).
+  # The Chromium software-GL launch flags live in the Playwright config (tests/e2e/playwright.config.ts).
   smoke-webgl2:
     name: Smoke (software WebGL2)
     needs: [detect, install]

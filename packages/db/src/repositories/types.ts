@@ -62,6 +62,11 @@ export interface Profile {
   readonly lifetimePlotsPolished: number;
   readonly cosmeticsOwned: readonly string[];
   readonly equippedCosmetics: Readonly<Record<string, string>>;
+  /**
+   * Custom-progression `ProfileMeta` as stored (JSON object; shared `ProfileMetaSchema` parses it and fills defaults).
+   * Absent until the first `patchProfileMeta`. Not covered by `version` (written by rooms, never by `PATCH /v1/me`).
+   */
+  readonly meta?: Readonly<Record<string, unknown>>;
   readonly version: number;
 }
 
@@ -90,6 +95,12 @@ export interface AccountRepository {
   recover(input: RecoverInput): Promise<{ readonly playerId: string; readonly displayName: string } | null>;
   getProfile(playerId: string): Promise<Profile | null>;
   updateProfile(playerId: string, patch: ProfilePatch): Promise<ProfilePatchResult>;
+  /**
+   * Merges `patch` (top-level keys, e.g. `lockerOwned`, `lockerEquipped`, `commendationsBalance`, `endingSeen`) into the
+   * stored `ProfileMeta` JSON of the player; keys not in `patch` are untouched. Does not bump `version`. False when the
+   * profile does not exist. Called by the shift room (Locker, ending), never on the tick path.
+   */
+  patchProfileMeta(playerId: string, patch: Readonly<Record<string, unknown>>): Promise<boolean>;
   /** Bumps `last_seen_at` at most once per hour per player (no write churn). */
   touchPlayer(playerId: string): Promise<void>;
   /** Deletes refresh tokens that expired, or were revoked or replaced more than 7 days ago. Returns rows removed. */
@@ -218,7 +229,67 @@ export interface ContractRepository {
     readonly newCode: string;
   }): Promise<RotateInviteResult>;
   listMembers(contractId: string, requesterId: string): Promise<ListMembersResult>;
+  /**
+   * Persists an in-room appointment (the Holder appoints Supervisors). Only an active member whose stored role is
+   * `staff` or `supervisor` changes, and only between those two: a Holder row is never touched and a Temp has no row.
+   * The room has already authorised the actor; this method is the storage half only.
+   */
+  setMemberRole(input: {
+    readonly contractId: string;
+    readonly playerId: string;
+    readonly role: "staff" | "supervisor";
+  }): Promise<SetMemberRoleResult>;
+  /**
+   * Sets a Contract's status to `fulfilled`. `false` when it does not exist or is deleted. Do NOT call it before
+   * `renewContract`: that call archives the old Contract itself and refuses one that is already `fulfilled`.
+   */
+  markContractFulfilled(contractId: string): Promise<boolean>;
+  /**
+   * Adds `playerId` to the Contract with `role` (idempotent: an existing row is left untouched). Does not enforce the
+   * room cap or touch bans; used by Renewal to move a room's members to the successor Contract.
+   */
+  addMemberToContract(contractId: string, playerId: string, role: ContractRoleName): Promise<AddMemberResult>;
+  /**
+   * Renewal (one transaction): the old Contract becomes `fulfilled`; a successor Contract is created with the same owner,
+   * shift type, size and grid, a fresh `seed`, the next name (`nextRenewalName`) and `inviteCode` (null for Solo); every
+   * active member of the old Contract is copied with the same role. Does NOT count against the owned quota, so it
+   * works once per Contract: a Contract that is not `active` (already renewed, or deleted) answers `not_found`.
+   */
+  renewContract(input: RenewContractInput): Promise<RenewContractResult>;
 }
+
+export type AddMemberResult =
+  { readonly kind: "added" } | { readonly kind: "existing" } | { readonly kind: "not_found" };
+
+export interface RenewContractInput {
+  readonly oldContractId: string;
+  /** Id of the successor Contract. */
+  readonly newContractId: string;
+  /** Unsigned 64-bit seed of the successor, decimal string. */
+  readonly seed: string;
+  /** Fresh invite code when the old Contract is private; ignored for Solo. */
+  readonly inviteCode: string | null;
+}
+
+export type RenewContractResult =
+  | {
+      readonly kind: "renewed";
+      /** The successor as seen by its Holder (the old Holder). */
+      readonly contract: ContractView;
+      /** Members moved to the successor (the Holder included). */
+      readonly members: readonly { readonly playerId: string; readonly role: ContractRoleName }[];
+    }
+  | { readonly kind: "not_found" }
+  | { readonly kind: "invite_code_taken" };
+
+export type SetMemberRoleResult =
+  | { readonly kind: "updated" }
+  /** Already that role. */
+  | { readonly kind: "unchanged" }
+  /** No such member row (a Temp, or a left / deleted Contract). */
+  | { readonly kind: "not_found" }
+  /** Holder, Temp or banned row: the role is not changeable here. */
+  | { readonly kind: "not_changeable" };
 
 // ---- Saves (data-model.md sections 3.7, 3.7b, 3.7c) ---------------------------------------------------------------------
 

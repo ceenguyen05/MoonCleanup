@@ -1,6 +1,6 @@
 # assets/models
 
-**Owner role:** `technical-artist`
+**Owner role:** `art`
 
 ## What goes here
 

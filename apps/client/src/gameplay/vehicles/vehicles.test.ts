@@ -99,6 +99,23 @@ describe("driving context", () => {
 });
 
 describe("vehicle chase camera", () => {
+  test("reversing sweeps continuously to the opposite heading at different frame rates", () => {
+    const swing = (dt: number) => {
+      const rig = new VehicleCameraRig();
+      const v = vehicle();
+      v.speed = 2;
+      rig.setActive(true);
+      rig.update(v, null, { dt });
+      const start = Array.from(rig.forward);
+      v.speed = -2;
+      for (let k = 0; k < Math.round(0.1 / dt); k++) rig.update(v, null, { dt });
+      const dot = start.reduce((sum, x, i) => sum + x * rig.forward[i]!, 0);
+      expect(dot).toBeLessThan(0);
+      expect(dot).toBeGreaterThan(-0.7);
+      return dot;
+    };
+    expect(swing(1 / 30)).toBeCloseTo(swing(1 / 120), 8);
+  });
   test("FOV: base 60, speed term above 5 m/s, boost kick, total capped at +10; reduced motion has none", () => {
     const rig = new VehicleCameraRig();
     const v = vehicle();

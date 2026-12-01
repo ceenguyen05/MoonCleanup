@@ -183,11 +183,126 @@ function nightMelody(): Float32Array {
   return out;
 }
 
-export type MusicLayer = "pulse" | "melody";
+/** Convoy drive stem (day set, 100 BPM grid): a steady low ostinato with soft sixteenth ticks, "the road goes on". */
+function dayDrive(transpose = 0, seed = 0xc0a7): Float32Array {
+  const sr = MUSIC_RATE;
+  const beat = 60 / DAY_TIMING.bpm;
+  const out = allocPcm((DAY_TIMING.beats * 60) / DAY_TIMING.bpm, sr);
+  const rng = mulberry32(seed);
+  const motif = [48, 55, 59, 55, 52, 55, 59, 64].map((n) => n + transpose); // C lydian-ish eighth ostinato
+  for (let e = 0; e < DAY_TIMING.beats * 2 - 1; e++) {
+    const t = (e * beat) / 2;
+    const n = motif[e % motif.length] ?? 48;
+    addTone(out, sr, t, 0.26, mtof(n - 12), { gain: 0.34, decay: 0.12, harmonics: [1, 0.5, 0.15], attack: 0.006 });
+    if (e % 2 === 0) addTone(out, sr, t, 0.2, mtof(n + 12), { gain: 0.1, decay: 0.07, attack: 0.003 });
+  }
+  for (let s = 0; s < DAY_TIMING.beats * 4 - 1; s++)
+    addNoise(out, sr, rng, (s * beat) / 4, 0.02, { gain: s % 4 === 0 ? 0.07 : 0.04, hpHz: 7000, decay: 0.006 });
+  fadeEdges(out, sr, 1, 6);
+  normalize(out, 0.45);
+  return out;
+}
 
-/** The L1/L2 buffer of a set, or null when the set has none (bridge, menu, hold). */
+/** Night air stem (76 BPM grid): a slow, soft swell of the night chord, two long breaths over the 16-beat loop. */
+function nightAir(): Float32Array {
+  const sr = MUSIC_RATE;
+  const beat = 60 / NIGHT_TIMING.bpm;
+  const out = allocPcm((NIGHT_TIMING.beats * 60) / NIGHT_TIMING.bpm, sr);
+  const chords = [
+    [57, 64, 67, 72],
+    [53, 60, 64, 69],
+  ] as const;
+  chords.forEach((chord, i) =>
+    chord.forEach((n, v) =>
+      addTone(out, sr, i * 8 * beat + v * 0.15, 7.2 * beat, mtof(n), {
+        gain: 0.2,
+        attack: 1.8,
+        decay: 2.4,
+        harmonics: [1, 0.12],
+      }),
+    ),
+  );
+  fadeEdges(out, sr, 1, 6);
+  normalize(out, 0.32);
+  return out;
+}
+
+/** Menu air stem (100 BPM grid): a calm, sparse arpeggio over the menu chord, one soft note every half beat or so. */
+function menuAir(): Float32Array {
+  const sr = MUSIC_RATE;
+  const beat = 60 / DAY_TIMING.bpm;
+  const out = allocPcm((DAY_TIMING.beats * 60) / DAY_TIMING.bpm, sr);
+  const arp = [64, 71, 76, 71, 67, 71, 79, 71]; // E4 B4 E5 ... over C lydian-ish menu chord
+  for (let i = 0; i < 16; i++) {
+    const n = arp[i % arp.length] ?? 64;
+    addTone(out, sr, i * beat, 1.1, mtof(n), {
+      gain: i % 4 === 0 ? 0.32 : 0.22,
+      decay: 0.28,
+      harmonics: [1, 0.25, 0.06],
+      attack: 0.004,
+    });
+  }
+  fadeEdges(out, sr, 1, 6);
+  normalize(out, 0.34);
+  return out;
+}
+
+/** Review/ending stem (bridge set, 2.4 s bars): slow bell chords and a soft timpani swell, a little triumph. */
+function bridgeReview(): Float32Array {
+  const sr = MUSIC_RATE;
+  const beat = 0.6;
+  const out = allocPcm(16 * beat, sr);
+  const chords = [
+    [62, 66, 69, 74],
+    [59, 62, 66, 71],
+    [67, 71, 74, 79],
+    [62, 66, 69, 78],
+  ] as const;
+  chords.forEach((chord, bar) => {
+    const t = bar * 4 * beat;
+    chord.forEach((n, i) =>
+      addTone(out, sr, t + i * 0.09, 2.0, mtof(n), {
+        gain: 0.26,
+        decay: 0.7,
+        harmonics: [1, 0.25, 0.08],
+        attack: 0.004,
+      }),
+    );
+    addTone(out, sr, t, 1.4, mtof(chord[0] - 24), { gain: 0.5, decay: 0.45, attack: 0.02 });
+  });
+  fadeEdges(out, sr, 1, 6);
+  normalize(out, 0.42);
+  return out;
+}
+
+export type MusicLayer = "pulse" | "melody" | "drive" | "review" | "air";
+
+/** The layer buffer of a set, or null when the set has none for it. */
 export function renderLayer(set: MusicSet, layer: MusicLayer): Float32Array | null {
-  if (set === "day") return layer === "pulse" ? dayPulse() : dayMelody();
-  if (set === "night") return layer === "pulse" ? nightPulse() : nightMelody();
+  if (set === "day") {
+    if (layer === "pulse") return dayPulse();
+    if (layer === "melody") return dayMelody();
+    if (layer === "drive") return dayDrive();
+    return null;
+  }
+  if (set === "night") {
+    if (layer === "air") return nightAir();
+    return layer === "pulse" ? nightPulse() : layer === "melody" ? nightMelody() : null;
+  }
+  if (set === "bridge") {
+    if (layer === "review") return bridgeReview();
+    if (layer === "drive") return dayDrive(2, 0xd05e); // dusk/dawn convoy stem, a tone up to sit on the Dsus bed
+    return null;
+  }
+  if (set === "menu" && layer === "air") return menuAir();
   return null;
 }
+
+/** Layers each set carries, in request order. */
+export const SET_LAYERS: Readonly<Record<MusicSet, readonly MusicLayer[]>> = {
+  day: ["pulse", "melody", "drive"],
+  night: ["pulse", "melody", "air"],
+  bridge: ["review", "drive"],
+  menu: ["air"],
+  hold: [],
+};

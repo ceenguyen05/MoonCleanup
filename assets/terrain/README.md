@@ -1,6 +1,6 @@
 # assets/terrain
 
-**Owner role:** `terrain-dust-engineer`
+**Owner role:** `terrain`
 
 ## What goes here
 

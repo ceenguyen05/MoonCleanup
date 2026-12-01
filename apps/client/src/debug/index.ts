@@ -1,4 +1,4 @@
-// Public surface of the debug module (performance-profiler). The composition root imports `DebugModule` from here.
+// Public surface of the debug module (profiling). The composition root imports `DebugModule` from here.
 
 export { DebugModule, type DebugHookTarget, type DebugModuleOptions, type StepTimeSource } from "./module";
 export { HUD_ELEMENT_ID, HUD_REFRESH_HZ, formatHudText, PerfHud } from "./hud";

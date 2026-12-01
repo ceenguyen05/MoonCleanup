@@ -58,7 +58,8 @@ export class InstancedSet {
     this.mesh.castShadow = options.castShadow ?? false;
     this.mesh.receiveShadow = options.receiveShadow ?? false;
     // Static populations are culled per mesh by bounds the caller computes once (`computeBounds`).
-    this.mesh.instanceMatrix.setUsage(35048); // DynamicDrawUsage: matrices may be rewritten every frame
+    // Static draw usage (perf pass 2026-11-20): three r187 re-uploads a DynamicDrawUsage attribute on every render call
+    // (main + shadow passes). `setMatrixAt` + `commit` flag every write, so a version bump is enough.
     if (options.instanceColors === true) this.mesh.setColorAt(0, new Color(1, 1, 1));
   }
 

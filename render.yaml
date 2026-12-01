@@ -51,10 +51,9 @@ services:
         generateValue: true
       - key: REFRESH_TOKEN_PEPPER
         generateValue: true
-      # PLACEHOLDER origin: replace with the real Vercel production origin (no path, no trailing slash) after the
-      # first Vercel deploy, here and in the Render dashboard (docs/HOSTING_GUIDE.md section 4).
+      # Set this in Render to the exact HTTPS origin of the Vercel project you control.
       - key: ALLOWED_ORIGINS
-        value: https://cleanthemoon.vercel.app
+        sync: false
       - key: SENTRY_DSN
         sync: false
       - key: LOG_LEVEL

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "rationale": {
+    "coordinates": "Real selenographic latitude/longitude (east positive) of each feature in collectibles.json, so the Survey Globe reads like a real Moon map. Peary and Shackleton are pulled to 84.5 deg (~190 m) so they clear the polar outpost pads and no-build rings.",
+    "scan": "Scan from within 30 m for 3 s: far enough to stand on a rim lip, long enough to feel deliberate; reward stays in collectibles.json (4,000 LM + 2 Commendations + 100 XP).",
+    "bake": "The terrain bake stamps a matching feature (rim, peak, rille) at each site; snapRadiusM lets the sim slide the marker to the baked crest."
+  },
+  "scanRadiusM": 30,
+  "scanS": 3,
+  "snapRadiusM": 60,
+  "sites": [
+    { "id": "survey.peary_rim", "latDeg": 84.5, "lonDeg": 33, "feature": "rim" },
+    { "id": "survey.shackleton_rim", "latDeg": -84.5, "lonDeg": 130, "feature": "rim" },
+    { "id": "survey.tycho_central_peak", "latDeg": -43.3, "lonDeg": -11.2, "feature": "central_peak" },
+    { "id": "survey.copernicus_central_peaks", "latDeg": 9.6, "lonDeg": -20.1, "feature": "central_peak" },
+    { "id": "survey.kepler", "latDeg": 8.1, "lonDeg": -38, "feature": "crater" },
+    { "id": "survey.aristarchus", "latDeg": 23.7, "lonDeg": -47.4, "feature": "crater" },
+    { "id": "survey.plato_floor", "latDeg": 51.6, "lonDeg": -9.4, "feature": "floor" },
+    { "id": "survey.clavius", "latDeg": -58.4, "lonDeg": -14.4, "feature": "crater" },
+    { "id": "survey.theophilus_central_peak", "latDeg": -11.4, "lonDeg": 26.4, "feature": "central_peak" },
+    { "id": "survey.eratosthenes", "latDeg": 14.5, "lonDeg": -11.3, "feature": "crater" },
+    { "id": "survey.archimedes", "latDeg": 29.7, "lonDeg": -4, "feature": "floor" },
+    { "id": "survey.ptolemaeus", "latDeg": -9.3, "lonDeg": -1.9, "feature": "floor" },
+    { "id": "survey.alphonsus", "latDeg": -13.4, "lonDeg": -3.2, "feature": "crater" },
+    { "id": "survey.arzachel", "latDeg": -18.2, "lonDeg": -1.9, "feature": "crater" },
+    { "id": "survey.grimaldi", "latDeg": -5.2, "lonDeg": -68.6, "feature": "floor" },
+    { "id": "survey.langrenus", "latDeg": -8.9, "lonDeg": 61.1, "feature": "crater" },
+    { "id": "survey.petavius_rille", "latDeg": -25.1, "lonDeg": 60.4, "feature": "rille" },
+    { "id": "survey.gassendi", "latDeg": -17.6, "lonDeg": -40.1, "feature": "crater" },
+    { "id": "survey.schickard", "latDeg": -44.3, "lonDeg": -55.3, "feature": "floor" },
+    { "id": "survey.posidonius", "latDeg": 31.8, "lonDeg": 29.9, "feature": "crater" },
+    { "id": "survey.hadley_rille", "latDeg": 26.1, "lonDeg": 3.6, "feature": "rille" },
+    { "id": "survey.vallis_schroteri", "latDeg": 26.2, "lonDeg": -51, "feature": "rille" },
+    { "id": "survey.mons_piton", "latDeg": 40.6, "lonDeg": -1.1, "feature": "mountain" },
+    { "id": "survey.mons_pico", "latDeg": 45.7, "lonDeg": -8.9, "feature": "mountain" }
+  ]
+}

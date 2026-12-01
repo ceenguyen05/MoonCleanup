@@ -1,14 +1,15 @@
-// Backdrop of the sky (REFERENCE mode, M0-W3-T03b): a night-blue space gradient with a soft horizon glow, a faint warm lift
-// toward the sun and a nebula-tinted star band, drawn first behind stars, Earth and sun. It is a stylised "readable space"
-// backdrop (reference mood: blue nebula-tinted sky), not atmosphere: nothing here scatters light onto the ground and nothing
-// is fogged. The values are display-relative scene-linear (the buffer is pre-exposed), so they do not follow the EV100.
+// Backdrop of the sky: the airless lunar sky, i.e. near-black space (sky/look pass 2026-11-19, physically faithful: black
+// sky, crisp pinpoint stars, a crisp sun and Earth, no atmosphere). It used to be a navy "readable space" gradient with a
+// nebula band; that read as an atmosphere. What is left is a whisper of lift at the horizon (so the skyline separates from
+// pure black on a dark monitor), a very faint Milky Way and a tight, faint glare ring around the sun (lens, not air).
+// Nothing here scatters light onto the ground and nothing is fogged. The values are display-relative scene-linear (the
+// buffer is pre-exposed), so they do not follow the EV100.
 //
 // Cost (M0-W3-T08): the dome covers every pixel of the frame before the ground is drawn over it. The static part of the look
-// (vertical gradient + nebula = 7 octaves of 3D fractal noise) is therefore BAKED once per renderer into a small half-float
-// equirect texture of the upper hemisphere (`bake`), and the per-pixel work is one texture fetch plus the analytic sun glow
-// (the only term that moves). The bake renders the very same node graph, so the look is the procedural one resampled at
-// 0.35 degrees per texel. `mode: "procedural"` (`?skydome=procedural`) keeps the per-pixel path for A/B; it is also what is
-// shown until a renderer has been bound, and the fallback when the bake fails.
+// (vertical gradient + Milky Way noise) is therefore BAKED once per renderer into a small half-float equirect texture of the
+// upper hemisphere (`bake`), and the per-pixel work is one texture fetch plus the analytic sun glare (the only term that
+// moves). `mode: "procedural"` (`?skydome=procedural`) keeps the per-pixel path for A/B; it is also what is shown until a
+// renderer has been bound, and the fallback when the bake fails.
 
 import {
   Fn,
@@ -50,11 +51,35 @@ import {
 import type { SkyDomeMode } from "../look-knobs";
 
 /** Scene-linear colour stops (display-relative). Tunable: see the T03b report for the measured codes. */
-export const SKY_ZENITH = [0.0016, 0.0032, 0.0105] as const;
-export const SKY_MID = [0.006, 0.0095, 0.026] as const;
-export const SKY_HORIZON = [0.036, 0.046, 0.088] as const;
-export const SKY_SUN_GLOW = [0.15, 0.078, 0.04] as const;
-export const SKY_NEBULA = [0.018, 0.012, 0.04] as const;
+export const SKY_ZENITH = [0.003, 0.005, 0.015] as const;
+export const SKY_MID = [0.009, 0.014, 0.038] as const;
+export const SKY_HORIZON = [0.032, 0.038, 0.092] as const;
+/** Glare around the sun: lens glare (no air), so it is tight and faint. */
+export const SKY_SUN_GLOW = [0.02, 0.016, 0.012] as const;
+/** Nebula band strength: 0 on the airless sky (kept as a knob; any non-zero value is baked, no per-frame cost). */
+export const SKY_NEBULA = [0, 0, 0] as const;
+
+/**
+ * Milky Way band (VT-M3-02): self-authored from noise, no catalogue data (no Gaia). A great circle (the galactic plane) with a
+ * brighter bulge toward one longitude, a dark dust rift along its spine and fine star-cloud grain. Scene-linear,
+ * display-relative like the rest of the backdrop and baked with it (no per-frame cost); kept under the horizon band.
+ */
+export const MILKY_WAY = {
+  enabled: true,
+  /** Peak colours: warm core, cool edge. */
+  core: [0.018, 0.014, 0.032],
+  edge: [0.007, 0.016, 0.031],
+  /** Half-width controls (larger = narrower): halo and core ridge of the band. */
+  haloSharpness: 14,
+  coreSharpness: 95,
+  /** Rift strength along the band's spine (0..1). */
+  riftDepth: 0.62,
+  /** Star-cloud grain amount (0..1). */
+  grain: 0.55,
+} as const;
+
+/** Warm sunrise tint of the sun glow (thermal-glint hour, VT-M3-09): the gold of the first low light, at full envelope. */
+export const SKY_SUNRISE_GLINT = [0.03, 0.016, 0.006] as const;
 
 const UP = new Vector3(0, 1, 0);
 
@@ -71,14 +96,15 @@ type TslNode = any;
 /** Static part of the backdrop for a unit direction `d` (world space, +Y up): vertical gradient plus nebula band. */
 function staticBackdrop(d: TslNode): TslNode {
   const up: TslNode = max(d.y, 0);
-  // Vertical gradient: a thin bright horizon band (about 12 degrees) over a wider deep-blue shoulder.
+  // Vertical gradient: a whisper of lift in a thin horizon band (about 12 degrees) over a near-black shoulder.
   const bandT = pow(float(1).sub(up), 9);
   const shoulderT = pow(float(1).sub(up), 2.6);
   const base = mix(vec3(...SKY_ZENITH), vec3(...SKY_MID), shoulderT);
   const withHorizon = mix(base, vec3(...SKY_HORIZON), bandT);
 
-  // Nebula band: a tilted great circle, broken up by noise; blue-violet, faint, never brighter than the horizon band.
   const axis = vec3(0.34, 0.86, 0.38).normalize();
+  if (SKY_NEBULA[0] + SKY_NEBULA[1] + SKY_NEBULA[2] <= 0) return withHorizon.add(milkyWay(d, axis));
+  // Nebula band: a tilted great circle, broken up by noise; faint, never brighter than the horizon band.
   const across: TslNode = d.dot(axis);
   const bandMask = exp(across.mul(across).mul(-9));
   const cloud = mx_fractal_noise_float(d.mul(3.1).add(vec3(2.3, 7.1, 4.4)), 4, 2.1, 0.55, 1.0)
@@ -91,20 +117,67 @@ function staticBackdrop(d: TslNode): TslNode {
     .mul(bandMask)
     .mul(smoothstep(0.25, 0.8, cloud).mul(0.8).add(fine.mul(0.25)))
     .mul(smoothstep(-0.05, 0.35, d.y));
-  return withHorizon.add(nebula);
+  return withHorizon.add(nebula).add(milkyWay(d, axis));
 }
 
+/** The Milky Way band around the great circle with pole `axis`; zero when disabled. */
+function milkyWay(d: TslNode, axis: TslNode): TslNode {
+  if (!MILKY_WAY.enabled) return vec3(0, 0, 0);
+  const lat: TslNode = d.dot(axis);
+  // Longitude along the band: the bulge sits at the in-plane direction `centre`; the brightness falls to 35 % opposite it.
+  const centre: TslNode = vec3(0.9, -0.15, -0.4)
+    .sub(axis.mul(vec3(0.9, -0.15, -0.4).dot(axis)))
+    .normalize();
+  const bulge: TslNode = exp(float(1).sub(d.dot(centre)).mul(-1.8));
+  const lengthwise: TslNode = bulge.mul(0.65).add(0.35);
+  const halo: TslNode = exp(lat.mul(lat).mul(-MILKY_WAY.haloSharpness));
+  const ridge: TslNode = exp(lat.mul(lat).mul(-MILKY_WAY.coreSharpness));
+  // Lumpy structure and the dark rift, offset a little off the plane's centre line so it reads as a lane, not a seam.
+  const lumps: TslNode = mx_fractal_noise_float(d.mul(5.2).add(vec3(8.2, 1.3, 3.7)), 4, 2.0, 0.55, 1.0)
+    .mul(0.5)
+    .add(0.5);
+  const rift: TslNode = smoothstep(0.42, 0.66, lumps).mul(exp(lat.sub(0.012).mul(lat.sub(0.012)).mul(-420)));
+  const grain: TslNode = mx_fractal_noise_float(d.mul(30).add(vec3(2.2, 9.4, 6.1)), 3, 2.1, 0.55, 1.0)
+    .mul(0.5)
+    .add(0.5);
+  const density: TslNode = halo
+    .mul(0.55)
+    .add(ridge.mul(0.9))
+    .mul(lengthwise)
+    .mul(mix(float(0.65), float(1.25), lumps))
+    .mul(float(1).sub(rift.mul(MILKY_WAY.riftDepth)))
+    .mul(
+      float(1)
+        .sub(float(MILKY_WAY.grain))
+        .add(grain.mul(grain).mul(2 * MILKY_WAY.grain)),
+    );
+  const tint: TslNode = mix(vec3(...MILKY_WAY.edge), vec3(...MILKY_WAY.core), saturateNode(ridge.add(bulge.mul(0.25))));
+  return tint.mul(density).mul(smoothstep(-0.05, 0.3, d.y));
+}
+
+const saturateNode = (x: TslNode): TslNode => x.clamp(0, 1);
+
 /** Warm lift toward the sun azimuth, strongest along the horizon (reads as a lunar-dawn glow, not scattering). */
-function sunGlow(d: TslNode, sunDir: TslNode, sunUp: TslNode): TslNode {
+function sunGlow(d: TslNode, sunDir: TslNode, sunUp: TslNode, glint: TslNode): TslNode {
   const low: TslNode = float(1).sub(max(d.y, 0));
   const glow = exp(
     float(-1)
       .mul(float(1).sub(d.dot(sunDir)))
-      .mul(15),
+      .mul(70),
   )
     .mul(low.mul(low).mul(low))
     .mul(sunUp);
-  return vec3(...SKY_SUN_GLOW).mul(glow);
+  // Thermal-glint hour: a narrow golden sliver hugging the horizon around the sun azimuth, ramped by `glint` (0..1).
+  const near: TslNode = exp(
+    float(-1)
+      .mul(float(1).sub(d.dot(sunDir)))
+      .mul(160),
+  );
+  const sliver: TslNode = near.mul(pow(low, 8)).mul(sunUp).mul(glint);
+  return vec3(...SKY_SUN_GLOW)
+    .mul(glow)
+    .mul(float(1).add(glint.mul(0.4)))
+    .add(vec3(...SKY_SUNRISE_GLINT).mul(sliver));
 }
 
 /**
@@ -176,6 +249,7 @@ export class SkyDome {
   private readonly sunDir = uniform(new Vector3(0, 0, 1));
   private readonly level = uniform(1);
   private readonly sunUp = uniform(1);
+  private readonly glint = uniform(0);
   /** Inverse of the dome's orientation (world -> dome frame), for the sun direction. */
   private readonly inverse = new Quaternion();
 
@@ -185,7 +259,11 @@ export class SkyDome {
     this.mesh = new Mesh(this.geometry, this.procedural);
     this.mesh.name = "mc:sky-dome";
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = -100;
+    // Drawn AFTER the opaque scene, depth-tested (perf pass 2026-11-20): pixels the ground or the Outpost already cover
+    // are rejected by the depth test instead of being shaded and overdrawn (it used to be drawn first, under everything).
+    // The dome sits at 0.74 of the far plane (sky-rig.ts), beyond every opaque object; the stars, sun and Earth are
+    // transparent, so they still draw over it.
+    this.mesh.renderOrder = 1000;
   }
 
   /** Path the dome is drawn with right now: `baked` only after a successful `bake`. */
@@ -263,7 +341,8 @@ export class SkyDome {
    * `level`: overall brightness (1 by day, lower at night); `sunDirection`: unit vector toward the sun in WORLD axes (warm
    * lift; turned into the dome's frame here).
    */
-  update(sunDirection: Vector3, level: number, sunAbove: boolean): void {
+  update(sunDirection: Vector3, level: number, sunAbove: boolean, glint = 0): void {
+    this.glint.value = glint;
     this.sunDir.value.copy(sunDirection).applyQuaternion(this.inverse);
     this.level.value = level;
     this.sunUp.value = sunAbove ? 1 : 0;
@@ -295,13 +374,13 @@ export class SkyDome {
     material.name = name;
     material.side = BackSide;
     material.depthWrite = false;
-    material.depthTest = false;
+    material.depthTest = true;
     material.fog = false;
     material.colorNode = Fn(() => {
       // View direction in the dome's frame (+Y = the site's up, `orient`): the dome is centred on the camera, so the
       // interpolated local position, normalised per pixel, is the exact ray direction.
       const d: TslNode = positionLocal.normalize();
-      const colour: TslNode = backdrop(d).add(sunGlow(d, this.sunDir, this.sunUp));
+      const colour: TslNode = backdrop(d).add(sunGlow(d, this.sunDir, this.sunUp, this.glint));
       return vec4(colour.mul(this.level), 1);
     })() as Node<"vec4">;
     return material;

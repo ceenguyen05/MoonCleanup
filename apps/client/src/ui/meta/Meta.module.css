@@ -1,0 +1,573 @@
+/* Meta UI (ending, Showcase, Beacon Run, Locker): whole-px sizes from tokens, no scale() on text, hairline rings via
+   box-shadow, focus ring from tokens.css. The dock sits on the right edge below the crew dock. */
+.dock {
+  position: absolute;
+  right: var(--mc-safe);
+  bottom: calc(var(--mc-rail-base) + var(--mc-rail-step) * 4); /* two-chip slot (Showcase, Locker) above Beacon Run */
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--mc-sp-2);
+  pointer-events: none;
+}
+
+.dockButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mc-sp-2);
+  min-height: var(--mc-hit);
+  padding: var(--mc-sp-1) var(--mc-sp-3);
+  color: var(--mc-text-1);
+  background: var(--mc-glass-bg);
+  border: 0;
+  border-radius: var(--mc-r-md);
+  box-shadow:
+    var(--mc-e-1),
+    inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+  font: inherit;
+  pointer-events: auto;
+  cursor: pointer;
+  transition:
+    background-color var(--mc-dur-hover-in) var(--mc-ease-out),
+    color var(--mc-dur-hover-in) var(--mc-ease-out);
+}
+
+.dockButton:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.dockButtonOn {
+  color: #04201d;
+  background: var(--mc-teal-hi);
+}
+
+.dockButtonOn:hover {
+  background: var(--mc-ivory);
+}
+
+/* ---- Panels ---- */
+.scrim {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--mc-safe);
+  background: var(--mc-scrim);
+  pointer-events: auto;
+}
+
+.panelWrap {
+  width: min(round(calc(600px * var(--mc-hud-scale)), var(--mc-px)), 100%);
+  max-height: 100%;
+  display: flex;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-2);
+  width: 100%;
+  max-height: calc(100vh - 2 * var(--mc-safe));
+  padding: var(--mc-sp-5);
+  overflow-y: auto;
+  box-shadow:
+    var(--mc-e-2),
+    inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--mc-sp-3);
+}
+
+.title {
+  margin: 0;
+  flex: 1;
+  font-family: var(--mc-font-display);
+  font-size: var(--mc-fs-title);
+  line-height: var(--mc-lh-title);
+  font-weight: 600;
+}
+
+.close {
+  display: inline-grid;
+  place-items: center;
+  width: var(--mc-hit);
+  height: var(--mc-hit);
+  color: var(--mc-text-1);
+  background: rgba(255, 255, 255, 0.06);
+  border: 0;
+  border-radius: var(--mc-r-md);
+  cursor: pointer;
+}
+
+.close:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.heading {
+  margin: var(--mc-sp-3) 0 0;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  letter-spacing: var(--mc-caption-tracking);
+  text-transform: uppercase;
+  color: var(--mc-text-3);
+}
+
+.hint,
+.foot,
+.empty {
+  margin: 0;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-text-2);
+}
+
+.foot {
+  color: var(--mc-text-3);
+  text-align: right;
+}
+
+.empty {
+  padding: var(--mc-sp-3);
+  border-radius: var(--mc-r-md);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+}
+
+.list,
+.rewardList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rewardList li {
+  display: flex;
+  align-items: center;
+  gap: var(--mc-sp-2);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--mc-sp-3);
+  min-height: var(--mc-hit);
+  padding: var(--mc-sp-2) var(--mc-sp-3);
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: var(--mc-r-md);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+}
+
+.row[data-state="equipped"] {
+  box-shadow: inset 0 0 0 calc(var(--mc-hairline) * 2) var(--mc-teal-hi);
+}
+
+.row[data-state="earned"] {
+  opacity: 0.85;
+}
+
+.rowBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rowName {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowMeta {
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-text-2);
+}
+
+.actions {
+  display: flex;
+  gap: var(--mc-sp-2);
+}
+
+.go,
+.cancel {
+  min-height: var(--mc-hit);
+  padding: 0 var(--mc-sp-4);
+  color: #04201d;
+  background: var(--mc-teal-hi);
+  border: 0;
+  border-radius: var(--mc-r-pill);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    background-color var(--mc-dur-hover-in) var(--mc-ease-out),
+    opacity var(--mc-dur-hover-in) var(--mc-ease-out);
+}
+
+.go:hover,
+.cancel:hover {
+  background: var(--mc-ivory);
+}
+
+.go:active,
+.cancel:active {
+  transform: var(--mc-press-transform);
+  transition-duration: var(--mc-dur-press);
+}
+
+/* Blocked: dashed hairline outline + dimmed, so it is not colour alone (the press says why). */
+.go[data-blocked="true"] {
+  color: var(--mc-text-2);
+  background: transparent;
+  box-shadow: inset 0 0 0 calc(var(--mc-hairline) * 2) var(--mc-text-3);
+  cursor: not-allowed;
+}
+
+.cancel {
+  color: var(--mc-text-1);
+  background: transparent;
+  box-shadow: inset 0 0 0 calc(var(--mc-hairline) * 2) var(--mc-text-2);
+}
+
+.cancel:hover {
+  color: #04201d;
+}
+
+/* ---- Beacon Run picker, HUD and result ---- */
+.picker {
+  display: flex;
+  align-items: center;
+  gap: var(--mc-sp-3);
+}
+
+.picker .hint {
+  min-width: round(calc(48px * var(--mc-hud-scale)), var(--mc-px));
+}
+
+.pickerValue {
+  flex: 1;
+  text-align: center;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.step {
+  display: inline-grid;
+  place-items: center;
+  width: var(--mc-hit);
+  height: var(--mc-hit);
+  color: var(--mc-text-1);
+  background: rgba(255, 255, 255, 0.06);
+  border: 0;
+  border-radius: var(--mc-r-md);
+  cursor: pointer;
+}
+
+.step:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.runHud,
+.result {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--mc-safe) + var(--mc-sp-16));
+  margin-left: calc(round(calc(160px * var(--mc-hud-scale)), 2px) * -1);
+  width: round(calc(320px * var(--mc-hud-scale)), 2px);
+  pointer-events: none;
+}
+
+.runPanel,
+.resultPanel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-2);
+  padding: var(--mc-sp-4);
+}
+
+.resultPanel {
+  flex-direction: row;
+  align-items: center;
+}
+
+.resultBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.runHead,
+.runFoot {
+  display: flex;
+  align-items: center;
+  gap: var(--mc-sp-3);
+}
+
+.runFoot {
+  justify-content: space-between;
+}
+
+.runTime {
+  font-family: var(--mc-font-display);
+  font-size: var(--mc-fs-banner);
+  line-height: var(--mc-lh-banner);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-teal-hi);
+}
+
+.pb {
+  color: var(--mc-lumen-gold);
+  font-weight: 600;
+}
+
+/* Medal stamp: a graphic badge (rotated, never text). The medal name is always written next to it. */
+.stamp {
+  display: inline-grid;
+  place-items: center;
+  width: var(--mc-sp-12);
+  height: var(--mc-sp-12);
+  border-radius: 50%;
+  color: #0c1014;
+  background: var(--mc-lumen-gold);
+  box-shadow: inset 0 0 0 calc(var(--mc-hairline) * 2) rgba(0, 0, 0, 0.35);
+}
+
+.stamp[data-medal="silver"] {
+  background: #d7dde3;
+}
+
+.stamp[data-medal="bronze"] {
+  background: #c98a52;
+}
+
+.stamp[data-medal="none"] {
+  background: var(--mc-text-3);
+}
+
+/* ---- Ending overlay ---- */
+.ending {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 12vh;
+  background: #000;
+}
+
+.barTop {
+  top: 0;
+}
+
+.barBottom {
+  bottom: 0;
+}
+
+.phase {
+  position: absolute;
+  inset: 12vh 0;
+  display: grid;
+  place-items: center;
+  padding: var(--mc-safe);
+}
+
+.center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--mc-sp-3);
+  text-align: center;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.bigTitle {
+  margin: 0;
+  font-family: var(--mc-font-display);
+  font-size: var(--mc-fs-banner);
+  line-height: var(--mc-lh-banner);
+  font-weight: 700;
+  color: var(--mc-ivory);
+}
+
+.subLine {
+  margin: 0;
+  font-size: var(--mc-fs-callout);
+  line-height: var(--mc-lh-callout);
+  color: var(--mc-text-1);
+}
+
+.counter {
+  margin: 0;
+  font-family: var(--mc-font-display);
+  font-size: var(--mc-fs-banner);
+  line-height: var(--mc-lh-banner);
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-lumen-gold);
+}
+
+.letter {
+  width: min(round(calc(560px * var(--mc-hud-scale)), var(--mc-px)), 100%);
+  max-height: 100%;
+  padding: var(--mc-sp-5);
+  overflow: hidden;
+}
+
+.letterLine {
+  margin: 0;
+  min-height: var(--mc-lh-body);
+  font-size: var(--mc-fs-body);
+  line-height: var(--mc-lh-body);
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transition: opacity var(--mc-dur-fade-in) var(--mc-ease-out); /* was the undefined --mc-dur-fade: no fade at all */
+}
+
+.letterLine[data-shown="true"] {
+  opacity: 1;
+}
+
+.letterHead {
+  font-family: var(--mc-font-display);
+  font-weight: 700;
+}
+
+.credits {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.creditsRoll {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--mc-sp-4);
+  padding-top: 100%;
+  text-align: center;
+  animation: creditsScroll linear forwards;
+}
+
+.creditLine {
+  margin: 0;
+  font-size: var(--mc-fs-callout);
+  line-height: var(--mc-lh-callout);
+  color: var(--mc-text-1);
+}
+
+@keyframes creditsScroll {
+  from {
+    transform: translateY(0);
+  }
+
+  to {
+    transform: translateY(-100%);
+  }
+}
+
+.skip {
+  position: absolute;
+  right: var(--mc-safe);
+  bottom: calc(var(--mc-safe) + 12vh);
+  display: flex;
+  align-items: center;
+  gap: var(--mc-sp-3);
+  pointer-events: none;
+}
+
+.skip .go {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mc-sp-2);
+  overflow: hidden;
+}
+
+.holdBar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--mc-sp-1);
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.holdFill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: #04201d;
+  transform-origin: left center;
+}
+
+.card {
+  width: min(round(calc(520px * var(--mc-hud-scale)), var(--mc-px)), 100%);
+}
+
+.cardPanel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--mc-sp-3);
+  padding: var(--mc-sp-6);
+  text-align: center;
+  box-shadow:
+    var(--mc-e-2),
+    inset 0 0 0 calc(var(--mc-hairline) * 2) var(--mc-lumen-gold);
+}
+
+.cardPanel .rewardList {
+  align-items: flex-start;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+:global(#mc-ui[data-motion="reduced"]) .creditsRoll {
+  padding-top: 0;
+  animation: none;
+}
+
+:global(#mc-ui[data-motion="reduced"]) .letterLine {
+  transition: none;
+}
+
+/* ---- Contract Renewal ---- */
+.renewal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-2);
+}
+
+.renewalRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--mc-sp-3);
+}
+
+.renewalCount {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

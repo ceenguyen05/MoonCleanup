@@ -63,6 +63,7 @@ window.addEventListener("resize", paint);
 
 const events = createEventBus({ onListenerError: (name, error) => console.error(name, error) });
 const store = createUiStore();
+(window as unknown as { __mcStore?: unknown }).__mcStore = store; // sandbox-only capture hook
 const services = createServiceRegistry<ServiceTypes>();
 
 // `?online=preview` mounts the online entry over a fake port (no network, no online code): `&fail=busy|capacity|notfound`
@@ -198,7 +199,7 @@ const previewDefaults = {
   KeyB: "ballast",
   KeyL: "lampCycle",
   KeyQ: "holsterPrev",
-  KeyR: "holsterNext",
+  Backquote: "holsterNext",
   KeyF: "laneLock",
   KeyG: "puckForm",
   KeyX: "pickupDrop",

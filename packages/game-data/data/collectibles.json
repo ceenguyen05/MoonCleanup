@@ -31,5 +31,12 @@
     { "id": "survey.vallis_schroteri", "featureName": "Vallis Schroteri", "lm": 4000 },
     { "id": "survey.mons_piton", "featureName": "Mons Piton", "lm": 4000 },
     { "id": "survey.mons_pico", "featureName": "Mons Pico", "lm": 4000 }
-  ]
+  ],
+  "coreSamples": {
+    "count": 40,
+    "spawnAfterReviewId": "review.r3",
+    "commendations": 1,
+    "tenureXp": 50,
+    "setBonus": { "commendations": 5, "lockerItemId": "locker.bedrock" }
+  }
 }

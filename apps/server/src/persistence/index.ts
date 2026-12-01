@@ -1,4 +1,4 @@
-// Public barrel of apps/server/src/persistence (M1-W5-T01, backend-data-engineer): room dust durability, the Contract
+// Public barrel of apps/server/src/persistence (M1-W5-T01, backend): room dust durability, the Contract
 // lease, the database outage policy, persisted egress and the SIGTERM room checkpoint. The memory and SQL
 // implementations of `RoomSaveRepository` / `UsageRepository` live in packages/db (one shared conformance suite).
 
@@ -39,4 +39,21 @@ export {
   type DurableStoreLogger,
 } from "./durable-dust-store";
 export { USAGE_FLUSH_INTERVAL_MS, UsagePersister, dayKeyUtc, type UsagePersisterOptions } from "./usage-persister";
+export {
+  StorageFullError,
+  StorageGuard,
+  isStorageFullError,
+  type StorageGuardOptions,
+  type WriteGate,
+} from "./storage-guard";
+export {
+  MAINTENANCE_FULL_RECHECK_MS,
+  MAINTENANCE_RETRY_MS,
+  createLazyMaintenance,
+  runStorageMaintenance,
+  type LazyMaintenanceDeps,
+  type MaintenanceDeps,
+  type MaintenanceLogger,
+  type MaintenanceReport,
+} from "./storage-maintenance";
 export { isRoomSaveRepository, isUsageRepository } from "./guards";

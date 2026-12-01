@@ -34,6 +34,7 @@ import { cascadeEndsM } from "./cascade-splits";
 import { keyDirectionUniform } from "./key-direction";
 import { FILL_FRACTION, type KeyState } from "./key-light";
 import { depthBias, normalBiasM, texelWorldM } from "./shadow-bias";
+import { installShadowLodGuard, markShadowLodCamera } from "./shadow-lod-guard";
 import { shadowFilterFor } from "./shadow-filter";
 
 const DEG = Math.PI / 180;
@@ -185,6 +186,19 @@ export function pcfRadiusFor(filter: ShadowFilterId, settings: QualitySettings):
   return Math.min(width, settings.post.aa === "traa" ? 3 : 2);
 }
 
+/**
+ * High / Ultra soft-shadow extra (M4 visuals part 3): the TRAA presets widen the rotated Vogel disk by this factor (same 5
+ * taps, so no extra cost; the temporal resolve smooths the wider penumbra). Low / Medium are untouched. 1 = off.
+ */
+export const HIGH_SOFT_SHADOW_SCALE = 1.4;
+
+/** PCF radius of a preset with the High / Ultra soft-shadow extra applied (`pcfRadiusFor` elsewhere). */
+export function softPcfRadiusFor(filter: ShadowFilterId, settings: QualitySettings): number {
+  const base = pcfRadiusFor(filter, settings);
+  const high = settings.preset === "high" || settings.preset === "ultra";
+  return high && filter === "vogel5" ? Math.min(3, base * HIGH_SOFT_SHADOW_SCALE) : base;
+}
+
 export interface CascadeInfo {
   readonly index: number;
   /** World size of one shadow texel (m). */
@@ -235,6 +249,9 @@ export class SunRig {
     this.floor = new AmbientLight(FLOOR_COLOUR, 0);
     this.floor.name = "mc:far-side-floor";
     scene.add(this.key, this.key.target, this.fill, this.floor);
+    // Shadow passes keep the main view's LOD levels (`shadow-lod-guard.ts`): held tools cast, structures cast full detail.
+    installShadowLodGuard();
+    markShadowLodCamera(this.key.shadow.camera);
   }
 
   /**
@@ -253,8 +270,8 @@ export class SunRig {
     // `?shadowfilter=` sets every cascade, `?shadowfilter0=` cascade 0 alone; without knobs the preset's pair.
     this.filterId = knobs.shadowFilter ?? defaultFarShadowFilter(settings);
     this.filterNearId = knobs.shadowFilterNear ?? knobs.shadowFilter ?? defaultShadowFilter(settings);
-    this.radiusNear = knobs.pcfRadius ?? pcfRadiusFor(this.filterNearId, settings);
-    this.radiusFar = knobs.pcfRadius ?? pcfRadiusFor(this.filterId, settings);
+    this.radiusNear = knobs.pcfRadius ?? softPcfRadiusFor(this.filterNearId, settings);
+    this.radiusFar = knobs.pcfRadius ?? softPcfRadiusFor(this.filterId, settings);
     if (!this.shadowsOn) {
       this.key.shadow.shadowNode = undefined;
       this.key.castShadow = false;
@@ -389,6 +406,7 @@ export class SunRig {
         // Own layer per cascade (a mask beyond layer 0 stops three copying the layers of the main camera onto it).
         shadow.camera.layers.enable(0);
         shadow.camera.layers.enable(KEY_CASCADE_LAYER_BASE + i);
+        markShadowLodCamera(shadow.camera);
         if (casting) this.cascadeCameras.push(shadow.camera);
         const width = shadow.camera.right - shadow.camera.left;
         const texel = texelWorldM(width, shadow.mapSize.width);

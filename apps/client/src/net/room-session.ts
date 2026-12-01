@@ -36,6 +36,7 @@ import {
   type ModerationReasonCode,
   type NetConnectionState,
   type NetStatusEvent,
+  type PurchaseResultPayload,
 } from "@moon-cleanup/shared";
 import {
   ClientSession,
@@ -267,6 +268,8 @@ export interface RoomSessionHandlers {
   onControl?(type: string, payload: unknown): void;
   /** HELLO carried `saveArchived: true`: the room's old save was archived and the shift starts fresh. Show a one-time notice. */
   onSaveArchived?(): void;
+  /** Server `purchase_result` (ok + walletAfter, or ok:false + reject code such as `rate_limited`). Fires in addition to onControl. */
+  onPurchaseResult?(result: PurchaseResultPayload): void;
   /** Own Schema `equippedTool` changed (also once after each (re)join when known). Feeds prediction's tool. */
   onEquippedTool?(toolCode: number): void;
 }
@@ -610,6 +613,8 @@ export function createRoomSession(options: RoomSessionOptions): RoomSession {
           return;
         }
         if (type === MESSAGE_CATALOG.KICK_NOTICE.id) kickNotice = parsed.data as KickNoticePayload;
+        if (type === MESSAGE_CATALOG.PURCHASE_RESULT.id)
+          handlers.onPurchaseResult?.(parsed.data as PurchaseResultPayload);
         handlers.onControl?.(type, parsed.data);
       });
     }

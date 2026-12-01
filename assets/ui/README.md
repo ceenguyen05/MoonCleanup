@@ -1,6 +1,6 @@
 # assets/ui
 
-**Owner role:** `ui-ux-motion-designer`
+**Owner role:** `ui`
 
 ## What goes here
 

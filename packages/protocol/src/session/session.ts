@@ -25,7 +25,7 @@
 // injected (`inflate`). The hot path (`onFrame`) takes its clock from `io[IO_NOW]` (a Float64Array store, not a call
 // argument) and allocates nothing.
 //
-// Keyframe contract [R, for server-engineer and contracts-architect]: after join, after a resync request and after a
+// Keyframe contract [R, for server and contracts]: after join, after a resync request and after a
 // reconnect the client resets its SlotTable and decodes from empty, so the server's keyframe FRAME must re-send every
 // slot assignment and FULL records for every entity in interest, starting from an empty client table. There is no
 // dedicated "request keyframe" message in the catalog: `host.requestResync` is meant to send `visibility {hidden:

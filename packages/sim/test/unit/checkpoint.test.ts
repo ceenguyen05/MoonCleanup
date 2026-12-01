@@ -15,6 +15,8 @@ import {
   dayPhaseAt,
   SIM_CHECKPOINT_META_MAX_BYTES,
   SIM_CHECKPOINT_META_VERSION,
+  SIM_CHECKPOINT_META_WIDE_MAX_BYTES,
+  SIM_CHECKPOINT_META_WIDE_VERSION,
   SIM_CHECKPOINT_PLAYERS_MAX_BYTES,
   SIM_CHECKPOINT_PLAYERS_VERSION,
   simCheckpointPlayerRecordBytes,
@@ -246,7 +248,8 @@ describe("checkpoint: save -> restore -> continue", () => {
     expect(b.restoreCheckpoint(ck).ok).toBe(true);
     drive(b, SAVE_AT, END, hashesB);
     expect(hashesB).toEqual(hashesA);
-    expect(eventsB).toEqual(eventsA);
+    // A restored sim re-publishes the progression state once (BrightsideRules.restoreState marks it dirty); not a divergence.
+    expect(eventsB.filter((e) => e.name !== "progression.state_changed")).toEqual(eventsA);
     expect(eventsA.some((e) => e.name === "dust.collected")).toBe(true);
     expect(b.snapshot()).toEqual(a.snapshot());
   });
@@ -270,7 +273,7 @@ describe("checkpoint: save -> restore -> continue", () => {
       b.step(cfg.dt);
     }
     expect(seen[0]!.filter((e) => e.name === "daynight.changed")).toHaveLength(1);
-    expect(seen[1]).toEqual(seen[0]);
+    expect(seen[1]!.filter((e) => e.name !== "progression.state_changed")).toEqual(seen[0]); // restore re-publishes progression once
   });
 
   test("suit gear is restored and its derived values recomputed (Hop Pack charges, Dust Cell levels)", () => {
@@ -308,7 +311,9 @@ describe("checkpoint: save -> restore -> continue", () => {
   });
 
   test("the codec covers every AvatarState and ToolState field (update src/room/checkpoint.ts when one is added)", () => {
-    expect(Object.keys(new AvatarState())).toHaveLength(31);
+    // 36 = 31 saved + 5 derived/transient suit fields (jumpMult, hopBurstMult, hopRechargeNeed, ballastOn: rewritten every tick;
+    // ballastBlend: reconciled feel timer, not saved). None of them belong in the codec.
+    expect(Object.keys(new AvatarState())).toHaveLength(36);
     // 33 = 32 saved fields + cellCapacityBonus (derived from the board's Densifier level, re-applied on restore).
     expect(Object.keys(new ToolState(TOOLS))).toHaveLength(33);
     const ck = busyRun(50).sim.captureCheckpoint();
@@ -333,7 +338,7 @@ describe("checkpoint: untrusted input is rejected and changes nothing", () => {
   test("unsupported section versions, including the interim version 0", () => {
     const t = target();
     expectRejected(t, { ...good, metaVersion: 0 }, "unsupported_version", "metaVersion");
-    expectRejected(t, { ...good, metaVersion: 2 }, "unsupported_version", "metaVersion");
+    expectRejected(t, { ...good, metaVersion: 3 }, "unsupported_version", "metaVersion");
     expectRejected(t, { ...good, playersVersion: 0 }, "unsupported_version", "playersVersion");
     expectRejected(t, { ...good, playersVersion: 99 }, "unsupported_version", "playersVersion");
   });
@@ -341,6 +346,8 @@ describe("checkpoint: untrusted input is rejected and changes nothing", () => {
   test("oversize bodies are rejected before parsing", () => {
     const t = target();
     expectRejected(t, { ...good, meta: new Uint8Array(SIM_CHECKPOINT_META_MAX_BYTES + 1) }, "oversize", "meta");
+    const wide = new Uint8Array(SIM_CHECKPOINT_META_WIDE_MAX_BYTES + 1);
+    expectRejected(t, { ...good, metaVersion: SIM_CHECKPOINT_META_WIDE_VERSION, meta: wide }, "oversize", "meta");
     expectRejected(
       t,
       { ...good, players: new Uint8Array(SIM_CHECKPOINT_PLAYERS_MAX_BYTES + 1) },
@@ -517,7 +524,7 @@ describe("checkpoint: untrusted input is rejected and changes nothing", () => {
     expect(t.snapshot().shift.suitGear).toEqual({ "gear.hop_pack": 1 });
 
     const gearAt = META.copies + 4 * TOOLS; // u8 count, then entries (sorted keys: gear.hop_pack first)
-    expect(ck.meta[gearAt]).toBe(2);
+    expect(ck.meta[gearAt]).toBe(3); // gear.hop_pack, gear.not_in_this_build, and the always-saved social-permissions key "sp"
     const control = copyOf(ck);
     control.meta[gearAt + 2] = 0x07;
     expectRejected(t, control, "malformed", "meta.gearKey");

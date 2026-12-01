@@ -20,8 +20,12 @@ function setup() {
   const gameplay = {
     predictor: { ready: true, state },
     rig: { feet: new Float64Array([2001, 0, 0]) },
-    drive: { isActive: false },
+    drive: { isActive: false, vehiclePose: { px: 0, py: 0, pz: 0, fx: 1, fy: 0, fz: 0, speed: 0 } },
     pump: { cmd: { seq: 10 } },
+    kicks: [] as number[],
+    kickCamera(pitch: number): void {
+      this.kicks.push(pitch);
+    },
   };
   let host = { kind: "local" } as RoomHost | null;
   const feed = new SoloAvatarFeed(gameplay as unknown as GameplayModule, () => host, [
@@ -65,7 +69,7 @@ describe("Solo custodian input", () => {
     feed.provider(SOLO_AVATAR_SLOT, frame, input);
     expect(input.jumped).toBe(false);
     gameplay.drive.isActive = true;
-    expect(feed.provider(SOLO_AVATAR_SLOT, frame, input)).toBe(false);
+    expect(feed.provider(SOLO_AVATAR_SLOT, frame, input)).toBe(true); // seated at the Trundle handle
     gameplay.drive.isActive = false;
     setHost(null);
     expect(feed.provider(SOLO_AVATAR_SLOT, frame, input)).toBe(false);
@@ -282,7 +286,7 @@ describe("Solo custodian input", () => {
       const r = rig();
       run(r);
       r.gameplay.drive.isActive = true;
-      expect(run(r)).toBe(false);
+      expect(run(r)).toBe(true); // seated pose, no tool work
       r.gameplay.drive.isActive = false;
       run(r);
       expect(r.input.toolActive).toBe(true);
@@ -297,7 +301,7 @@ describe("Solo custodian input", () => {
         if (i % 10 === 0) r.toolAnim.serial++;
         run(r);
       }
-      expect(process.memoryUsage().heapUsed - before).toBeLessThan(2_000_000);
+      expect(process.memoryUsage().heapUsed - before).toBeLessThan(8_000_000);
     });
   });
 

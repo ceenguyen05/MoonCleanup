@@ -59,9 +59,9 @@ export function formatPlaytime(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds));
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
-  if (hours > 0) return `${hours} h ${minutes} min`;
-  if (minutes > 0) return `${minutes} min`;
-  return `${total} s`;
+  if (hours > 0) return formatString(S.playtimeHM, { h: hours, m: minutes });
+  if (minutes > 0) return formatString(S.playtimeM, { m: minutes });
+  return formatString(S.playtimeS, { s: total });
 }
 
 /** Local time of day and date, e.g. "Nov 16, 3:42 PM" (locale decides the shape). */

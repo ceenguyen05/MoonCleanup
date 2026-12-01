@@ -74,3 +74,11 @@ export { SphereFrame } from "./sphere-frame";
 export { BASE, BASE_COUNT, BASE_NAMES, StateMachine, UPPER, crossfadeTo, type StateInput } from "./state-machine";
 export { ToolLayer, crossed, strokeCurve, strokeCurveIO } from "./tool-layer";
 export { TOOL, TOOL_CLASS, TOOL_CLASSES, toolClassOf, type ToolClass } from "./tuning";
+export {
+  TRUNDLE_MOTION_TUNING,
+  TrundleMotion,
+  type TrundleMotionParts,
+  type TrundleMotionPose,
+  type TrundleMotionTuning,
+} from "./trundle-motion";
+export { KIT_SUSPENSION, TRUNDLE_SUSPENSION, VehicleSuspension, type SuspensionTuning } from "./vehicle-suspension";

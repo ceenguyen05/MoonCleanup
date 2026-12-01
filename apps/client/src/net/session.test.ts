@@ -41,7 +41,7 @@ class FakeRoom implements RoomLike {
 }
 
 const flush = async () => {
-  for (let i = 0; i < 10; i++) await Promise.resolve();
+  for (let i = 0; i < 100; i++) await Promise.resolve();
 };
 
 describe("net session", () => {

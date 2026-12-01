@@ -5,11 +5,14 @@
 // Writes never throw (private mode, quota): a failure is reported once through `onProblem`.
 
 import { QUALITY_PRESET_IDS, type QualityPresetId } from "@moon-cleanup/shared";
+import type { DynresPreference } from "../render";
 import type { KeyValueStore } from "./solo-host";
 
 export const SETTINGS_KEYS = {
   hudScalePct: "mc.settings.hudScalePct",
   quality: "mc.settings.quality",
+  fullResolution: "mc.settings.fullResolution",
+  dynresPreference: "mc.settings.dynresPreference",
   bindings: "mc.controls.bindings",
 } as const;
 
@@ -22,6 +25,12 @@ export interface SettingsStorage {
   saveHudScalePct(pct: number): void;
   loadQuality(): QualityPresetId | null;
   saveQuality(preset: QualityPresetId): void;
+  loadFullResolution(): boolean;
+  saveFullResolution(full: boolean): void;
+  /** "Prefer: Sharpness / Frame rate"; `null` = never chosen (the preset's default applies). */
+  loadDynresPreference(): DynresPreference | null;
+  /** `null` forgets the choice (back to the preset's default). */
+  saveDynresPreference(preference: DynresPreference | null): void;
   /** Raw JSON object (device code -> action id); the controls port validates it. Null when nothing is stored. */
   loadBindings(): Readonly<Record<string, string>> | null;
   saveBindings(table: Readonly<Record<string, string>>): void;
@@ -75,6 +84,28 @@ export function createSettingsStorage(
     },
     saveQuality(preset) {
       write(SETTINGS_KEYS.quality, preset);
+    },
+    loadFullResolution() {
+      // Opt-in: adaptive resolution already stays native while the frame rate allows, and only drops (floor 0.75) on
+      // slow GPUs, so Low/Medium keep 60 fps on integrated laptops unless the player forces 100%.
+      return read(SETTINGS_KEYS.fullResolution) === "1";
+    },
+    saveFullResolution(full) {
+      write(SETTINGS_KEYS.fullResolution, full ? "1" : "0");
+    },
+    loadDynresPreference() {
+      const raw = read(SETTINGS_KEYS.dynresPreference);
+      if (raw === null || raw === "") return null;
+      const preference = raw === "sharpness" || raw === "framerate" ? raw : undefined;
+      if (preference === undefined) {
+        onProblem("settings load", new Error(`stored resolution preference "${raw}" is unknown and was ignored`));
+        return null;
+      }
+      return preference;
+    },
+    saveDynresPreference(preference) {
+      // "" = never chosen (KeyValueStore has no remove): read back as `null`.
+      write(SETTINGS_KEYS.dynresPreference, preference ?? "");
     },
     loadBindings() {
       const raw = read(SETTINGS_KEYS.bindings);

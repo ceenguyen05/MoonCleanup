@@ -31,11 +31,36 @@
 // Stalls (tab switch, shader compile hitch: one interval above `stallMs`) are not GPU load: the sample is dropped and the
 // window restarts. After every step or range change the window is cleared, so a verdict never mixes two scales.
 
+import type { QualityPresetId } from "@moon-cleanup/shared";
+
 export type DynresSignal = "gpu" | "interval";
 
 export interface DynresRange {
   readonly scaleMin: number;
   readonly scaleMax: number;
+  /**
+   * Sharp law only: the lowest scale an emergency may reach (below `scaleMin`) when the frame rate stays under
+   * `DynresSharpLaw.emergencyFps` at the floor. Omitted = `scaleMin` (no emergency range).
+   */
+  readonly emergencyMin?: number;
+}
+
+/**
+ * Sharpness-first law (owner 2026-11-20: the image looked soft). Resolution only drops below native when the frame RATE is
+ * actually poor, judged on the mean frame interval of the window (robust under vsync, where a p90 reads every missed
+ * vsync as a 33 ms frame):
+ *   mean fps < `fpsFloor` for `overHoldS`                            -> scale - stepDown (never below `scaleMin`)
+ *   at the floor and mean fps < `emergencyFps` for `emergencyHoldS`  -> scale - stepDown, down to `emergencyMin`
+ *   mean fps >= `fpsClimb` (or GPU p90 < upBelow x budget) for upHoldS -> scale + stepUp, judged like a probe (taken back
+ *   when the rate falls under `fpsFloor` again; the next try waits twice as long, up to probeHoldMaxS / probeHoldS x)
+ * No threshold is ever tighter than the display's own refresh interval (a 30 fps cap is not load).
+ */
+export interface DynresSharpLaw {
+  readonly fpsFloor: number;
+  readonly fpsClimb: number;
+  readonly overHoldS: number;
+  readonly emergencyFps: number;
+  readonly emergencyHoldS: number;
 }
 
 export interface DynresTuning {
@@ -76,6 +101,8 @@ export interface DynresTuning {
    * to reach the floor plus `DYNRES_FLOOR_HINT_S`, so a real overload at the floor is reported before it is reinterpreted.
    */
   readonly refreshHorizonS: number;
+  /** Sharpness-first law (see `DynresSharpLaw`); `null` / omitted = the section 9 law. */
+  readonly sharp?: DynresSharpLaw | null;
 }
 
 /** Section 9 values. */
@@ -98,6 +125,50 @@ export const DYNRES_TUNING: DynresTuning = {
   settleS: 1,
   refreshHorizonS: 30,
 };
+
+/** The playable game's law: native unless the frame rate is poor (owner 2026-11-20). */
+export const DYNRES_SHARP_LAW: DynresSharpLaw = {
+  fpsFloor: 45,
+  fpsClimb: 52,
+  overHoldS: 1.5,
+  emergencyFps: 28,
+  emergencyHoldS: 3,
+};
+
+export const DYNRES_SHARP_TUNING: DynresTuning = { ...DYNRES_TUNING, sharp: DYNRES_SHARP_LAW };
+
+/**
+ * Frame-rate-first law (owner 2026-11-21, "Prefer: Frame rate"): the same mean-fps law, aimed at ~60 fps. Drops while
+ * the window averages under 56 fps (to the floor; the emergency range still needs < 28 fps) and climbs at >= 60 fps. On
+ * a 60 Hz display the climb threshold is the refresh floor (1.05 x the refresh interval, about 57 fps), so the band is
+ * 56..57 fps there; each climb is judged like a probe and backs off when it costs the rate.
+ */
+export const DYNRES_FRAMERATE_LAW: DynresSharpLaw = {
+  ...DYNRES_SHARP_LAW,
+  fpsFloor: 56,
+  fpsClimb: 60,
+};
+
+export const DYNRES_FRAMERATE_TUNING: DynresTuning = { ...DYNRES_TUNING, sharp: DYNRES_FRAMERATE_LAW };
+
+/** Player setting "Prefer: Sharpness / Frame rate" (owner 2026-11-21). */
+export type DynresPreference = "sharpness" | "framerate";
+export const DYNRES_PREFERENCES: readonly DynresPreference[] = ["sharpness", "framerate"];
+
+/** Default of the preference per quality preset: Frame rate on Low / Medium, Sharpness on High / Ultra. */
+export function defaultDynresPreference(preset: QualityPresetId): DynresPreference {
+  return preset === "low" || preset === "medium" ? "framerate" : "sharpness";
+}
+
+/** The stored choice wins; `null` (never chosen) follows the preset. */
+export function resolveDynresPreference(stored: DynresPreference | null, preset: QualityPresetId): DynresPreference {
+  return stored ?? defaultDynresPreference(preset);
+}
+
+/** Tuning of the playable game for a preference. */
+export function dynresTuningFor(preference: DynresPreference): DynresTuning {
+  return preference === "framerate" ? DYNRES_FRAMERATE_TUNING : DYNRES_SHARP_TUNING;
+}
 
 /** Seconds at the floor while still over budget after which the UI may offer a lower preset (section 9). */
 export const DYNRES_FLOOR_HINT_S = 10;
@@ -134,7 +205,7 @@ export class DynamicResolution {
   /** `true` when the last evaluation was over budget because of the frame pace alone. */
   paceLimited = false;
 
-  private readonly tuning: DynresTuning;
+  private tuning: DynresTuning;
   private readonly window: Float32Array;
   private readonly sorted: Float32Array;
   /** Frame intervals of the same frames as `window` (pace guard). */
@@ -148,6 +219,9 @@ export class DynamicResolution {
   private cursor = 0;
   private min: number;
   private max: number;
+  private emergencyMin: number;
+  private overSinceS = Number.NaN;
+  private emergencySinceS = Number.NaN;
   /** Controller clock: seconds of sampled time. */
   private clockS = 0;
   private sinceEvaluateS = 0;
@@ -167,6 +241,7 @@ export class DynamicResolution {
     this.intervals = new Float32Array(tuning.windowFrames);
     this.min = range.scaleMin;
     this.max = range.scaleMax;
+    this.emergencyMin = Math.min(range.scaleMin, range.emergencyMin ?? range.scaleMin);
     this.scale = snap(Math.min(this.max, Math.max(this.min, initialScale)));
     this.settleLeftS = tuning.settleS;
   }
@@ -176,12 +251,31 @@ export class DynamicResolution {
     return this.floorSeconds >= DYNRES_FLOOR_HINT_S;
   }
 
+  /** Tuning in effect. */
+  get currentTuning(): DynresTuning {
+    return this.tuning;
+  }
+
+  /**
+   * Swaps the law at runtime (player preference). The window and holds restart at the current scale and range. The
+   * window length must match the constructor's tuning (every shipped tuning uses 30 frames).
+   */
+  setTuning(tuning: DynresTuning): void {
+    if (tuning === this.tuning) return;
+    if (tuning.windowFrames !== this.window.length) throw new Error("dynres: setTuning cannot change windowFrames");
+    this.tuning = tuning;
+    this.reset({ scaleMin: this.min, scaleMax: this.max, emergencyMin: this.emergencyMin }, this.scale);
+  }
+
   /** New range (preset change) and / or a scale set from outside: history is dropped, the law restarts from `scale`. */
   reset(range: DynresRange, scale: number): void {
     this.min = range.scaleMin;
     this.max = range.scaleMax;
+    this.emergencyMin = Math.min(range.scaleMin, range.emergencyMin ?? range.scaleMin);
     this.scale = snap(Math.min(this.max, Math.max(this.min, scale)));
     this.clearWindow();
+    this.overSinceS = Number.NaN;
+    this.emergencySinceS = Number.NaN;
     this.settleLeftS = this.tuning.settleS;
     this.lastStepAtS = Number.NEGATIVE_INFINITY;
     this.lastStepDirection = 0;
@@ -249,6 +343,19 @@ export class DynamicResolution {
     this.sorted.sort();
     this.updateRefresh(this.sorted[offset + Math.floor(0.1 * this.count)] ?? 0);
     const refreshFloor = Number.isFinite(this.refreshMs) ? this.refreshMs : 0;
+
+    if (t.sharp) {
+      // Unused slots are 0, so the plain sum over the ring is the sum of the `count` filled ones.
+      let sum = 0;
+      for (let i = 0; i < this.intervals.length; i += 1) sum += this.intervals[i] ?? 0;
+      this.sorted.set(this.window);
+      this.sorted.sort();
+      const p90 = this.sorted[offset + rank] ?? 0;
+      this.lastP90Ms = p90;
+      this.lastTargetMs = targetMs;
+      this.evaluateSharp(t.sharp, sum / this.count, p90, targetMs, refreshFloor, signal === "gpu");
+      return this.scale;
+    }
 
     // Pace guard: the same percentile of the frame intervals against the frame budget (never below the refresh interval).
     let paceOver = false;
@@ -338,6 +445,85 @@ export class DynamicResolution {
     }
   }
 
+  private evaluateSharp(
+    law: DynresSharpLaw,
+    meanMs: number,
+    p90: number,
+    targetMs: number,
+    refreshFloor: number,
+    gpu: boolean,
+  ): void {
+    const t = this.tuning;
+    const now = this.clockS;
+    const displayMs = refreshFloor * t.downAbove;
+    const downMs = Math.max(1000 / law.fpsFloor, displayMs);
+    const climbMs = Math.max(1000 / law.fpsClimb, displayMs);
+    const emergencyMs = Math.max(1000 / law.emergencyFps, displayMs);
+    const over = meanMs > downMs;
+    const climbOk = !over && (meanMs < climbMs || (gpu && p90 < t.upBelow * targetMs));
+    const sinceStep = now - this.lastStepAtS;
+    // Read-out: the "pace" fields carry the mean frame interval and the fps-floor budget under this law.
+    this.lastPaceP90Ms = meanMs;
+    this.lastPaceTargetMs = downMs;
+    this.paceLimited = over;
+
+    if (!over) this.overSinceS = Number.NaN;
+    else if (Number.isNaN(this.overSinceS)) this.overSinceS = now;
+    if (!(meanMs > emergencyMs)) this.emergencySinceS = Number.NaN;
+    else if (Number.isNaN(this.emergencySinceS)) this.emergencySinceS = now;
+
+    if (over && this.scale <= this.min) this.floorSeconds += t.evaluateEveryS;
+    else this.floorSeconds = 0;
+
+    if (this.probing) {
+      if (sinceStep < Math.max(t.probeJudgeAfterS, t.minChangeIntervalS)) return;
+      if (over) {
+        // The climb did not hold: take it back now and wait twice as long before the next one.
+        this.probing = false;
+        this.backoff = Math.min(t.probeHoldMaxS / t.probeHoldS, this.backoff * 2);
+        this.step(-t.stepUp, now, Math.min(this.min, this.scale - t.stepUp));
+        this.underSinceS = Number.NaN;
+        return;
+      }
+      if (sinceStep >= t.reverseLockS) {
+        this.probing = false;
+        this.backoff = 1;
+      }
+    }
+
+    if (over) {
+      this.underSinceS = Number.NaN;
+      if (now - this.overSinceS < law.overHoldS - 1e-9) return;
+      if (sinceStep < t.minChangeIntervalS) return;
+      if (this.lastStepDirection > 0 && sinceStep < t.reverseLockS) return;
+      if (this.scale > this.min) {
+        this.step(-t.stepDown, now, this.min);
+      } else if (
+        this.scale > this.emergencyMin &&
+        !Number.isNaN(this.emergencySinceS) &&
+        now - this.emergencySinceS >= law.emergencyHoldS - 1e-9
+      ) {
+        this.step(-t.stepDown, now, this.emergencyMin);
+      }
+      return;
+    }
+
+    if (!climbOk) {
+      this.underSinceS = Number.NaN;
+      return;
+    }
+    if (Number.isNaN(this.underSinceS)) this.underSinceS = now;
+    if (this.scale >= this.max) return;
+    if (sinceStep < t.minChangeIntervalS) return;
+    if (this.lastStepDirection < 0 && sinceStep < t.reverseLockS) return;
+    if (now - this.underSinceS >= t.upHoldS * this.backoff - 1e-9) {
+      // From the emergency range the climb is gradual too (the floor argument keeps 0.65 -> 0.7, not a jump to 0.75).
+      this.step(t.stepUp, now, Math.min(this.min, this.scale));
+      this.underSinceS = Number.NaN;
+      this.probing = true;
+    }
+  }
+
   /** Falls at once to a faster window; rises to the fastest of the last horizon when no window showed the estimate. */
   private updateRefresh(fastest: number): void {
     // 4 ms (240 Hz) to 1000 / 29 ms (a 30 fps cap such as Energy Saver, with jitter): anything slower is load, not a display.
@@ -358,14 +544,16 @@ export class DynamicResolution {
     this.refreshHorizonAtS = this.clockS;
   }
 
-  private step(delta: number, now: number): void {
-    const next = snap(Math.min(this.max, Math.max(this.min, this.scale + delta)));
+  private step(delta: number, now: number, floor = this.min): void {
+    const next = snap(Math.min(this.max, Math.max(floor, this.scale + delta)));
     if (next === this.scale) return;
     this.lastStepDirection = next > this.scale ? 1 : -1;
     this.scale = next;
     this.lastStepAtS = now;
     this.steps += 1;
     this.metSinceS = Number.NaN;
+    this.overSinceS = Number.NaN;
+    this.emergencySinceS = Number.NaN;
     this.clearWindow();
   }
 

@@ -5,8 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Clean The Moon!</title>
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#000000" />
+    <link rel="stylesheet" href="/loading.css" />
   </head>
   <body>
+    <!-- Boot loader (loading.css): decorative, never takes input; hides itself once the game canvas exists. -->
+    <div id="boot-loader" role="status" aria-label="Loading Clean The Moon!">
+      <div class="boot-moon" aria-hidden="true"></div>
+      <p class="boot-title">Clean The Moon!</p>
+      <div class="boot-bar" aria-hidden="true"><i></i></div>
+      <p class="boot-note">Loading the lunar surface...</p>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

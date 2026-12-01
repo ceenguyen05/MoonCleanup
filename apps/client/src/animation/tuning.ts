@@ -70,6 +70,20 @@ export const LEAN = {
   spineShare: [0.3, 0.3, 0.4] as const,
   /** Smoothing of the acceleration estimate, seconds. */
   accelTauS: 0.12,
+  /** Smoothing of the turn bank, seconds (yaw delta per frame is noisy on remotes and at mouse-look rates). */
+  bankTauS: 0.09,
+} as const;
+
+/**
+ * Idle life (polish pass 2026-11-20): a slow suit-breathing cycle on the pelvis / chest while standing, faded out by
+ * locomotion and tool work. Presentation only; amplitudes stay well below the foot-lock tolerance.
+ */
+export const IDLE = {
+  breathHz: 0.24,
+  breathM: 0.007,
+  breathPitchRad: (0.8 * Math.PI) / 180,
+  /** Fade of the idle-life weight, seconds. */
+  fadeS: 0.35,
 } as const;
 
 /** Foot IK on the sphere (spec 4.3). */
@@ -93,6 +107,8 @@ export const FOOT_IK = {
   slopeShiftMaxM: 0.06,
   slopeLeanPerRad: 0.3,
   slopeLeanMaxRad: (8 * Math.PI) / 180,
+  /** Smoothing of the slope stance (shift + lean), seconds: steady on rough relief, still settles within a step. */
+  stanceTauS: 0.12,
 } as const;
 
 /** Tool layer (spec 2.6, 3.5). */
@@ -129,9 +145,6 @@ export const TOOL_CLASS = {
 
 /** Torso twist amplitude per class, radians (spec 2.6; palm/blade estimated, labelled tuning). */
 export const TOOL_TWIST_RAD: readonly number[] = [0, 0.1, 0.17, 0.436, 0.349, 0.3, 0.1, 0];
-/** Two-handed classes drive the off hand with IK (spec 4.6 step 4). */
-export const TOOL_TWO_HANDED: readonly boolean[] = [false, false, false, true, true, true, true, true];
-
 /** Tool id (tools.json order) -> class. Common descriptive mapping; ids stay stable. */
 export function toolClassOf(toolId: string): number {
   switch (toolId) {

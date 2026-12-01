@@ -506,8 +506,8 @@ const allowed: Allowed[] = [
     code: `export default { root: "." };\n`,
   },
   {
-    layer: "plain JavaScript hook (.claude/hooks/*.mjs)",
-    file: ".claude/hooks/example.mjs",
+    layer: "plain JavaScript hook (scripts/*.mjs)",
+    file: "scripts/example.mjs",
     code: `import { readFileSync } from "node:fs";\nprocess.stdout.write(readFileSync(0, "utf8"));\n`,
   },
 ];

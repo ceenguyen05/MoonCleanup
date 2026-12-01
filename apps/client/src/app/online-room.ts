@@ -1,6 +1,6 @@
 // Online (remote) room wiring of the composition root (M1-W4-T04 hooks). LAZY CHUNK: only `online-launch.ts` imports
 // this file, with a dynamic `import()`, when a remote room is opened. Solo play never loads it, so the solo path pays
-// no bundle, construction, per-frame or allocation cost for netcode (ADR-0031, CLAUDE.md "solo first").
+// no bundle, construction, per-frame or allocation cost for netcode (project rule: solo first).
 //
 // What it wires (net report M1-W4-T04-T06, "Hooks needed outside my paths"):
 //   RoomSession.onDustSnapshot -> RemoteDust.installSnapshot          (expectDustSnapshot: true)
@@ -19,7 +19,13 @@ import {
   MESSAGE_CATALOG,
   PlotState,
   STANDARD_GRID_PARAMS,
+  type BeaconRunBoardPayload,
   type EventBus,
+  type NoticeBoardPayload,
+  type ProgressionStatePayload,
+  type PuckTossBoardPayload,
+  type RenewalContractPayload,
+  type RequisitionStatePayload,
   type SimInputCommand,
   type UiStore,
   type WireSimEvent,
@@ -39,20 +45,37 @@ import {
   type FrameView,
   type StrokeRecordOut,
 } from "@moon-cleanup/protocol";
-import { createRoomDustLedger, createSimConfig, type SimConfig, type SimGround } from "@moon-cleanup/sim";
+import {
+  PromotionsBoard,
+  boardLevelsFromRecord,
+  boardMoveSpeedMult,
+  createRoomDustLedger,
+  createSimConfig,
+  createWorksiteGround,
+  type SimConfig,
+  type SimGround,
+} from "@moon-cleanup/sim";
 import { loadGameData } from "@moon-cleanup/game-data";
-import { createPlotGrid, type IcoPlotGrid, type WorldDustLedger } from "@moon-cleanup/world";
+import { sharedPlotGrid, type IcoPlotGrid, type WorldDustLedger } from "@moon-cleanup/world";
 import {
   OwnAvatarPredictor,
+  OwnSuitPowerMirror,
   RemoteDust,
+  RemoteVehicles,
+  createRemoteVehicleMotion,
+  type HandoffRoomPort,
+  type RemoteVehicleMotion,
+  type ReturnToSoloWait,
   colyseusConsume,
   createRoomSession,
   type AccessTokenSource,
   type ConsumeReservationFn,
+  type PurchaseResultPayload,
   type PredictInput,
   type RoomConnection,
   type RoomSession,
   type RoomSessionOptions,
+  validateControlPayload,
 } from "../net";
 import type { DustFeedPort } from "../visuals";
 import { OnlineReadouts, type WireEventLike } from "./online-readouts";
@@ -63,6 +86,26 @@ export { OnlineReadouts, nearParcelCountOf } from "./online-readouts";
 
 const FRAME_MESSAGE_ID = MESSAGE_CATALOG.FRAME.id;
 const SIM_EVENTS_ID = MESSAGE_CATALOG.SIM_EVENTS.id;
+const SHIFT_TYPE_CHANGED_ID = MESSAGE_CATALOG.SHIFT_TYPE_CHANGED.id;
+const INTENT_REFUSED_ID = MESSAGE_CATALOG.INTENT_REFUSED.id;
+const REQUISITION_STATE_ID = MESSAGE_CATALOG.REQUISITION_STATE.id;
+const PROGRESSION_STATE_ID = MESSAGE_CATALOG.PROGRESSION_STATE.id;
+const RENEWAL_CONTRACT_ID = MESSAGE_CATALOG.RENEWAL_CONTRACT.id;
+const BEACON_RUN_BOARD_ID = MESSAGE_CATALOG.BEACON_RUN_BOARD.id;
+const PUCK_TOSS_BOARD_ID = MESSAGE_CATALOG.PUCK_TOSS_BOARD.id;
+const NOTICE_BOARD_ID = MESSAGE_CATALOG.NOTICE_BOARD.id;
+
+/** Remote vehicle audio motion (the `vehicle.motion` payload minus placement, which the audio bridge adds). */
+export interface RemoteVehicleAudioMotion {
+  vehicleId: number;
+  kindId: string;
+  /** Driver slot, or null for an unoccupied vehicle. */
+  actorSlot: number | null;
+  /** Ground speed over the kind's cruise speed, 0 .. 1. */
+  speed01: number;
+  load01: number;
+  workIntensity01: number;
+}
 /** Avatar positions gathered for a Near Parcel event: own + up to 16 slot-table entities. */
 const PARCEL_POS_MAX = 17;
 
@@ -277,6 +320,63 @@ export class OnlineRoom {
   readonly config: SimConfig;
   /** HUD read-outs (Near Parcels, outposts, Plot Card, Hop) for the RemoteRoomHost (`readouts`). */
   readonly readouts: OnlineReadouts;
+  /**
+   * Own suit power (M4-07): local estimate stepped per sent input, snapped by the server's `suit.warning` events; its
+   * brownout multiplier feeds the predictor (net/suit-power-mirror.ts). Online only.
+   */
+  readonly suitPower: OwnSuitPowerMirror;
+  /** Latest Lope multiplier per actor slot from `member.modifiers_changed` (applied once the own slot is known). */
+  private readonly lopeBySlot = new Map<number, number>();
+  /**
+   * Remote vehicles (Trundles) sampled once per frame after the interpolation update: `count`, `pose` (x y z, qx qy qz
+   * qw per vehicle), `steer`, `speedMps`, `flags`, `driverSlot` for a remote-vehicle renderer.
+   */
+  readonly vehicles: RemoteVehicles;
+  private readonly vehicleMotionScratch: RemoteVehicleMotion = createRemoteVehicleMotion();
+  /** Cruise speed (m/s) per vehicle kind id; the Trundle's is the fallback. */
+  private readonly cruiseByKind = new Map<string, number>();
+  private readonly defaultKind: string;
+  private lastState: unknown = null;
+  /** The server changed the shift type (`shift_type_changed`); "solo" = Return to solo is under way. */
+  shiftTypeTap: ((shiftType: string) => void) | null = null;
+  private shiftTypeSolo = false;
+  /** The server refused the last Return to solo: its final checkpoint was not stored. */
+  private returnSaveFailed = false;
+  /**
+   * The server renewed this Contract (`renewal_contract`): the successor's id / name (and the invite code for its Holder).
+   * The online hooks tap it to leave this room and join the successor; `renewalContract` latches the last payload so a
+   * late tap (or the UI) can still read it.
+   */
+  renewalTap: ((payload: RenewalContractPayload) => void) | null = null;
+  renewalContract: RenewalContractPayload | null = null;
+  /**
+   * Beacon Run records board of the Contract (`beacon_run_board`, M3-W1-T05): ranked rows per course, sent on join and
+   * after a finished run. `beaconBoard` latches the last payload for a late reader (the records UI); the tap fires on each.
+   */
+  beaconBoardTap: ((payload: BeaconRunBoardPayload) => void) | null = null;
+  beaconBoard: BeaconRunBoardPayload | null = null;
+  private beaconBoardName = "";
+  /**
+   * Break Room boards (`puck_toss_board` / `notice_board`, M3-W3): the Contract's Puck Toss board with the member's stored
+   * personal best, and the pinned notices. Sent on join and after a change. `puckTossBoard` / `noticeBoard` latch the last
+   * payload for a late reader (the Break Room UI); the taps fire on each (the sim-host read-out feeds the UI from them).
+   */
+  puckTossBoardTap: ((payload: PuckTossBoardPayload) => void) | null = null;
+  puckTossBoard: PuckTossBoardPayload | null = null;
+  noticeBoardTap: ((payload: NoticeBoardPayload) => void) | null = null;
+  noticeBoard: NoticeBoardPayload | null = null;
+
+  private ownBoardName(): string {
+    return this.session.roster().find((r) => r.self)?.displayName ?? "";
+  }
+
+  /** Feed the latched board to the progression read-out (the Beacon Run picker's own best, room record and board list). */
+  private applyBeaconBoard(): void {
+    const board = this.beaconBoard;
+    if (board === null) return;
+    this.beaconBoardName = this.ownBoardName();
+    this.readouts.session.applyServerBeaconBoard(board.rows, this.beaconBoardName);
+  }
   private readonly parcelPos = new Float64Array(3 * PARCEL_POS_MAX);
   readonly stats: OnlineRoomStats = {
     framesApplied: 0,
@@ -321,8 +421,13 @@ export class OnlineRoom {
   shiftStateTap: ((state: unknown) => void) | null = null;
   /** Validated `sim_events` batches of the live connection (RemoteRoomHost.onEvent); null = none. */
   simEventsTap: ((events: readonly WireSimEvent[]) => void) | null = null;
+  /** Validated `intent_refused` payloads (a routed sim-local intent the server's sim refused); null = none. */
+  intentRefusedTap: ((payload: unknown) => void) | null = null;
   /** Connections consumed so far; the stale-room guard lets only the newest one feed the taps. */
   private connGen = 0;
+  /** Promotions Board of the game data and a reused node-level buffer (applySharedUpgrades). */
+  private readonly board: PromotionsBoard;
+  private readonly boardLevels: Uint8Array;
   /** The newest consumed (tapped) connection: control messages go through it. */
   private conn: RoomConnection | null = null;
   private readonly predictIn: PredictInput = { seq: 0, moveX: 0, moveY: 0, yaw: 0, buttons: 0 };
@@ -331,7 +436,7 @@ export class OnlineRoom {
 
   constructor(options: OnlineRoomOptions) {
     const data = loadGameData();
-    const grid = createPlotGrid(STANDARD_GRID_PARAMS);
+    const grid = sharedPlotGrid(STANDARD_GRID_PARAMS);
     this.now = options.now ?? (() => performance.now());
     this.config = createSimConfig(data, { tickHz: DEFAULT_TICK_HZ, snapshotHz: DEFAULT_SNAPSHOT_HZ });
     this.framesEvery = DEFAULT_TICK_HZ / DEFAULT_SNAPSHOT_HZ;
@@ -343,7 +448,9 @@ export class OnlineRoom {
     // clearDirty false: MirrorDustFeed.pump drains the dirty list (it finds Polished plots there).
     this.dust = new RemoteDust(ledger, { framesEvery: this.framesEvery, clearDirty: false });
     this.feed = new MirrorDustFeed(grid, ledger, options.sitePlot ?? 0);
-    this.predictor = new OwnAvatarPredictor(this.config, options.ground ?? { heightAtXYZ: () => 0 });
+    this.predictor = new OwnAvatarPredictor(this.config, options.ground ?? createWorksiteGround(grid));
+    this.board = new PromotionsBoard(data);
+    this.boardLevels = new Uint8Array(this.board.count);
     this.readouts = new OnlineReadouts({
       contractId: options.contractId,
       data,
@@ -353,7 +460,11 @@ export class OnlineRoom {
       pose: () => (this.predictor.ready ? this.predictor.state : null),
       toolCode: () => this.session.equippedTool,
       toolParam: () => this.prev.toolParam,
+      suitPower: () => this.suitPower,
     });
+    this.suitPower = new OwnSuitPowerMirror(this.config, this.readouts.outpostDirs);
+    for (const v of data.vehicles.vehicles) this.cruiseByKind.set(v.id, v.cruiseMps);
+    this.defaultKind = data.vehicles.vehicles[0]?.id ?? "vehicle.trundle";
     this.inputBody1 = this.inputBuf.subarray(1, 12);
     this.inputBody2 = this.inputBuf.subarray(1, 22);
 
@@ -368,6 +479,7 @@ export class OnlineRoom {
         // Schema patches (frame ticks, 10 Hz; first full state on join): the Near Parcel collected mask, then the
         // RemoteRoomHost's ShiftStateView adapter.
         (state) => {
+          this.lastState = state;
           this.readouts.noteState(state);
           this.shiftStateTap?.(state);
         },
@@ -406,8 +518,57 @@ export class OnlineRoom {
               actionId: null,
             },
           }),
+        // Server refusals of a purchase (e.g. rate_limited): the code is a PurchaseRejectReason-style key that the HUD
+        // maps to plain text through `notice.purchase_rejected {reason}`.
+        onPurchaseResult: (result: PurchaseResultPayload) => {
+          if (result.ok) return;
+          options.store?.dispatch({
+            type: "notices.push",
+            notice: {
+              priority: "action",
+              textId: "notice.purchase_rejected",
+              params: { reason: result.code },
+              mergeKey: "hud.purchase_rejected",
+              actionId: null,
+            },
+          });
+        },
         onControl: (type, payload) => {
           if (type === SIM_EVENTS_ID) this.onSimEvents(payload);
+          else if (type === SHIFT_TYPE_CHANGED_ID) this.onShiftTypeChanged(payload);
+          else if (type === INTENT_REFUSED_ID && !this.disposed) {
+            if ((payload as { kind?: unknown } | null)?.kind === "set_shift_type") this.returnSaveFailed = true;
+            this.intentRefusedTap?.(payload);
+          } else if (type === RENEWAL_CONTRACT_ID && !this.disposed) {
+            // Already zod-validated by the session (RenewalContractPayloadSchema).
+            const next = payload as RenewalContractPayload;
+            this.renewalContract = next;
+            this.renewalTap?.(next);
+          } else if (type === BEACON_RUN_BOARD_ID && !this.disposed) {
+            // Already zod-validated by the session (BeaconRunBoardPayloadSchema).
+            const board = payload as BeaconRunBoardPayload;
+            this.beaconBoard = board;
+            this.applyBeaconBoard();
+            this.beaconBoardTap?.(board);
+          } else if (type === PUCK_TOSS_BOARD_ID && !this.disposed) {
+            // Already zod-validated by the session (PuckTossBoardPayloadSchema).
+            const board = payload as PuckTossBoardPayload;
+            this.puckTossBoard = board;
+            this.puckTossBoardTap?.(board);
+          } else if (type === NOTICE_BOARD_ID && !this.disposed) {
+            // Already zod-validated by the session (NoticeBoardPayloadSchema).
+            const board = payload as NoticeBoardPayload;
+            this.noticeBoard = board;
+            this.noticeBoardTap?.(board);
+          } else if (type === REQUISITION_STATE_ID && !this.disposed) {
+            // Already zod-validated by the session (RequisitionStatePayloadSchema).
+            this.readouts.session.applyServerRequisition(payload as RequisitionStatePayload);
+          } else if (type === PROGRESSION_STATE_ID && !this.disposed) {
+            // Already zod-validated by the session (ProgressionStatePayloadSchema).
+            // The roster (own name) may have been unknown when the board arrived: redo the own-row match once it is.
+            if (this.beaconBoard !== null && this.ownBoardName() !== this.beaconBoardName) this.applyBeaconBoard();
+            this.readouts.session.applyServerProgression(payload as ProgressionStatePayload);
+          }
         },
         onPhase: (phase) => {
           if (phase === "joined") this.flushHeldControls();
@@ -417,6 +578,7 @@ export class OnlineRoom {
         },
       },
     });
+    this.vehicles = new RemoteVehicles(this.session.interpolation, this.session.core.table);
     const setTimer = options.setInterval ?? ((fn: () => void, ms: number): unknown => setInterval(fn, ms));
     this.clearTimer =
       options.clearInterval ?? ((h: unknown): void => clearInterval(h as ReturnType<typeof setInterval>));
@@ -430,6 +592,15 @@ export class OnlineRoom {
   /** Authoritative equipped tool (Schema `equippedTool`): prediction speed and face-aim follow it. */
   setEquippedTool(toolCode: number): void {
     this.predictor.setTool(toolCode);
+  }
+
+  /**
+   * Shared Promotions Board levels (Schema `sharedUpgrades`, via RemoteRoomHost): the predictor's board ground speed
+   * (stepActor `mods.moveSpeedMult`, Cadence / Second Wind). Once per Schema patch; no allocation.
+   */
+  applySharedUpgrades(levels: Readonly<Record<string, number>>): void {
+    const board = this.board;
+    this.predictor.setMoveSpeedMult(boardMoveSpeedMult(board, boardLevelsFromRecord(board, levels, this.boardLevels)));
   }
 
   /**
@@ -461,6 +632,32 @@ export class OnlineRoom {
     q.yaw = cmd.yaw & 0xffff;
     q.buttons = cmd.buttons & 0xffff;
     this.predictor.predict(q);
+    // Suit power: once per sent input (never on replays), after the move like MoonRoomSim.stepSuitPower.
+    const pr = this.predictor;
+    if (pr.ready) {
+      const a = pr.state;
+      this.suitPower.step(
+        q.moveX,
+        q.moveY,
+        q.buttons,
+        pr.toolOn,
+        a.moveState === 0,
+        this.ownRiding(),
+        a.px,
+        a.py,
+        a.pz,
+      );
+      pr.setSuitSpeedMult(this.suitPower.speedMult); // the self-heal may have cleared a stale brownout
+    }
+  }
+
+  /** Own avatar drives a (remote-mirrored) vehicle: suit recharge in a seat. Passenger seats are not mirrored. */
+  private ownRiding(): boolean {
+    const slot = this.readouts.session.selfSlot;
+    if (slot < 0) return false;
+    const v = this.vehicles;
+    for (let i = 0; i < v.count; i++) if (v.driverSlot[i] === slot) return true;
+    return false;
   }
 
   /**
@@ -476,6 +673,13 @@ export class OnlineRoom {
       this.stats.controlsDropped++;
       return false;
     }
+    // Same zod schema the server parses with (net/control-send): a malformed payload never leaves the client.
+    const checked = validateControlPayload(type, payload);
+    if (!checked.ok) {
+      this.stats.controlsDropped++;
+      return false;
+    }
+    payload = checked.payload;
     if (phase === "joined") {
       this.conn.send(type, payload);
       this.stats.controlsSent++;
@@ -515,7 +719,88 @@ export class OnlineRoom {
   /** Once per rendered frame while in the room: remote-entity interpolation and the correction offset decay. */
   frame(dtMs: number): void {
     this.session.updateInterpolation();
+    this.vehicles.refresh();
     this.predictor.decay(dtMs);
+  }
+
+  /**
+   * Audio motion of remote vehicle `i` (< `vehicles.count`, as of the last `frame`) into `out`; speed is normalized by
+   * the kind's cruise speed (kind from the Schema `vehicles` map, Trundle fallback). Allocation-free; the audio bridge
+   * adds the listener-relative placement from `vehicles.pose`.
+   */
+  remoteVehicleMotion(i: number, out: RemoteVehicleAudioMotion): void {
+    const m = this.vehicleMotionScratch;
+    this.vehicles.motionOf(i, m);
+    const kind = this.vehicleKindOf(m.vehicleId);
+    const cruise = this.cruiseByKind.get(kind) ?? this.cruiseByKind.get(this.defaultKind) ?? 3;
+    out.vehicleId = m.vehicleId;
+    out.kindId = kind;
+    out.actorSlot = m.driven ? this.vehicles.driverSlot[i]! : null;
+    out.speed01 = Math.min(1, Math.abs(m.speedMps) / cruise);
+    out.load01 = m.load01;
+    out.workIntensity01 = m.intakeDown && Math.abs(m.speedMps) > 0.05 ? 1 : 0;
+  }
+
+  private vehicleKindOf(entityId: number): string {
+    const map = (this.lastState as { vehicles?: { get?: (k: string) => unknown } } | null)?.vehicles;
+    const info =
+      typeof map?.get === "function" ? (map.get(String(entityId)) as { type?: unknown } | undefined) : undefined;
+    return typeof info?.type === "string" && this.cruiseByKind.has(info.type) ? info.type : this.defaultKind;
+  }
+
+  // ---- Return to solo (M1-W8-T07) -----------------------------------------------------------------------------------
+
+  /** Holder: asks the server to end the room for Return to solo (`set_shift_type {solo}`). False when not joined. */
+  requestReturnToSolo(): boolean {
+    if (this.disposed || this.conn === null || this.session.phase !== "joined") return false;
+    this.returnSaveFailed = false;
+    this.conn.send(MESSAGE_CATALOG.SET_SHIFT_TYPE.id, { shiftType: "solo" });
+    this.stats.controlsSent++;
+    return true;
+  }
+
+  /** True once the server announced the shift is going back to solo. */
+  get returningToSolo(): boolean {
+    return this.shiftTypeSolo;
+  }
+
+  /**
+   * Resolves when the session ended (`saved` only with the server's announcement before its 4108 close), when the server
+   * refused because the final checkpoint failed, or after `timeoutMs`.
+   */
+  waitReturned(timeoutMs: number): Promise<ReturnToSoloWait> {
+    return new Promise((resolve) => {
+      const started = this.now();
+      const check = (): ReturnToSoloWait | null => {
+        const p = this.session.phase;
+        if (this.disposed || p === "failed" || p === "closed") return this.shiftTypeSolo ? "saved" : "lost";
+        if (this.returnSaveFailed) return "save_failed";
+        return this.now() - started >= timeoutMs ? "timeout" : null;
+      };
+      const now = check();
+      if (now !== null) {
+        resolve(now);
+        return;
+      }
+      const poll = setInterval(() => {
+        const end = check();
+        if (end === null) return;
+        clearInterval(poll);
+        resolve(end);
+      }, 100);
+    });
+  }
+
+  /** The handoff port of this room (net/solo-handoff). */
+  handoffPort(): HandoffRoomPort {
+    return this;
+  }
+
+  private onShiftTypeChanged(payload: unknown): void {
+    const type = (payload as { shiftType?: unknown } | null)?.shiftType;
+    if (typeof type !== "string") return;
+    if (type === "solo") this.shiftTypeSolo = true;
+    if (!this.disposed) this.shiftTypeTap?.(type);
   }
 
   setHidden(hidden: boolean): void {
@@ -559,6 +844,14 @@ export class OnlineRoom {
     if (err >= 0) this.stats.lastCorrectionM = err;
   }
 
+  /** Applies the remembered own Lope multiplier (call when the own slot becomes known; no-op until both are known). */
+  applyOwnModifiers(): void {
+    const own = this.readouts.session.selfSlot;
+    if (own < 0) return;
+    const known = this.lopeBySlot.get(own);
+    if (known !== undefined) this.predictor.setLopeSpeedMult(known);
+  }
+
   /**
    * `sim_events` (rare; validated envelope): Near Parcel finds mark the parcel nearest to a known avatar (own predicted
    * pose, then every interpolated avatar entity). Runs only on the message, never per frame.
@@ -569,6 +862,31 @@ export class OnlineRoom {
     // The session validated the envelope (SimEventsPayloadSchema: wire name, integer tick); the payload fields are the
     // server's SimEventMap types (protocol payloads.ts), so the batch is the contract's WireSimEvent list.
     if (!this.disposed) this.simEventsTap?.(events as readonly WireSimEvent[]);
+    // Own `suit.warning`: snap the suit power estimate; the brownout multiplier goes to the predictor (replays too).
+    const own = this.readouts.session.selfSlot;
+    // Remember every slot's Lope multiplier: the event can arrive before the own slot is known.
+    for (const e of events as readonly WireEventLike[]) {
+      if (e.name !== "member.modifiers_changed") continue;
+      const slot = e.payload["actorSlot"];
+      const lope = (e.payload["modifiers"] as { lopeSpeedMult?: unknown } | undefined)?.lopeSpeedMult;
+      if (typeof slot === "number") {
+        this.lopeBySlot.set(slot, typeof lope === "number" && lope > 0 && Number.isFinite(lope) ? lope : 1);
+      }
+    }
+    this.applyOwnModifiers();
+    for (const e of events as readonly WireEventLike[]) {
+      if (own < 0 || e.payload["actorSlot"] !== own) continue;
+      if (e.name === "suit.warning") {
+        this.suitPower.noteWarning(e.payload["kind"], e.payload["level"]);
+        this.predictor.setSuitSpeedMult(this.suitPower.speedMult);
+      } else if (e.name === "member.modifiers_changed") {
+        // Own Lope Training (member Benefit): stepActor `mLope`, Lope only.
+        const lope = (e.payload["modifiers"] as { lopeSpeedMult?: unknown } | undefined)?.lopeSpeedMult;
+        this.predictor.setLopeSpeedMult(typeof lope === "number" && lope > 0 && Number.isFinite(lope) ? lope : 1);
+      }
+    }
+    // Shine crew split: `plot.polished` credits since join (online-session-readouts.ts).
+    this.readouts.session.noteEvents(events as readonly WireEventLike[]);
     // The Schema mask decides once seen: no avatar gathering (noteEvents would skip every find anyway).
     if (this.readouts.authoritativeMask) {
       this.readouts.noteEvents(events as readonly WireEventLike[], this.parcelPos, 0);

@@ -131,8 +131,8 @@ describe("Receiving Gate", () => {
 });
 
 describe("Roost purchase", () => {
-  test("first Roost from the start, price 4,500 x 1.15^(n-1), cap from MVP_SCOPE, saved", () => {
-    const sim = makeSim(flatWorld(), { walletLm: 100_000 });
+  test("first Roost from the start, price 6,000 x 1.15^(n-1), cap from MVP_SCOPE, saved", () => {
+    const sim = makeSim(flatWorld(), { walletLm: 100_000, roostCap: MVP_SCOPE.roostCap });
     sim.addActor(0, PLAYER);
     const events: RoomSimEvent[] = [];
     sim.onEvent((e) => events.push(e));
@@ -153,7 +153,7 @@ describe("Roost purchase", () => {
       }),
     ).toMatchObject({ ok: false, code: "cap_reached" });
     expect(sim.snapshot().shift.robotCounts).toEqual({ "robot.sandpiper": MVP_SCOPE.roostCap });
-    const fresh = makeSim(flatWorld());
+    const fresh = makeSim(flatWorld(), { roostCap: MVP_SCOPE.roostCap });
     fresh.addActor(0, PLAYER);
     expect(fresh.restoreCheckpoint(sim.captureCheckpoint()).ok).toBe(true);
     expect(fresh.stateHash()).toBe(sim.stateHash());

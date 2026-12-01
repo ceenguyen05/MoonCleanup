@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "rationale": {
+    "sites": "Four fixed outposts on the octahedral axes (world-and-dust-simulation.md axes row): poles plus the 90E/90W limb. Any plot is at most ~3,140 m (90 deg) from an outpost.",
+    "pad": "Pad 60 m + 20 m blend matches the bake (section 3.2 step 5); Empty plots within 40 m (section 4).",
+    "services": "Assay Counter on the pad centre with Receiving Gates 15 m N/E/S/W keeps the M1 Boreal stand-in layout. Other services sit 30-50 m out so all keep the 15 m no-build clearance from each other.",
+    "relayFee": "50 LM (economy.json relayFeeLm) is ~10 kg of dust: a nuisance at Tier 1, noise by Tier 3. It is a convenience tax, not a gate.",
+    "recallFee": "100 LM (economy.json recallFeeLm), 2x the Relay fee because it works from anywhere; the 5 s hold stops it being a combat-style escape button.",
+    "relayWindupS": "1.5 s: long enough to read the departure VFX/audio, short enough to stay snappy.",
+    "recallHoldS": "5 s hold (progression-and-economy.md fee table).",
+    "earthview": "Break Room windows face the sub-Earth point (+X); at the 90W/90E limb Earth sits on the horizon, at the poles it grazes it. breakRoomYawDeg is clockwise from local north."
+  },
+  "travel": {
+    "relayWindupS": 1.5,
+    "relayRequiresVisited": true,
+    "relayFromVehicle": false,
+    "relayArrivalRingM": 6,
+    "recallHoldS": 5,
+    "recallTarget": "nearest_visited",
+    "recallFromVehicle": false,
+    "recallCancelOnDamageOrMove": true,
+    "visitRadiusM": 40,
+    "feesFrom": "economy.relayFeeLm / economy.recallFeeLm, paid from the shift wallet; refused when the wallet is short"
+  },
+  "localFrame": "Service offsets are metres east/north on the pad tangent plane. Equator: north = +Y. Poles have no north, so local north = -Z (toward Dawnside); east = north x up (Boreal +X, Austral -X).",
+  "outposts": [
+    {
+      "id": "outpost.boreal",
+      "kitId": "outpost_kit.boreal",
+      "latDeg": 90,
+      "lonDeg": 0,
+      "home": true,
+      "padRadiusM": 60,
+      "blendRingM": 20,
+      "emptyRadiusM": 40,
+      "breakRoomYawDeg": 90,
+      "services": [
+        { "kind": "assay_counter", "eastM": 0, "northM": 0 },
+        { "kind": "receiving_gate", "eastM": 0, "northM": 15 },
+        { "kind": "receiving_gate", "eastM": 15, "northM": 0 },
+        { "kind": "receiving_gate", "eastM": 0, "northM": -15 },
+        { "kind": "receiving_gate", "eastM": -15, "northM": 0 },
+        { "kind": "requisitions_desk", "eastM": -30, "northM": 20 },
+        { "kind": "ops_console", "eastM": 30, "northM": 20 },
+        { "kind": "railshot", "eastM": 0, "northM": 48 },
+        { "kind": "relay_pad", "eastM": -38, "northM": -30 },
+        { "kind": "break_room", "eastM": 38, "northM": -30 }
+      ]
+    },
+    {
+      "id": "outpost.austral",
+      "kitId": "outpost_kit.austral",
+      "latDeg": -90,
+      "lonDeg": 0,
+      "home": false,
+      "padRadiusM": 60,
+      "blendRingM": 20,
+      "emptyRadiusM": 40,
+      "breakRoomYawDeg": 270,
+      "services": [
+        { "kind": "assay_counter", "eastM": 0, "northM": 0 },
+        { "kind": "receiving_gate", "eastM": 0, "northM": 15 },
+        { "kind": "receiving_gate", "eastM": 15, "northM": 0 },
+        { "kind": "receiving_gate", "eastM": 0, "northM": -15 },
+        { "kind": "receiving_gate", "eastM": -15, "northM": 0 },
+        { "kind": "requisitions_desk", "eastM": 30, "northM": -20 },
+        { "kind": "ops_console", "eastM": -30, "northM": -20 },
+        { "kind": "railshot", "eastM": 0, "northM": -48 },
+        { "kind": "relay_pad", "eastM": 38, "northM": 30 },
+        { "kind": "break_room", "eastM": -38, "northM": 30 }
+      ]
+    },
+    {
+      "id": "outpost.dawnside",
+      "kitId": "outpost_kit.dawnside",
+      "latDeg": 0,
+      "lonDeg": 90,
+      "home": false,
+      "padRadiusM": 60,
+      "blendRingM": 20,
+      "emptyRadiusM": 40,
+      "breakRoomYawDeg": 270,
+      "services": [
+        { "kind": "assay_counter", "eastM": 0, "northM": 0 },
+        { "kind": "receiving_gate", "eastM": 0, "northM": 15 },
+        { "kind": "receiving_gate", "eastM": 15, "northM": 0 },
+        { "kind": "receiving_gate", "eastM": 0, "northM": -15 },
+        { "kind": "receiving_gate", "eastM": -15, "northM": 0 },
+        { "kind": "requisitions_desk", "eastM": -20, "northM": 30 },
+        { "kind": "ops_console", "eastM": -20, "northM": -30 },
+        { "kind": "railshot", "eastM": 48, "northM": 0 },
+        { "kind": "relay_pad", "eastM": 30, "northM": 38 },
+        { "kind": "break_room", "eastM": -42, "northM": 0 }
+      ]
+    },
+    {
+      "id": "outpost.duskside",
+      "kitId": "outpost_kit.duskside",
+      "latDeg": 0,
+      "lonDeg": -90,
+      "home": false,
+      "padRadiusM": 60,
+      "blendRingM": 20,
+      "emptyRadiusM": 40,
+      "breakRoomYawDeg": 90,
+      "services": [
+        { "kind": "assay_counter", "eastM": 0, "northM": 0 },
+        { "kind": "receiving_gate", "eastM": 0, "northM": 15 },
+        { "kind": "receiving_gate", "eastM": 15, "northM": 0 },
+        { "kind": "receiving_gate", "eastM": 0, "northM": -15 },
+        { "kind": "receiving_gate", "eastM": -15, "northM": 0 },
+        { "kind": "requisitions_desk", "eastM": 20, "northM": 30 },
+        { "kind": "ops_console", "eastM": 20, "northM": -30 },
+        { "kind": "railshot", "eastM": -48, "northM": 0 },
+        { "kind": "relay_pad", "eastM": -30, "northM": -38 },
+        { "kind": "break_room", "eastM": 42, "northM": 0 }
+      ]
+    }
+  ],
+  "breakRoom": {
+    "fixtures": [
+      "break_room.rock_garden",
+      "break_room.postcard_rack",
+      "break_room.earthview_window",
+      "break_room.hold_music"
+    ],
+    "rockGardenTrayM": 3,
+    "postcardCooldownS": 60,
+    "holdMusicTracks": [
+      "hold.on_hold_with_optimism",
+      "hold.your_call_is_important",
+      "hold.lunar_lounge",
+      "hold.please_continue_sweeping"
+    ]
+  }
+}

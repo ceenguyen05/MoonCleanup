@@ -50,7 +50,13 @@
 import { z } from "zod";
 import { BuildIdSchema, ProtocolVersionSchema } from "../protocol";
 import { ContractIdSchema, PlayerIdSchema } from "../ids";
-import { ContractRoleSchema, MAX_PLAYERS_PER_ROOM, MvpShiftTypeSchema, ShiftTypeSchema } from "../sim";
+import {
+  ContractRoleSchema,
+  MAX_PLAYERS_PER_ROOM,
+  MvpShiftTypeSchema,
+  ProfileMetaSchema,
+  ShiftTypeSchema,
+} from "../sim";
 import {
   BakeHashSchema,
   CHECKPOINT_MAX_PARTS,
@@ -385,6 +391,8 @@ export const ProfileSchema = z.object({
   lifetimePlotsPolished: z.int().min(0),
   cosmeticsOwned: z.array(z.string().max(64)).max(256),
   equippedCosmetics: z.record(z.string().max(32), z.string().max(64)),
+  /** Custom progression meta (CP-T01, additive and optional: absent on profiles that never used it). */
+  meta: ProfileMetaSchema.optional(),
   /** Optimistic concurrency token for `PATCH /v1/me`. */
   version: z.int().min(0),
 });

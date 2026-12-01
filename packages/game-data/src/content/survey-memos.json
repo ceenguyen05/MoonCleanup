@@ -1,0 +1,98 @@
+{
+  "survey.peary_rim": {
+    "title": "Memo: Peary Rim",
+    "memo": "Peary's rim catches sunlight almost all year. Brightside has asked whether it can be billed as office lighting."
+  },
+  "survey.shackleton_rim": {
+    "title": "Memo: Shackleton Rim",
+    "memo": "The floor below has not seen the Sun in a very long time. Please do not tell it about the day shift."
+  },
+  "survey.tycho_central_peak": {
+    "title": "Memo: Tycho Central Peak",
+    "memo": "Tycho's rays reach across half the Moon. Every one of them is dust. Accounting is pleased. You may be less pleased."
+  },
+  "survey.copernicus_central_peaks": {
+    "title": "Memo: Copernicus Peaks",
+    "memo": "Several peaks, one crater. Brightside calls this a team. The peaks have not been consulted."
+  },
+  "survey.kepler": {
+    "title": "Memo: Kepler",
+    "memo": "Small, bright and very visible from Earth. Marketing would like it spotless first. Marketing would like many things."
+  },
+  "survey.aristarchus": {
+    "title": "Memo: Aristarchus",
+    "memo": "The brightest crater on the near side. It was like this before you arrived. Please do not take credit in writing."
+  },
+  "survey.plato_floor": {
+    "title": "Memo: Plato Floor",
+    "memo": "A flat, dark floor, ideal for sweeping in straight lines. DOT has saved it in Favourites."
+  },
+  "survey.clavius": {
+    "title": "Memo: Clavius",
+    "memo": "A crater with smaller craters inside it. Please clean them in any order. DOT will judge silently."
+  },
+  "survey.theophilus_central_peak": {
+    "title": "Memo: Theophilus Peak",
+    "memo": "The peak stands well above the floor. The view is excellent. The dust is also excellent, in volume."
+  },
+  "survey.eratosthenes": {
+    "title": "Memo: Eratosthenes",
+    "memo": "An entire era of lunar history is named after this crater. Please keep the era tidy."
+  },
+  "survey.archimedes": {
+    "title": "Memo: Archimedes",
+    "memo": "A lava-filled floor, flat as a desk. Your Desk Duster will feel at home. Do not let it get ideas."
+  },
+  "survey.ptolemaeus": {
+    "title": "Memo: Ptolemaeus",
+    "memo": "Old, wide and shallow. Brightside describes it as a mature opportunity."
+  },
+  "survey.alphonsus": {
+    "title": "Memo: Alphonsus",
+    "memo": "Dark patches on the floor are old volcanic ash. They are not stains. They will be treated as stains."
+  },
+  "survey.arzachel": {
+    "title": "Memo: Arzachel",
+    "memo": "Sharp terraces and a tidy central peak. This crater understands corporate presentation."
+  },
+  "survey.grimaldi": {
+    "title": "Memo: Grimaldi",
+    "memo": "One of the darkest patches visible from Earth. Brightside has scheduled it as a stretch goal."
+  },
+  "survey.langrenus": {
+    "title": "Memo: Langrenus",
+    "memo": "Terraced walls on the eastern limb. Dawnside staff report the commute is mostly downhill. It is not."
+  },
+  "survey.petavius_rille": {
+    "title": "Memo: Petavius Rille",
+    "memo": "A long crack runs across the floor. Please do not sweep dust into it. We will notice."
+  },
+  "survey.gassendi": {
+    "title": "Memo: Gassendi",
+    "memo": "The floor is cracked like an old tile. Facilities has declined responsibility."
+  },
+  "survey.schickard": {
+    "title": "Memo: Schickard",
+    "memo": "Half dark, half light, entirely large. A balanced workload, if you squint."
+  },
+  "survey.posidonius": {
+    "title": "Memo: Posidonius",
+    "memo": "A crater named after an ancient tide expert. There are no tides here. There is dust."
+  },
+  "survey.hadley_rille": {
+    "title": "Memo: Rima Hadley",
+    "memo": "A winding channel with famous visitors. Their footprints are protected. Please sweep around them."
+  },
+  "survey.vallis_schroteri": {
+    "title": "Memo: Vallis Schroteri",
+    "memo": "The largest valley on the near side. It looks like a river. It has never been a river. Manage expectations."
+  },
+  "survey.mons_piton": {
+    "title": "Memo: Mons Piton",
+    "memo": "A lone mountain on a flat plain. Brightside respects its independence and its lack of salary."
+  },
+  "survey.mons_pico": {
+    "title": "Memo: Mons Pico",
+    "memo": "A solitary peak casting long shadows at dawn. The shadows are free. Everything else is chargeable."
+  }
+}

@@ -5,7 +5,7 @@ export const REDACTED = "[redacted]";
 
 /** Object keys whose values are always replaced (case-insensitive, separators ignored). */
 const SECRET_KEY_RE =
-  /(token|secret|password|passwd|authorization|cookie|pepper|databaseurl|cacert|privatekey|jointicket|recoverycode|dsn|connectionstring|apikey)/i;
+  /(token|secret|password|passwd|authorization|cookie|pepper|databaseurl|cacert|privatekey|jointicket|sessionid|invitecode|recoverycode|dsn|connectionstring|apikey)/i;
 
 const URI_CREDENTIALS_RE = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@"']*@/gi;
 const BEARER_RE = /\b(Bearer)\s+[A-Za-z0-9._~+/=-]+/gi;

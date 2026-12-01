@@ -1,15 +1,42 @@
-import type { ReactElement } from "react";
-import { Hud } from "./hud/Hud";
+import { ShiftActions } from "./components/ShiftActions";
+import { Fragment, Suspense, lazy, useMemo, type ReactElement } from "react";
+import { useLocale } from "./i18n";
+import { ShiftLayers } from "./ShiftLayers";
+import { UiHandoffContext } from "./online/handoff-context";
+import { createHandoffController } from "./online/handoff-model";
 import { ParcelsContext, type ParcelsStore } from "./hud/parcels-store";
 import { HudTestPage } from "./hud-test/HudTestPage";
 import { NO_INTENTS, UiIntentsContext, type UiIntentPort } from "./menus/intents";
 import { MenuHost } from "./menus/MenuHost";
+import { NO_SUIT_INTENTS, type SuitIntentPort } from "./suit/suit-intents";
 import type { ControlsPort } from "./menus/controls-model";
 import { UiControlsContext, UiPrefsContext, type UiPrefsStore } from "./menus/ui-local";
 import { SaveConflictPrompt } from "./save/SaveConflictPrompt";
+import { NO_BUILD_INTENTS, type BuildIntentPort } from "./building/building-intents";
+import { BuildContext, type BuildStore } from "./building/building-store";
+import { NO_TRAVEL_INTENTS, type TravelIntentPort } from "./travel/travel-intents";
+import { TravelContext, type TravelStore } from "./travel/travel-store";
+import { NO_MOTOR_POOL_INTENTS, type MotorPoolIntentPort } from "./motorpool/motorpool-intents";
+import { MotorPoolContext, type MotorPoolStore } from "./motorpool/motorpool-store";
+import { EquipmentContext, type EquipmentStore } from "./equipment/equipment-store";
+import type { EquipmentIntentPort } from "./equipment/equipment-intents";
 import { OnlineEntry } from "./online/OnlineEntry";
-import type { OnlineEntryPort } from "./online/online-model";
+import type { OnlineEntryPort, SoloHandoffPort } from "./online/online-model";
 import { WakingOverlay } from "./screens/WakingOverlay";
+import type { MetaIntentPort } from "./meta/meta-intents";
+import type { SocialIntentPort } from "./social/social-intents";
+import type { SocialMetaHandle } from "./social-meta-handle";
+// Rare panels load in their own chunks (React.lazy); each self-gates on its store, so nothing shows until it is opened.
+const PhotoLayer = lazy(() => import("./photo/PhotoPanel").then((m) => ({ default: m.PhotoLayer })));
+import {
+  NO_PROGRESSION_INTENTS,
+  UiProgressionIntentsContext,
+  type ProgressionIntentPort,
+} from "./progression/progression-intents";
+import { ProgressionContext, type ProgressionStore } from "./progression/progression-store";
+import { AccessEffects } from "./access/AccessEffects";
+import { PhotoPortContext } from "./photo/photo-context";
+import { createPhotoPortHandle, type PhotoPortHandle } from "./photo/photo-port";
 import { useUiSelector } from "./ui-context";
 import type { UiUrlOptions } from "./ui-options";
 
@@ -22,7 +49,55 @@ export function UiRoot({
   prefs,
   controls = null,
   parcels,
+  handoff = null,
+  suitIntents = NO_SUIT_INTENTS,
+  travelIntents = NO_TRAVEL_INTENTS,
+  travelStore,
+  buildIntents = NO_BUILD_INTENTS,
+  buildStore,
+  motorPoolIntents = NO_MOTOR_POOL_INTENTS,
+  motorPoolStore,
+  socialMeta,
+  socialIntents,
+  metaIntents,
+  progressionStore,
+  progressionIntents = NO_PROGRESSION_INTENTS,
+  photoPort,
+  equipmentStore,
+  equipmentIntents,
 }: {
+  /** Equipment Tuning state (open flag, tree readout). Default: a private store (nothing shown). */
+  readonly equipmentStore?: EquipmentStore;
+  /** Equipment Tuning purchase intents. Default: no-ops. */
+  readonly equipmentIntents?: EquipmentIntentPort;
+  /** Late-bound photo module port (Settings entry + Photo panel). Default: a private unbound handle (nothing shown). */
+  readonly photoPort?: PhotoPortHandle;
+  /** Brightside Program store (Brief tracker, Docket, Program console, Locker Tenure / Certifications). Default: a private empty store. */
+  readonly progressionStore?: ProgressionStore;
+  /** Brightside Program intents (Flight Plan, Refit, Grade, Work Front, formations, assay, certs). Default: no-ops. */
+  readonly progressionIntents?: ProgressionIntentPort;
+  /** W10 social + W11 meta stores (roster, chat, ending, Showcase, Locker); absent: those layers are not drawn. */
+  readonly socialMeta?: SocialMetaHandle;
+  /** Social intents (Revert, clean-up orders, service calls, chat, ping, roles). Default: no-ops. */
+  readonly socialIntents?: SocialIntentPort;
+  /** Meta intents (ending skip / continue, Beacon Run, Locker buy / equip). Default: no-ops. */
+  readonly metaIntents?: MetaIntentPort;
+  /** Build palette intents (select piece / finish, rotate, snap, holster); the app routes them to the build tool. Default: no-ops. */
+  readonly buildIntents?: BuildIntentPort;
+  /** Build palette state (readout, browsing flag). Default: a private store (nothing shown). */
+  readonly buildStore?: BuildStore;
+  /** Motor Pool panel intents (buy, call out, send home); the app routes them to the purchase port and the room host. Default: no-ops. */
+  readonly motorPoolIntents?: MotorPoolIntentPort;
+  /** Motor Pool UI state (rows, open flag, notice). Default: a private store (empty). */
+  readonly motorPoolStore?: MotorPoolStore;
+  /** Travel panel intents (Relay Pad teleport, Outpost Recall, cancel); the app routes them to RoomHost.sendIntent. Default: no-ops. */
+  readonly travelIntents?: TravelIntentPort;
+  /** Travel UI state (readout, open flag, notices). Default: a private store (nothing shown). */
+  readonly travelStore?: TravelStore;
+  /** Suit gear toggles (Lowlight Visor, Ballast Soles); the app routes them to the gameplay suit module. Default: no-ops. */
+  readonly suitIntents?: SuitIntentPort;
+  /** Open to friends / Return to solo (Settings > Shift sharing); `null` hides the section. */
+  readonly handoff?: SoloHandoffPort | null;
   /** Near Parcels / outpost bearings for the compass. Default: a private empty store (chip hidden). */
   readonly parcels?: ParcelsStore;
   readonly options: UiUrlOptions;
@@ -38,23 +113,88 @@ export function UiRoot({
   readonly controls?: ControlsPort | null;
 }): ReactElement {
   const shiftReady = useUiSelector((state) => state.shift.ready);
+  const handoffController = useMemo(() => (handoff === null ? null : createHandoffController(handoff)), [handoff]);
+  const photoHandle = useMemo(() => photoPort ?? createPhotoPortHandle(), [photoPort]);
+  // Switching language remounts the tree so every component re-reads its (live) strings; see i18n/README.md.
+  const localeId = useLocale();
   const body = (
-    <UiIntentsContext.Provider value={intents}>
-      <UiControlsContext.Provider value={controls}>
-        {!options.hudTest && (shiftReady || options.hudForce) && <Hud guidance={options.guidance} />}
-        {options.hudTest && <HudTestPage />}
-        {!options.hudTest && <MenuHost />}
-        {!options.hudTest && <SaveConflictPrompt />}
-        <WakingOverlay previewConn={options.wakePreview} />
-        {online !== null && <OnlineEntry port={online} invite={invite} />}
-      </UiControlsContext.Provider>
-    </UiIntentsContext.Provider>
+    <Fragment key={localeId}>
+      <UiIntentsContext.Provider value={intents}>
+        <UiControlsContext.Provider value={controls}>
+          <UiHandoffContext.Provider value={handoffController}>
+            <ShiftActions enabled={!options.hudTest && (shiftReady || options.hudForce)}>
+              {!options.hudTest && (
+                <ShiftLayers
+                  live={shiftReady || options.hudForce}
+                  immediate={options.hudForce}
+                  guidance={options.guidance}
+                  suitIntents={suitIntents}
+                  travelIntents={travelIntents}
+                  motorPoolIntents={motorPoolIntents}
+                  {...(equipmentIntents !== undefined ? { equipmentIntents } : {})}
+                  buildIntents={buildIntents}
+                  socialMeta={socialMeta}
+                  socialIntents={socialIntents}
+                  metaIntents={metaIntents}
+                />
+              )}
+              {options.hudTest && <HudTestPage />}
+              {!options.hudTest && <MenuHost />}
+              {!options.hudTest && (
+                <Suspense fallback={null}>
+                  <PhotoLayer />
+                </Suspense>
+              )}
+              <AccessEffects />
+              {!options.hudTest && <SaveConflictPrompt />}
+              <WakingOverlay previewConn={options.wakePreview} />
+              {online !== null && <OnlineEntry port={online} invite={invite} />}
+            </ShiftActions>
+          </UiHandoffContext.Provider>
+        </UiControlsContext.Provider>
+      </UiIntentsContext.Provider>
+    </Fragment>
   );
+  const withProgression = (
+    <UiProgressionIntentsContext.Provider value={progressionIntents}>{body}</UiProgressionIntentsContext.Provider>
+  );
+  const withProgressionStore =
+    progressionStore === undefined ? (
+      withProgression
+    ) : (
+      <ProgressionContext.Provider value={progressionStore}>{withProgression}</ProgressionContext.Provider>
+    );
+  const withMotorPool =
+    motorPoolStore === undefined ? (
+      withProgressionStore
+    ) : (
+      <MotorPoolContext.Provider value={motorPoolStore}>{withProgressionStore}</MotorPoolContext.Provider>
+    );
+  const withTravel =
+    travelStore === undefined ? (
+      withMotorPool
+    ) : (
+      <TravelContext.Provider value={travelStore}>{withMotorPool}</TravelContext.Provider>
+    );
+  const withBuild =
+    buildStore === undefined ? (
+      withTravel
+    ) : (
+      <BuildContext.Provider value={buildStore}>{withTravel}</BuildContext.Provider>
+    );
   const withParcels =
-    parcels === undefined ? body : <ParcelsContext.Provider value={parcels}>{body}</ParcelsContext.Provider>;
-  return prefs === undefined ? (
-    withParcels
-  ) : (
-    <UiPrefsContext.Provider value={prefs}>{withParcels}</UiPrefsContext.Provider>
-  );
+    parcels === undefined ? withBuild : <ParcelsContext.Provider value={parcels}>{withBuild}</ParcelsContext.Provider>;
+  const withEquipment =
+    equipmentStore === undefined ? (
+      withParcels
+    ) : (
+      <EquipmentContext.Provider value={equipmentStore}>{withParcels}</EquipmentContext.Provider>
+    );
+  const withPrefs =
+    prefs === undefined ? (
+      withEquipment
+    ) : (
+      <UiPrefsContext.Provider value={prefs}>{withEquipment}</UiPrefsContext.Provider>
+    );
+  return <PhotoPortContext.Provider value={photoHandle}>{withPrefs}</PhotoPortContext.Provider>;
 }

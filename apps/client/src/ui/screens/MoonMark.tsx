@@ -48,7 +48,12 @@ function Disc({ clean, id }: { readonly clean: boolean; readonly id: string }): 
  */
 export function MoonMark({ size = 132 }: { readonly size?: number }): ReactElement {
   return (
-    <div className={styles["frame"]} style={{ width: size, height: size }} aria-hidden="true">
+    <div
+      className={styles["frame"]}
+      // Whole-px half width for the reduced-motion half-clean pose (a -50% translate lands on half pixels at odd sizes).
+      style={{ width: size, height: size, ["--mm-half" as string]: `${Math.round(size / 2)}px` }}
+      aria-hidden="true"
+    >
       <div className={styles["moon"]}>
         <div className={styles["layer"]}>
           <Disc clean={false} id="moon-grime" />

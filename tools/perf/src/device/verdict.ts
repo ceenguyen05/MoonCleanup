@@ -1,6 +1,6 @@
 // Verdict step: compares a device report with the tier rows of docs/architecture/performance-budgets.md section 1
 // (limits copied from budgets.ts / that document). REPORTS pass/fail with the numbers and never decides:
-// performance-reviewer issues the verdict. A row is provisional unless the adapter matches the tier definition.
+// the perf review issues the verdict. A row is provisional unless the adapter matches the tier definition.
 
 import type { DeviceCell, DeviceReport } from "./report";
 
@@ -203,6 +203,6 @@ export function formatVerdict(rows: readonly VerdictRow[]): string {
   return [
     ...lines,
     "",
-    `Report only; performance-reviewer issues the verdict.${provisional ? " Rows marked provisional ran on an adapter that is not the tier definition: a FAIL on faster hardware is real evidence against the tier, a PASS is only an upper bound for the tier device." : ""} Frame p95 allows ${VSYNC_TOLERANCE_MS} ms of display-refresh quantisation.`,
+    `Report only; the perf review issues the verdict.${provisional ? " Rows marked provisional ran on an adapter that is not the tier definition: a FAIL on faster hardware is real evidence against the tier, a PASS is only an upper bound for the tier device." : ""} Frame p95 allows ${VSYNC_TOLERANCE_MS} ms of display-refresh quantisation.`,
   ].join("\n");
 }

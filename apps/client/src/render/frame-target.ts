@@ -1,7 +1,7 @@
 // Frame-rate goal of the dynamic-resolution controller (M1-W2-T03).
 //
 // The preset contract (`shared/render/quality.ts`, rendering-pipeline section 14.1) gives Low and Medium a 30 fps target
-// with a 28 ms GPU budget. The owner's later direction (CLAUDE.md, 2026-11-13: solo play first; graphics, animation, fps
+// with a 28 ms GPU budget. The owner's later direction (project rule, 2026-11-13: solo play first; graphics, animation, fps
 // and game feel must never lag; the UHD 620 on Medium is the quality floor) makes 60 fps the goal on every preset, so the
 // render module steers every preset to at least `FRAME_TARGET_FPS` and at most `FRAME_TARGET_GPU_BUDGET_MS` of GPU time
 // (the section 9 budget of a 60 fps frame). Contract values that are already stricter stay as they are.

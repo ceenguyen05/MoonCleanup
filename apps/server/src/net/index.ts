@@ -1,4 +1,4 @@
-// Public barrel of apps/server/src/net (netcode-engineer): server factory, transport selection, HelloRoom, HTTP/CORS
+// Public barrel of apps/server/src/net (netcode): server factory, transport selection, HelloRoom, HTTP/CORS
 // adapters. The transport adapters themselves (./uws-transport, ./ws-transport) are NOT re-exported: they are only
 // ever loaded lazily through ./transport so the native addon is never imported eagerly.
 export {

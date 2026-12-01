@@ -1,7 +1,7 @@
 import type { Tod } from "../naming";
 
 /**
- * Scene registry of the harness (the scene list itself is visual-target 6.2, owned by visual-qa-reviewer). It maps a spec scene
+ * Scene registry of the harness (the scene list itself is visual-target 6.2, owned by visual QA). It maps a spec scene
  * id (`S01a`, `S12`) to what the client understands, and each time-of-day (visual-target 6.4) to that scene's own URL
  * knobs. The client does not read `?tod=` (it is sent for the record); the look-dev scenes take `time`, `sun` or `variant`.
  *

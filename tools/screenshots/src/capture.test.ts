@@ -44,7 +44,7 @@ afterAll(async () => {
   await browser?.close();
   server.close();
   rmSync(out, { recursive: true, force: true });
-});
+}, 60_000);
 
 const req = {
   scene: "S02",

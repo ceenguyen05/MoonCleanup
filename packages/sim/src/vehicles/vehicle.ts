@@ -18,8 +18,15 @@ import { INPUT_AXIS_MAX, INPUT_BUTTON_MASK } from "@moon-cleanup/shared";
 import type { SimConfig } from "../config/sim-config";
 import { Fnv1a32, quantize } from "../math/quantize";
 import type { SimGround } from "../movement/avatar";
-import { VEHICLE_SUBSTEPS } from "./handling";
+import { resolveObstacles, SHELL_STATE, type SimShell } from "../movement/obstacles";
+import { VEHICLE_MAX_CARGO_UNITS, VEHICLE_MAX_LANES, VEHICLE_MAX_SEATS, VEHICLE_SUBSTEPS } from "./handling";
 import { resolveVehicleStats, VehicleStats, type VehicleKindTuning, type VehicleTuning } from "./tuning";
+
+/** Obstacle gather query and push-out operands of `stepVehicle` (module scratch, see movement/obstacles.ts). */
+const vehObsIo = new Float64Array(4);
+const vehObsSt = new Float64Array(SHELL_STATE);
+/** Head room a vehicle needs under a doorway or roof (m). */
+const VEHICLE_HEIGHT_M = 2.4;
 
 /** Position and heading of a vehicle (a VehicleState, or a client pose rebuilt from a frame): chassis ground point and tangent heading. */
 export interface VehiclePoseLike {
@@ -57,6 +64,10 @@ export class VehicleIntent {
   lightsPressed = false;
   /** Wide Mouth cycle (holsterNext while driving): steps the selected intake width down, wrapping to the owned level. */
   cycleIntakePressed = false;
+  /** Driver's cruise multiplier (Driver Certification); 1 for everyone else. */
+  speedMult = 1;
+  /** Driver's boost meter capacity multiplier (Comfort Seat); 1 for everyone else. */
+  boostCapMult = 1;
 
   constructor() {
     // Double field representation from the start (same reason as MoveIntent).
@@ -64,6 +75,10 @@ export class VehicleIntent {
     this.throttle = 0;
     this.steer = 0.5;
     this.steer = 0;
+    this.speedMult = 0.5;
+    this.speedMult = 1;
+    this.boostCapMult = 0.5;
+    this.boostCapMult = 1;
   }
 }
 
@@ -134,6 +149,29 @@ export class VehicleState {
   /** Selected intake width level (Wide Mouth cycle); 255 = the owned level. */
   intakeCap = 255;
   readonly stats = new VehicleStats();
+  // ---- M2-W3 ----
+  /** Board vehicle stats copied from the room (VehicleBoardMods) at spawn and on a board change. */
+  boardWidthMult = 1;
+  boardTripTimeMult = 1;
+  boardUnloadTimeMult = 1;
+  /** Brightside Refit (custom progression): width / payload multipliers of this vehicle slot (1 = none). */
+  refitWidthMult = 1;
+  refitPayloadMult = 1;
+  /** Equipment Tuning (M4-20) of this vehicle's kind: swath, payload and tip-time multipliers (1 = none). */
+  treeWidthMult = 1;
+  treePayloadMult = 1;
+  treeUnloadTimeMult = 1;
+  /** Occupant actor slot per seat (-1 free); seat 0 mirrors `driverSlot`. */
+  readonly seatSlot = new Int8Array(VEHICLE_MAX_SEATS).fill(-1);
+  /** Cargo aboard (puck slots / flatbed): grams and puck count per unit, units used, load in puck-equivalents. */
+  readonly cargoGrams = new Int32Array(VEHICLE_MAX_CARGO_UNITS);
+  readonly cargoCount = new Uint16Array(VEHICLE_MAX_CARGO_UNITS);
+  cargoUnits = 0;
+  cargoLoad = 0;
+  /** Stroke lane anchors (x, y, z per lane) of a multi-lane head; lane 0 also lives in anchorX/Y/Z. */
+  readonly laneAnchor = new Float64Array(VEHICLE_MAX_LANES * 3);
+  /** Highest height above ground in the current / last air, metres (trick detection). */
+  airApexM = 0;
 
   constructor(lineCount: number) {
     this.levels = new Uint8Array(lineCount);
@@ -153,7 +191,18 @@ export function refreshVehicleStats(tuning: VehicleTuning, v: VehicleState): voi
     const owned = v.levels[l]!;
     eff[l] = tuning.lines[l]!.intakeBound && owned > v.intakeCap ? v.intakeCap : owned;
   }
-  resolveVehicleStats(tuning, tuning.kinds[v.kindCode]!, eff, v.stats);
+  resolveVehicleStats(
+    tuning,
+    tuning.kinds[v.kindCode]!,
+    eff,
+    v.stats,
+    // Equipment Tuning folds into the board / refit factors (exact x1 when the kind has no tree or fitting).
+    v.boardWidthMult * v.treeWidthMult,
+    v.boardTripTimeMult,
+    v.boardUnloadTimeMult * v.treeUnloadTimeMult,
+    v.refitWidthMult,
+    v.refitPayloadMult * v.treePayloadMult,
+  );
 }
 
 /** Wide Mouth cycle: the next narrower intake (0 = off), wrapping back to the owned level. No-op without Wide Mouth. */
@@ -223,6 +272,20 @@ function castProbes(v: VehicleState, kind: VehicleKindTuning, R: number, ground:
   v.slopeR = (probeH[2]! - probeH[1]!) / track;
 }
 
+/** Moves a vehicle at `so[0..2]` (velocity [3..5]) clear of the home base; heading from `v`'s basis. Returns hits. */
+function resolveShell(shell: SimShell, kind: VehicleKindTuning, so: Float64Array): number {
+  const D = kind.handling!.def;
+  const front = D.probeForwardM[0]!;
+  const back = -D.probeForwardM[1]!;
+  so[8] = VEHICLE_HEIGHT_M;
+  so[9] = basis[3]!;
+  so[10] = basis[4]!;
+  so[11] = basis[5]!;
+  so[12] = front > back ? front : back;
+  so[13] = D.probeRightM[2]!;
+  return shell.resolveVehicle(so);
+}
+
 /** Places a vehicle of `kindCode` standing on the ground at unit direction (dx, dy, dz) heading along (hx, hy, hz). */
 export function spawnVehicle(
   v: VehicleState,
@@ -271,6 +334,25 @@ export function spawnVehicle(
   v.fx = quantize(fx / fl);
   v.fy = quantize(fy / fl);
   v.fz = quantize(fz / fl);
+  // Never inside a wall of the home base (called out in front of one): moved clear of it, same heading.
+  const obs = ground.obstacles;
+  const shell = obs === undefined || obs === null || obs.shell === undefined ? null : obs.shell;
+  const so = vehObsSt;
+  so[0] = v.px;
+  so[1] = v.py;
+  so[2] = v.pz;
+  if (shell !== null && obs !== undefined && obs !== null && shell.near(so)) {
+    so[3] = so[4] = so[5] = 0;
+    so[6] = obs.vehicleRadiusM;
+    vehicleBasis(v, basis);
+    for (let it = 0; it < 4 && resolveShell(shell, kind, so) > 0; it++);
+    const sl = Math.sqrt(so[0]! * so[0]! + so[1]! * so[1]! + so[2]! * so[2]!);
+    const sg = cfg.moonRadiusM + ground.heightAtXYZ(so[0]! / sl, so[1]! / sl, so[2]! / sl);
+    v.px = quantize((so[0]! / sl) * sg);
+    v.py = quantize((so[1]! / sl) * sg);
+    v.pz = quantize((so[2]! / sl) * sg);
+    v.groundR = sg;
+  }
   v.speed = v.latSpeed = v.vr = v.steer = 0;
   v.gear = GEAR_NEUTRAL;
   v.lockTarget = 0;
@@ -290,6 +372,12 @@ export function spawnVehicle(
   v.intakeCap = 255;
   v.comp.fill(0);
   v.compV.fill(0);
+  v.seatSlot.fill(-1);
+  v.cargoGrams.fill(0);
+  v.cargoCount.fill(0);
+  v.cargoUnits = 0;
+  v.cargoLoad = 0;
+  v.airApexM = 0;
   refreshVehicleStats(tuning, v);
   // A vehicle with Running Lamps leaves the Motor Pool with them on (the night relief needs them lit).
   v.lights = v.stats.lampRangeM > 0;
@@ -354,7 +442,8 @@ export function stepVehicle(
     else v.gear = GEAR_NEUTRAL;
   }
 
-  // ---- Boost meter (integer milliseconds) ----
+  // ---- Boost meter (integer milliseconds; the driver's Comfort Seat raises the cap) ----
+  const boostCap = intent.boostCapMult !== 1 ? Math.round(hnd.boostMeterMs * intent.boostCapMult) : hnd.boostMeterMs;
   const wantBoost = driven && intent.boost && (throttle > 0 || v.gear === GEAR_LOCKED) && v.boostMeterMs >= stepMs;
   if (wantBoost) {
     if (!v.boosting) v.boostStarted = true;
@@ -367,9 +456,9 @@ export function stepVehicle(
     if (v.boostDelayMs > 0) {
       v.boostDelayMs -= stepMs;
       if (v.boostDelayMs < 0) v.boostDelayMs = 0;
-    } else if (v.boostMeterMs < hnd.boostMeterMs) {
+    } else if (v.boostMeterMs < boostCap) {
       v.boostMeterMs += hnd.boostRegenMsPerTick;
-      if (v.boostMeterMs > hnd.boostMeterMs) v.boostMeterMs = hnd.boostMeterMs;
+      if (v.boostMeterMs > boostCap) v.boostMeterMs = boostCap;
     }
   }
 
@@ -384,8 +473,10 @@ export function stepVehicle(
       traction = (hnd.tanSlideStart - tanT) / (hnd.tanSlideStart - hnd.tanTractionFade);
 
     // ---- Longitudinal speed ----
-    let cruise = st.cruiseMps * st.speedMult;
+    let cruise = st.cruiseMps * st.speedMult * intent.speedMult;
     if (v.intakeDown) cruise *= st.intakeSpeedMult;
+    // Board trip time (Second Wind): the trip leg only (payload full, or a vehicle that does not clean).
+    if (st.tripCruiseMult !== 1 && (st.widthM <= 0 || v.hopperGrams >= st.payloadGrams)) cruise *= st.tripCruiseMult;
     const accel = cruise * hnd.accelMps2PerCruise;
     let target: number;
     if (intent.handbrake && driven) target = 0;
@@ -431,7 +522,13 @@ export function stepVehicle(
     else if (steerErr < -steerStep) v.steer -= steerStep;
     else v.steer = steerIn;
     const absSpeed = v.speed < 0 ? -v.speed : v.speed;
-    const yawRate = absSpeed < D.inPlaceSpeedMps ? hnd.turnInPlaceRadPerS : hnd.turnRadPerS;
+    let yawRate = absSpeed < D.inPlaceSpeedMps ? hnd.turnInPlaceRadPerS : hnd.turnRadPerS;
+    // Lateral-acceleration cap (ride-on vehicles): turns widen with speed; the handbrake raises the cap for drifts.
+    if (kind.latAccelCapMps2 > 0 && absSpeed > 1e-6) {
+      const latCap = kind.latAccelCapMps2 * (intent.handbrake && driven ? kind.handbrakeLatCapMult : 1);
+      const capRate = latCap / absSpeed;
+      if (capRate < yawRate) yawRate = capRate;
+    }
     const dpsi = v.steer * yawRate * dt;
     // cos / sin by series (|dpsi| <= ~0.11 rad: error < 1e-9); only + - * so every engine agrees.
     const x2 = dpsi * dpsi;
@@ -474,7 +571,10 @@ export function stepVehicle(
   const vz0 = fz * v.speed + rz * v.latSpeed;
   const n = VEHICLE_SUBSTEPS;
   const h = dt / n;
-  const snap = D.groundSnapM;
+  // Intake downforce ("skirt suction") keeps a cleaning vehicle planted: the snap distance grows by (g + a) / g while
+  // the intake is down (boost raises the intake, which is when you get air).
+  const snap =
+    v.intakeDown && kind.intakeDownforceMps2 > 0 ? D.groundSnapM * (1 + kind.intakeDownforceMps2 / g) : D.groundSnapM;
   let px = v.px;
   let py = v.py;
   let pz = v.pz;
@@ -570,6 +670,46 @@ export function stepVehicle(
       v.heightAboveGround = above;
     }
   }
+  // Static obstacles (worksite boulders, tors, crates): push the chassis footprint out and slide along (once per tick:
+  // a tick moves <= ~1 m, below the smallest collider + chassis radius).
+  const obs = ground.obstacles;
+  if (obs !== undefined && obs !== null) {
+    const io = vehObsIo;
+    io[0] = px;
+    io[1] = py;
+    io[2] = pz;
+    const sp = v.speed < 0 ? -v.speed : v.speed;
+    const lt = v.latSpeed < 0 ? -v.latSpeed : v.latSpeed;
+    io[3] = (sp + lt) * dt + obs.vehicleRadiusM + 0.25;
+    const nObs = obs.gather(io);
+    const shell = obs.shell === undefined || obs.shell === null || !obs.shell.near(io) ? null : obs.shell;
+    if (nObs > 0 || shell !== null) {
+      const so = vehObsSt;
+      so[0] = px;
+      so[1] = py;
+      so[2] = pz;
+      so[3] = vx0;
+      so[4] = vy0;
+      so[5] = vz0;
+      so[6] = obs.vehicleRadiusM;
+      so[7] = v.heightAboveGround;
+      let hits = 0;
+      if (shell !== null) {
+        basis[3] = fx;
+        basis[4] = fy;
+        basis[5] = fz;
+        hits = resolveShell(shell, kind, so);
+      }
+      if (nObs > 0) hits += resolveObstacles(so, obs.candidates, nObs);
+      if (hits > 0) {
+        px = so[0]!;
+        py = so[1]!;
+        pz = so[2]!;
+        v.speed = so[3]! * fx + so[4]! * fy + so[5]! * fz;
+        v.latSpeed = so[3]! * rx + so[4]! * ry + so[5]! * rz;
+      }
+    }
+  }
   v.groundR = prevRg;
   v.vr = vr;
   v.px = quantize(px);
@@ -584,6 +724,8 @@ export function stepVehicle(
   v.steer = quantize(v.steer);
   v.heightAboveGround = quantize(v.heightAboveGround);
   v.groundR = quantize(v.groundR);
+  if (v.tookOff) v.airApexM = v.heightAboveGround;
+  else if (v.moveState !== VEHICLE_GROUNDED && v.heightAboveGround > v.airApexM) v.airApexM = v.heightAboveGround;
 
   // ---- Probes at the final pose, visual spring, intake state ----
   if (!probesDone) castProbes(v, kind, R, ground);
@@ -706,6 +848,21 @@ export function copyVehicleState(src: VehicleState, dst: VehicleState): void {
   dst.anchorY = src.anchorY;
   dst.anchorZ = src.anchorZ;
   dst.intakeCap = src.intakeCap;
+  dst.boardWidthMult = src.boardWidthMult;
+  dst.refitWidthMult = src.refitWidthMult;
+  dst.refitPayloadMult = src.refitPayloadMult;
+  dst.treeWidthMult = src.treeWidthMult;
+  dst.treePayloadMult = src.treePayloadMult;
+  dst.treeUnloadTimeMult = src.treeUnloadTimeMult;
+  dst.boardTripTimeMult = src.boardTripTimeMult;
+  dst.boardUnloadTimeMult = src.boardUnloadTimeMult;
+  dst.seatSlot.set(src.seatSlot);
+  dst.cargoGrams.set(src.cargoGrams);
+  dst.cargoCount.set(src.cargoCount);
+  dst.cargoUnits = src.cargoUnits;
+  dst.cargoLoad = src.cargoLoad;
+  dst.laneAnchor.set(src.laneAnchor);
+  dst.airApexM = src.airApexM;
   const n = src.levels.length < dst.levels.length ? src.levels.length : dst.levels.length;
   for (let l = 0; l < n; l++) {
     dst.levels[l] = src.levels[l]!;
@@ -727,6 +884,7 @@ function copyStats(src: VehicleStats, dst: VehicleStats): void {
   dst.cruiseControl = src.cruiseControl;
   dst.lampRangeM = src.lampRangeM;
   dst.nightPenaltyRelief = src.nightPenaltyRelief;
+  dst.tripCruiseMult = src.tripCruiseMult;
 }
 
 /** Hashes the authoritative state of a vehicle into `h` (golden replays, desync checks). */
@@ -753,6 +911,15 @@ export function hashVehicle(v: VehicleState, h: Fnv1a32): void {
   h.int((v.boosting ? 1 : 0) | (v.lights ? 2 : 0) | (v.intakeDown ? 4 : 0));
   if (v.intakeCap !== 255) h.int(0x70000 | v.intakeCap); // only once the Wide Mouth cycle was used
   if (v.tipTicksLeft !== 0) h.int(0x71000 | v.tipTicksLeft); // only while the hopper tips
+  // M2-W3 state folds in only when present (a Trundle run without passengers / cargo hashes as before).
+  for (let s = 1; s < VEHICLE_MAX_SEATS; s++) if (v.seatSlot[s]! >= 0) h.int(0x72000 | (s << 8) | v.seatSlot[s]!);
+  if (v.cargoUnits > 0) {
+    h.int(0x73000 | v.cargoUnits);
+    for (let k = 0; k < v.cargoUnits; k++) {
+      h.int(v.cargoGrams[k]!);
+      h.int(v.cargoCount[k]!);
+    }
+  }
   for (let p = 0; p < VEHICLE_PROBES; p++) {
     h.real(v.comp[p]!);
     h.real(v.compV[p]!);

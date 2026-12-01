@@ -7,7 +7,7 @@ import vm from "node:vm";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
-import { PerspectiveCamera, Vector3 } from "three/webgpu";
+import { Layers, Mesh, PerspectiveCamera, Vector3 } from "three/webgpu";
 import {
   AnimEventQueue,
   AvatarAnimInput,
@@ -19,6 +19,7 @@ import {
 import { extractAsset, type LoadedAsset } from "./assets";
 import { CustodianAvatarView, type AnimatorSource, type PoseMapper } from "./avatar-view";
 import type { BlockoutCustodian } from "./custodian";
+import { isShadowOnly } from "./shadow-only";
 import { BlockoutCast } from "./index";
 import {
   BlockoutPoser,
@@ -332,9 +333,25 @@ describe("custodian avatar view", () => {
     view.localSlot = 0;
     view.hideLocal = true;
     view.update(DT, cam, 720);
-    expect(c0.object.visible).toBe(false);
-    active[0] = false;
+    // First person (M4-05): still posed, but every mesh is shadow-only (never drawn by a layer-0 camera).
+    expect(c0.object.visible).toBe(true);
+    const meshes: Mesh[] = [];
+    c0.object.traverse((o) => {
+      if (o instanceof Mesh) meshes.push(o);
+    });
+    expect(meshes.length).toBeGreaterThan(0);
+    const mainLayers = new Layers();
+    for (const m of meshes) {
+      expect(isShadowOnly(m)).toBe(true);
+      expect(m.layers.test(mainLayers)).toBe(false);
+    }
+    expect(c0.lod.autoUpdate).toBe(false);
+    expect(view.stats.visible).toBe(0);
     view.hideLocal = false;
+    view.update(DT, cam, 720);
+    for (const m of meshes) expect(m.layers.test(mainLayers)).toBe(true);
+    expect(c0.lod.autoUpdate).toBe(true);
+    active[0] = false;
     view.update(DT, cam, 720);
     expect(c0.object.visible).toBe(false);
     expect(view.stats.visible).toBe(0);

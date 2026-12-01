@@ -15,7 +15,6 @@ import {
   type Unsubscribe,
 } from "@moon-cleanup/shared";
 import { FRAME_OK, FrameReader, FrameView, SlotTable, type SelfState } from "@moon-cleanup/protocol";
-import { createPlotGrid } from "@moon-cleanup/world";
 
 /** Where the avatar is: moon-centred metres. */
 export interface AvatarPoseSource {
@@ -33,7 +32,7 @@ export type FrameHostLike = Pick<RoomHost, "onFrame" | "simTickHz"> & {
 let standardPlotCount = -1;
 /** Plot count of the standard grid (the FRAME decoder validates plot ids against it); built once per page. */
 export function standardGridPlotCount(): number {
-  if (standardPlotCount < 0) standardPlotCount = createPlotGrid(STANDARD_GRID_PARAMS).count;
+  if (standardPlotCount < 0) standardPlotCount = STANDARD_GRID_PARAMS.plotCount; // same value as grid.count; no grid build
   return standardPlotCount;
 }
 

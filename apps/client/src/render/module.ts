@@ -22,12 +22,20 @@ import type {
 import type { WebGPURenderer } from "three/webgpu";
 import { detectBackend, type BackendDecision, type BlocklistEntry, type GpuLike } from "./backend";
 import { DrawBudgetCounter, type DrawBudgetState } from "./draw-budget";
-import { DynamicResolution, type DynresSignal } from "./dynres";
+import {
+  DynamicResolution,
+  DYNRES_TUNING,
+  dynresTuningFor,
+  resolveDynresPreference,
+  type DynresPreference,
+  type DynresSignal,
+} from "./dynres";
 import { frameTargetFor, parseFrameTarget, type FrameTarget, type FrameTargetOverride } from "./frame-target";
 import { GpuMemoryLedger, textureBytes } from "./memory-ledger";
 import { PipelineWarmup, warmupBudgetMs, type WarmupReason, type WarmupState } from "./warmup";
 import blocklistData from "./blocklist.json";
 import gpuClassData from "./gpu-classes.json";
+import { installPassTiming } from "./pass-timing";
 import { FramePipeline, toneMappingFor, type FramePipelineLike, type PipelineStages } from "./pipeline";
 import { QualityController, type RenderCapabilities, type RenderQualityService } from "./quality-service";
 import { RenderScale } from "./render-scale";
@@ -39,8 +47,12 @@ import {
   type RendererDriver,
   type RendererRecreatedEvent,
 } from "./renderer-host";
-import { BENCH_SCENE_ID, BenchScene } from "./bench";
-import { VERIFY_SCENE_ID, VerifyScene } from "./verify";
+import type { BenchScene } from "./bench";
+import type { VerifyScene } from "./verify";
+
+// Dev-only scenes live in their own chunks (lazy import); ids are duplicated here so the entry never pulls them in.
+const BENCH_SCENE_ID = "bench";
+const VERIFY_SCENE_ID = "verify";
 import { applyCameraProjection, createSceneRoots, type SceneRoots } from "./scene-roots";
 import { SmokeScene } from "./smoke-scene";
 import {
@@ -51,9 +63,18 @@ import {
   type ProbedFeatures,
   type WebGl2Probe,
 } from "./three-renderer";
-import { classifyGpu, defaultPresetFor, presetBelow, tierFor, type GpuClassTable } from "./tier";
+import { classifyGpu, defaultPresetFor, presetBelow, setIntegratedCaps, tierFor, type GpuClassTable } from "./tier";
 import { parseRenderUrlOptions, SMOKE_SCENE_ID, type RenderUrlOptions } from "./url-options";
-import { ViewportTracker, type ResizeObserverLike } from "./viewport";
+import {
+  budgetedDprCap,
+  EFFECTIVE_SCALE_FLOOR,
+  EMERGENCY_SCALE_FLOOR,
+  INTEGRATED_OUTPUT_SCALE,
+  OUTPUT_PIXEL_BUDGET,
+  parseOutputScale,
+  ViewportTracker,
+  type ResizeObserverLike,
+} from "./viewport";
 
 // ---- Services -----------------------------------------------------------------------------------------------------
 
@@ -131,6 +152,13 @@ export interface RenderRendererService extends RendererService {
   setRenderScale(scale: number): number;
   /** Switches the dynamic-resolution controller on or off (off = the scale stays where it is). No effect while pinned. */
   setDynamicResolution(enabled: boolean): void;
+  /** Effective "Prefer: Sharpness / Frame rate" (the player's choice, else the preset's default). */
+  readonly dynresPreference: DynresPreference;
+  /**
+   * Sets the player's preference (`null` = follow the preset) and swaps the game's dynres law on the live controller.
+   * Dev / bench scenes keep the section 9 law.
+   */
+  setDynresPreference(preference: DynresPreference | null): void;
   /**
    * Reports a measured GPU frame time (timestamp queries, e.g. from the perf collector). While reports are fresh the
    * controller steers on them (budget `dynres.gpuBudgetMs`); otherwise it reads the frame interval.
@@ -247,6 +275,11 @@ function createThreeRuntime(
 // ---- Options ------------------------------------------------------------------------------------------------------
 
 export interface RenderModuleOptions {
+  /** Use a native output buffer and adapt the 3D scene resolution during play. */
+  readonly playable?: boolean;
+  readonly fullResolution?: boolean;
+  /** "Prefer: Sharpness / Frame rate" the player saved (playable only); `null` / omitted = the preset's default. */
+  readonly dynresPreference?: DynresPreference | null;
   /**
    * Element the canvas is put into (as its first child). It must have a CSS size (for example `position: fixed;
    * inset: 0`); the DOM UI is a sibling layer above it.
@@ -325,6 +358,8 @@ export class RenderModule implements ClientModule<RenderServices>, RenderRendere
   private appliedQuality: QualitySettings | null = null;
   private dynres: DynamicResolution | null = null;
   private dynresWanted = true;
+  /** "Prefer: Sharpness / Frame rate" the player chose; `null` = follow the preset (`defaultDynresPreference`). */
+  private dynresPreferenceChoice: DynresPreference | null = null;
   private lastFrameAtMs = Number.NaN;
   private gpuFrameMs = 0;
   private gpuReportedAtMs = Number.NEGATIVE_INFINITY;
@@ -354,6 +389,8 @@ export class RenderModule implements ClientModule<RenderServices>, RenderRendere
   /** `true` after the renderer host gave up (loss limit, replacement failed). */
   private fatal = false;
   private readonly warmupSources = new Set<(active: boolean) => void>();
+  private precompileWanted = false;
+  private precompiling = false;
   private warmupWaiters: (() => void)[] = [];
   private warmupReason: WarmupReason = "boot";
   private runtimeCreationsLogged = 0;
@@ -425,7 +462,14 @@ export class RenderModule implements ClientModule<RenderServices>, RenderRendere
     }
     const renderer = host.current;
     if (renderer === null || host.backend === null) throw new Error("render: disposed during init");
+    const diagParams = new URLSearchParams(options.search ?? (typeof location === "undefined" ? "" : location.search));
+    if (diagParams.get("pipetrace") === "1") this.installPipelineTrace(renderer);
+    // `?passtime=1` (diagnostic only): per-pass GPU ms from three's timestamp queries, read with `__mcPassTimes()`.
+    if (diagParams.get("passtime") === "1" && typeof window !== "undefined")
+      installPassTiming(renderer, window as unknown as Record<string, unknown>);
 
+    // `?igpucaps=0` (diagnostic A/B only): integrated GPUs resolve presets without the integrated caps (`tier.ts`).
+    setIntegratedCaps(diagParams.get("igpucaps") !== "0");
     // Section 2.3 tier and default preset; step 7 capabilities into the quality service.
     const capabilities = this.readCapabilities(renderer, host.backend);
     this.backend = capabilities.backend;
@@ -443,11 +487,34 @@ export class RenderModule implements ClientModule<RenderServices>, RenderRendere
     this.quality = quality;
 
     // Capture mode pins the scale (dynamic resolution is off in captures, section 9).
-    this.scale = new RenderScale(quality.current.dynres, url.scale ?? (url.capture ? "ceil" : null));
+    const outputParam = parseOutputScale(options.search ?? (typeof location === "undefined" ? "" : location.search));
+    const outputScale =
+      outputParam ??
+      (!options.playable && url.dpr === null && !url.capture && capabilities.gpuClass === "integrated"
+        ? INTEGRATED_OUTPUT_SCALE
+        : 1);
+    // The render scale is a fraction of the (output-scaled) drawing buffer, so the two multiply: floor their product.
+    // The game (playable) gets a native ceiling, the emergency range and the sharpness-first law (owner 2026-11-20:
+    // native unless the frame rate is poor, `DYNRES_SHARP_LAW`); dev / bench scenes keep the section 9 law.
+    const playable = options.playable === true;
+    this.scale = new RenderScale(
+      quality.current.dynres,
+      url.scale ?? (url.capture ? "ceil" : null),
+      Math.min(1, EFFECTIVE_SCALE_FLOOR / outputScale),
+      playable,
+      playable ? EMERGENCY_SCALE_FLOOR / outputScale : 0,
+    );
     if (env.now !== undefined) this.now = env.now;
-    this.dynresWanted = url.dynres !== false;
+    this.dynresWanted = url.dynres ?? !options.fullResolution;
     this.scale.set(this.startingScale());
-    this.dynres = new DynamicResolution(quality.current.dynres, this.scale.current);
+    // The game's law follows "Prefer: Sharpness / Frame rate" (owner 2026-11-21; unset = Frame rate on Low / Medium,
+    // Sharpness on High / Ultra).
+    this.dynresPreferenceChoice = options.dynresPreference ?? null;
+    this.dynres = new DynamicResolution(
+      this.scale.rangeOf(),
+      this.scale.current,
+      playable ? dynresTuningFor(this.dynresPreference) : DYNRES_TUNING,
+    );
 
     const dprOverride = url.dpr;
     const getDeviceDpr = env.getDeviceDpr ?? (() => globalThis.devicePixelRatio);
@@ -464,7 +531,15 @@ export class RenderModule implements ClientModule<RenderServices>, RenderRendere
     this.tracker = new ViewportTracker({
       element: container,
       getDeviceDpr: dprOverride === null ? getDeviceDpr : () => dprOverride,
-      getDprCap: () => quality.current.dprCap,
+      // `?output=` renders a smaller drawing buffer (see INTEGRATED_OUTPUT_SCALE). The game honours a HiDPI device DPR
+      // within the preset's output pixel budget (`budgetedDprCap`); a `?dpr=` override or capture mode keeps the exact
+      // output the harness asked for.
+      getDprCap:
+        playable && dprOverride === null && !url.capture
+          ? (width, height) =>
+              budgetedDprCap(quality.current.dprCap, width, height, OUTPUT_PIXEL_BUDGET[quality.current.preset]) *
+              outputScale
+          : () => quality.current.dprCap * outputScale,
       ...(observeResize === null ? {} : { observe: observeResize }),
     });
 
@@ -501,6 +576,7 @@ export class RenderModule implements ClientModule<RenderServices>, RenderRendere
 
     // M0-W2-T02 render spike scene; needs the renderer, quality and scene roots registered above.
     if (url.scene === BENCH_SCENE_ID) {
+      const { BenchScene } = await import("./bench");
       this.bench = new BenchScene({
         roots,
         renderer: this,
@@ -512,6 +588,7 @@ export class RenderModule implements ClientModule<RenderServices>, RenderRendere
 
     // M0-W2-T07 r187 feature-verification rows: `?scene=verify&row=<n>`.
     if (url.scene === VERIFY_SCENE_ID) {
+      const { VerifyScene } = await import("./verify");
       this.verify = new VerifyScene({
         roots,
         renderer: this,
@@ -529,6 +606,7 @@ export class RenderModule implements ClientModule<RenderServices>, RenderRendere
     const pipeline = this.pipeline;
     if (renderer === null || pipeline === null) return;
     if (frame.quality !== this.appliedQuality) this.applyQuality(renderer, frame.quality);
+    if (this.stepPrecompile(renderer)) return;
     this.stepDynamicResolution(frame);
     this.smoke?.update(frame);
     this.bench?.update(frame);
@@ -657,6 +735,8 @@ export class RenderModule implements ClientModule<RenderServices>, RenderRendere
       if (released) return;
       released = true;
       this.warmup.release(this.now(), generation);
+      // Content that arrived under the hold is pre-compiled in parallel before the next warm-up frames (WebGL2).
+      if (this.warmup.warming) this.precompileWanted = true;
     };
   }
 
@@ -683,6 +763,21 @@ export class RenderModule implements ClientModule<RenderServices>, RenderRendere
     this.dynresWanted = enabled;
     // A fresh window when it comes back on: frames measured while it was off say nothing about the trend at this scale.
     if (enabled && this.scale !== null) this.dynres?.reset(this.scale.rangeOf(), this.scale.current);
+  }
+
+  get dynresPreference(): DynresPreference {
+    return resolveDynresPreference(this.dynresPreferenceChoice, this.quality?.current.preset ?? "medium");
+  }
+
+  setDynresPreference(preference: DynresPreference | null): void {
+    this.dynresPreferenceChoice = preference;
+    this.applyDynresPreference();
+  }
+
+  /** Puts the law of the effective preference on the live controller (the game only; a swap restarts its window). */
+  private applyDynresPreference(): void {
+    if (this.options.playable !== true) return;
+    this.dynres?.setTuning(dynresTuningFor(this.dynresPreference));
   }
 
   reportGpuFrameMs(ms: number): void {
@@ -788,9 +883,11 @@ export class RenderModule implements ClientModule<RenderServices>, RenderRendere
       if (scale !== null) {
         scale.setRange(settings.dynres);
         scale.set(this.startingScale());
-        this.dynres?.reset(settings.dynres, scale.current);
+        this.dynres?.reset(scale.rangeOf(), scale.current);
       }
     }
+    // An unset preference follows the preset (no-op when the law is unchanged).
+    this.applyDynresPreference();
     this.pipeline?.setRenderScale(this.scale?.current ?? 1);
     this.recordSceneTarget();
     // The DPR cap is read by the viewport tracker on its next poll, which triggers `resize`.
@@ -798,9 +895,39 @@ export class RenderModule implements ClientModule<RenderServices>, RenderRendere
 
   // ---- Warm-up and memory (sections 12 and 13) ----------------------------------------------------------------
 
+  /**
+   * WebGL2 parallel pre-compile (perf pass 2026-11-19). A WebGL2 warm-up frame compiles and links every program
+   * synchronously (measured: 59 programs, a 5.4 s dev / 11 s production main-thread stall during loading on UHD 620).
+   * When a warm-up begins or a hold is released, the scene is first compiled with `compileAsync`, which uses
+   * KHR_parallel_shader_compile and polls completion without blocking the main thread; NO frame renders while it runs
+   * (three's `compileAsync` holds renderer state across its awaits and a frame rendered meanwhile goes black: W3-T02).
+   * The warm-up frames that follow find the scene programs built and add only what `compileAsync` skips (shadow and
+   * post passes, #35086). Returns true while the frame must be skipped. WebGPU and capture mode never take this path.
+   */
+  private stepPrecompile(renderer: WebGPURenderer): boolean {
+    if (this.precompiling) return true;
+    if (!this.precompileWanted) return false;
+    this.precompileWanted = false;
+    const roots = this.roots;
+    // A renderer without `compileAsync` (test doubles) compiles in-frame as before.
+    if (roots === null || this.backend !== "webgl2" || this.url.capture || typeof renderer.compileAsync !== "function")
+      return false;
+    this.precompiling = true;
+    const started = this.now();
+    renderer
+      .compileAsync(roots.scene, roots.camera)
+      .catch((error: unknown) => console.warn("[render] WebGL2 pre-compile failed; warm-up compiles in-frame", error))
+      .finally(() => {
+        this.precompiling = false;
+        this.log(`[render] WebGL2 pre-compile ms=${(this.now() - started).toFixed(0)}`);
+      });
+    return true;
+  }
+
   private beginWarmup(reason: WarmupReason): void {
     if (this.disposed) return;
     if (!this.warmup.begin(reason, this.now())) return;
+    this.precompileWanted = true;
     for (const source of this.warmupSources) source(true);
   }
 
@@ -831,6 +958,37 @@ export class RenderModule implements ClientModule<RenderServices>, RenderRendere
     }
   }
 
+  /**
+   * `?pipetrace=1` (diagnostic only): logs the material and object of every render pipeline three creates after a warm-up
+   * settled, so the owner can add that variant to a warm-up source. Wraps three's private `_pipelines._getRenderPipeline`
+   * once; a missing private member (three upgrade) makes it a no-op.
+   */
+  private installPipelineTrace(renderer: WebGPURenderer): void {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const pipelines = (renderer as any)._pipelines as
+      { _getRenderPipeline?: (ro: unknown, ...rest: unknown[]) => unknown } | undefined;
+    const original = pipelines?._getRenderPipeline;
+    if (pipelines === undefined || typeof original !== "function") return;
+    const warmup = this.warmup;
+    pipelines._getRenderPipeline = function (this: unknown, ro: unknown, ...rest: unknown[]) {
+      const before = (pipelines as { caches?: Map<string, unknown> }).caches?.size ?? -1;
+      const result = original.call(this, ro, ...rest);
+      const after = (pipelines as { caches?: Map<string, unknown> }).caches?.size ?? -1;
+      if (after > before) {
+        const r = ro as {
+          material?: { name?: string; type?: string };
+          object?: { name?: string; type?: string; parent?: { name?: string } };
+          context?: { depth?: boolean; textures?: unknown[] };
+        };
+        console.warn(
+          `[pipetrace] phase=${warmup.state.phase} material=${r.material?.type ?? "?"}:"${r.material?.name ?? ""}"` +
+            ` object=${r.object?.type ?? "?"}:"${r.object?.name ?? ""}" parent="${r.object?.parent?.name ?? ""}"`,
+        );
+      }
+      return result;
+    };
+  }
+
   private releaseWarmupWaiters(): void {
     if (this.warmupWaiters.length === 0) return;
     const waiters = this.warmupWaiters;
@@ -856,13 +1014,13 @@ export class RenderModule implements ClientModule<RenderServices>, RenderRendere
   }
 
   /**
-   * Scale a preset starts at: the ceiling, except on an integrated GPU, which starts at the floor and lets the controller
-   * probe upward (the floor device must be smooth from the first frame; M0-W3-T02 measured the UHD 620 far over budget at
-   * every ceiling). Ignored while pinned.
+   * The game starts at native resolution on every GPU (owner 2026-11-20); the sharpness-first law steps down only when
+   * the frame rate is poor. The benchmark scenes keep their integrated floor start. Explicit pins take precedence.
    */
   private startingScale(): number {
     const scale = this.scale;
     if (scale === null) return 1;
+    if (this.options.playable) return scale.scaleMax;
     const integrated = this.quality?.capabilities.gpuClass === "integrated";
     return integrated && this.dynresActive() ? scale.scaleMin : scale.scaleMax;
   }
@@ -901,7 +1059,7 @@ export class RenderModule implements ClientModule<RenderServices>, RenderRendere
       frameMs,
     );
     if (wanted !== scale.current) {
-      this.pipeline?.setRenderScale(scale.set(wanted));
+      this.pipeline?.setRenderScale(scale.set(wanted, true));
       this.recordSceneTarget();
     }
   }

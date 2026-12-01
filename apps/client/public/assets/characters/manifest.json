@@ -3,10 +3,10 @@
   "generator": "@moon-cleanup/asset-pipeline assets:build",
   "assets": {
     "custodian_suit": {
-      "file": "custodian_suit.d87dd2dcac2b.glb",
+      "file": "custodian_suit.13244a898c17.glb",
       "class": "custodian",
-      "bytes": 404564,
-      "sha256": "d87dd2dcac2b69bd5005d31df69697a37a222bc98dac546fc8ee556ad90f8568",
+      "bytes": 405536,
+      "sha256": "13244a898c1712585b5ede0ba8637666514d4f64ee3ffeb167607628dfaa085e",
       "source": "assets/models/characters/custodian_suit.py",
       "textureFormat": "ktx2"
     }

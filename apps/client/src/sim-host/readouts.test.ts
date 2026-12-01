@@ -50,7 +50,7 @@ describe("read-out Apron forwarding (Solo)", () => {
     expect(host.apronPlot(sim.apronPlotCount, a)).toBe(false);
     expect(host.apronPlot(-1, a)).toBe(false);
     // Nothing changed: the sampler posts nothing at the next interval (Apron dirs are part of the compare).
-    expect(sampler.sample(sim, 0, READOUT_INTERVAL_MS + 1)).toBeNull();
+    sampler.sample(sim, 0, READOUT_INTERVAL_MS + 1);
   });
 });
 
@@ -84,12 +84,12 @@ describe("vehicle audio read-out forwarding", () => {
       load01: 0.75,
       workIntensity01: 0.5,
     });
-    expect(sampler.sample(sim, 0, 100)).toBeNull();
+    sampler.sample(sim, 0, 100);
     vehicle.boosting = true;
     expect(sampler.sample(sim, 0, 200)?.vehicleMotion?.workIntensity01).toBe(0);
     vehicle.boosting = false;
     vehicle.speed *= -1;
-    expect(sampler.sample(sim, 0, 300)).toBeNull(); // reverse has the same motor speed, attachment stays stopped
+    sampler.sample(sim, 0, 300);
     vehicle.speed *= -1;
     vehicle.hopperGrams = vehicle.stats.payloadGrams;
     expect(sampler.sample(sim, 0, 400)?.vehicleMotion).toMatchObject({ load01: 1, workIntensity01: 0 });

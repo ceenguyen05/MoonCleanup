@@ -4,7 +4,7 @@
 // (ADR-0031). Only type imports point at ./online-room.
 
 import type { LocalRoomHost, RoomHost } from "@moon-cleanup/shared";
-import type { AccessTokenSource } from "../net";
+import type { AccessTokenSource, OpenToFriendsResult, ReturnToSoloResult } from "../net";
 import type { AnimInputProvider, AnimGround } from "../animation";
 import type { DustFeedPort } from "../visuals";
 import type { OnlineRoom, OnlineRoomOptions, RemoteAvatarFeed, RemoteRoomHostImpl } from "./online-room";
@@ -53,6 +53,10 @@ const FLAT_ANIM_GROUND: AnimGround = {
 export interface OnlineHookWiring {
   /** While a room is open its RemoteRoomHost is published here; a running local host is paused, then restored. */
   readonly publisher?: RoomHostPublisher;
+  /** Called with each opened room's own-avatar feed so boot can attach footstep / jump / landing audio (audio on only). */
+  readonly attachAvatarAudio?: (feed: RemoteAvatarFeed) => void;
+  /** Called with each opened room right after it becomes `slot.current` (boot taps `shiftTypeTap`). */
+  readonly onRoomOpened?: (room: OnlineRoom) => void;
   /**
    * Token source for reconnects and forced refreshes (the shared GuestAuth). The first join uses the token handed to
    * `open`; a refresh (401 / 4101, or a reconnect after expiry) asks this source.
@@ -75,6 +79,9 @@ export interface OnlineDevHooks {
   open(contractId: string, accessToken: string): Promise<void>;
   close(): void;
   stats(): unknown;
+  /** Holder: Open this Solo Contract to friends / Return to solo (M1-W8-T07; set by boot when checkpoint sync runs). */
+  openToFriends?: () => Promise<OpenToFriendsResult>;
+  returnToSolo?: () => Promise<ReturnToSoloResult>;
 }
 
 export function createOnlineDevHooks(
@@ -130,7 +137,45 @@ export function createOnlineDevHooks(
       },
     };
   };
-  return {
+  /**
+   * Renewal hand-over: when the server announces the successor Contract (`renewal_contract`), surface a notice and move to
+   * it through the same `open` path (leave this room, join the new one with a fresh access token). Needs `wiring.auth`; without
+   * it only the notice is shown and the payload stays latched on `room.renewalContract`.
+   */
+  const armRenewal = (room: OnlineRoom, currentContractId: string): void => {
+    room.renewalTap = (next) => {
+      base.store?.dispatch({
+        type: "notices.push",
+        notice: {
+          priority: "progress",
+          textId: "notice.renewal_contract",
+          params: { name: next.name },
+          mergeKey: "renewal_contract",
+          actionId: null,
+        },
+      });
+      if (wiring.auth === undefined || slot.current !== room || next.contractId === currentContractId) return;
+      void (async () => {
+        try {
+          const token = await (await wiring.auth!()).getAccessToken(false);
+          if (token === null || slot.current !== room) return;
+          await hooks.open(next.contractId, token);
+        } catch (error) {
+          onProblem("online renewal join", error);
+        }
+      })();
+    };
+  };
+  /** Break Room boards: the Puck Toss board and pinned notices feed the progression read-out's `breakRoom` section. */
+  const armBreakRoom = (room: OnlineRoom): void => {
+    const session = room.readouts.session;
+    room.puckTossBoardTap = (payload) => session.applyServerBreakRoom({ board: payload.rows });
+    room.noticeBoardTap = (payload) => session.applyServerBreakRoom({ notices: payload.notices });
+    // Boards that arrived before the taps were armed are latched on the room.
+    if (room.puckTossBoard !== null) session.applyServerBreakRoom({ board: room.puckTossBoard.rows });
+    if (room.noticeBoard !== null) session.applyServerBreakRoom({ notices: room.noticeBoard.notices });
+  };
+  const hooks: OnlineDevHooks = {
     async open(contractId, accessToken) {
       close();
       const mine = generation;
@@ -144,6 +189,9 @@ export function createOnlineDevHooks(
             return;
           }
           slot.current = room;
+          armRenewal(room, contractId);
+          armBreakRoom(room);
+          wiring.onRoomOpened?.(room);
           wiring.dustFeed?.bind(room.feed);
           return;
         }
@@ -153,6 +201,9 @@ export function createOnlineDevHooks(
           return;
         }
         slot.current = opened.room;
+        armRenewal(opened.room, contractId);
+        armBreakRoom(opened.room);
+        wiring.onRoomOpened?.(opened.room);
         host = opened.host;
         previous = publisher.current;
         if (previous?.kind === "local" && previous.state === "running") {
@@ -160,6 +211,7 @@ export function createOnlineDevHooks(
           pausedLocal = previous;
         }
         publisher.publish(opened.host);
+        wiring.attachAvatarAudio?.(opened.avatars);
         const bindRoom = (): void => {
           wiring.animation?.bind(opened.avatars.provider, FLAT_ANIM_GROUND, opened.room.config.moonRadiusM);
           wiring.animation?.setLocalSlot(opened.avatars.ownSlot);
@@ -199,4 +251,5 @@ export function createOnlineDevHooks(
       };
     },
   };
+  return hooks;
 }

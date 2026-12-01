@@ -1,0 +1,76 @@
+/* Photo panel: whole-px sizes from tokens, pointer-active, opacity/transform animation only, no blur over text. */
+.panel {
+  position: absolute;
+  top: var(--mc-safe);
+  left: var(--mc-safe);
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-2);
+  width: round(calc(440px * var(--mc-hud-scale)), var(--mc-px));
+  max-height: calc(100% - 2 * var(--mc-safe));
+  padding: var(--mc-sp-4);
+  overflow-y: auto;
+  color: var(--mc-text-1);
+  background: var(--mc-glass-bg-strong);
+  border-radius: var(--mc-r-lg);
+  box-shadow:
+    inset 0 0 0 var(--mc-hairline) var(--mc-glass-border),
+    var(--mc-e-1);
+  pointer-events: auto;
+  animation: photo-in var(--mc-dur-fade-in) var(--mc-ease-out) both;
+}
+
+.title {
+  margin: 0;
+  font-family: var(--mc-font-display);
+  font-size: var(--mc-fs-value);
+  line-height: var(--mc-lh-value);
+  font-weight: 700;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mc-sp-2);
+}
+
+.status {
+  margin: 0;
+  min-height: var(--mc-lh-caption);
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-ok);
+}
+
+.grid {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.55);
+  stroke-width: 1px;
+}
+
+@keyframes photo-in {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+:global(#mc-ui[data-motion="reduced"]) .panel {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel {
+    animation: none;
+  }
+}

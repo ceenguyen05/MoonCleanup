@@ -20,6 +20,8 @@ export interface AccountApiDeps {
   readonly refreshTokenPepper: string;
   readonly logger: ApiLogger;
   readonly storage?: () => StorageState;
+  /** Extra self-throttled, never-throwing hook called with the refresh-token purge after a handler answered below 500. */
+  readonly housekeepingExtra?: () => void;
   readonly online?: (contractId: string) => number;
   readonly blockedNames?: readonly string[];
   /** Test seams. */
@@ -105,7 +107,13 @@ export function createAccountApi(deps: AccountApiDeps): AccountApi {
     intervalMs: deps.purgeIntervalMs ?? DEFAULT_LAZY_PURGE_INTERVAL_MS,
   });
   const ctx = {
-    housekeeping,
+    housekeeping:
+      deps.housekeepingExtra === undefined
+        ? housekeeping
+        : () => {
+            housekeeping();
+            deps.housekeepingExtra?.();
+          },
     repo: deps.repo,
     tokens,
     pepper: deps.refreshTokenPepper,

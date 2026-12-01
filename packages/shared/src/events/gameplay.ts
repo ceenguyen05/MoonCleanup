@@ -1,4 +1,6 @@
-// @contract events/gameplay v1.1
+// @contract events/gameplay v1.2
+// v1.2 (M2-W0-T02, additive): SimEventMap extends SimEventMapV2 and SIM_EVENT_NAMES appends SIM_EVENT_NAMES_V2
+//   (./gameplay-v2). They join `sim_events` automatically (see docs/architecture/contracts-v2-migration.md).
 // @consumers packages/sim (emits the sim events), apps/client/src/gameplay (emits the presentation events),
 //   apps/client/src/{ui,audio,visuals,animation} (listen), apps/client/src/sim-host and apps/client/src/net
 //   (carry the sim events over RoomHost.onEvent), apps/server/src/sim (emits to the room), this package's
@@ -8,7 +10,7 @@
 //   `avatar.stepped`, `vehicle.motion`, `audio.cue`, `audio.settings`; optional `placement` (listener-relative distance
 //   and pan, audio/cues `AudioPlacement`) on `tool.stroke_contact`, `avatar.jumped`, `avatar.landed`; optional
 //   `syllables` on `dot.message`. No sim event changed: `daynight.changed` has no far-side flag and sim events carry
-//   no positions (declined, see docs/agent-reports/M1-contracts-bump-1.md). Consumers to update: apps/client/src/
+//   no positions. Consumers to update: apps/client/src/
 //   gameplay (emit the new events and fill `placement`), apps/client/src/ui (emit `audio.cue` and `audio.settings`),
 //   apps/client/src/audio (subscribe), apps/client/src/debug (event log lists them via EVENT_NAMES).
 //
@@ -31,6 +33,8 @@
 import type { AudioCueId, AudioCuePlay, AudioPlacement, AudioSurface } from "../audio";
 import type { EntityId, PlotId } from "../ids";
 import type { Lumens, Metres, Tick } from "../units";
+import { SIM_EVENT_NAMES_V2, type SimEventMapV2 } from "./gameplay-v2";
+import { SIM_EVENT_NAMES_META, type SimEventMapMeta } from "./gameplay-meta";
 
 /** Fields of every sim event. */
 export interface SimEventBase {
@@ -130,6 +134,17 @@ export interface PlotPolishedEvent extends SimEventBase {
   readonly polishedCount: number;
 }
 
+/**
+ * Sim (additive, DOT tip `dot.tip_steep_plot`): a player's hand stroke collected dust while standing on Steep ground
+ * (slope above world.steepSlopeDeg, the same probe as the Steep sweep rule). Emitted at most once per slot per room
+ * (observational latch, never hashed), so it never floods `sim_events`.
+ */
+export interface PlotSteepEnteredEvent extends SimEventBase {
+  readonly actorSlot: number;
+  /** Largest contributing plot of the stroke. */
+  readonly plotId: PlotId;
+}
+
 /** Shine milestones in percent (progress celebrations; they pay and unlock nothing: plot-bonus.json). */
 export const SHINE_MILESTONE_PCTS = [1, 5, 10, 25, 50, 75, 100] as const;
 export type ShineMilestonePct = (typeof SHINE_MILESTONE_PCTS)[number];
@@ -175,8 +190,19 @@ export interface CargoPourStartedEvent extends SimEventBase {
   readonly pourSlot: number;
 }
 
-/** Where Lumens for dust came from. `roost_uplink` is the MVP stand-in for rails (scope-tiers section 1). */
-export const SALE_SOURCES = ["assay_counter", "receiving_gate", "roost_uplink"] as const;
+/**
+ * Where Lumens for dust came from. `roost_uplink` is the MVP stand-in for rails (scope-tiers section 1). Additive
+ * (v2): `field_gate` (built Field Gate; `gateId` carries its structure id), `machine_uplink` (machine output sold on the
+ * spot through the shift uplink with no rail attached; `actorSlot` null), `remote_assay` (Remote Assay uplink landed).
+ */
+export const SALE_SOURCES = [
+  "assay_counter",
+  "receiving_gate",
+  "roost_uplink",
+  "field_gate",
+  "machine_uplink",
+  "remote_assay",
+] as const;
 export type SaleSource = (typeof SALE_SOURCES)[number];
 
 /** Sim: dust was sold (per completed pour, per Gate puck, per Roost delivery). */
@@ -190,6 +216,8 @@ export interface CargoSoldEvent extends SimEventBase {
   readonly lm: Lumens;
   /** The shared wallet after the sale. */
   readonly walletLm: Lumens;
+  /** Receiving Gate entity that took the sale (`source: "receiving_gate"` only; absent otherwise). */
+  readonly gateId?: EntityId;
 }
 
 /** Sim: the Railshot fired (every 2 t sold into a Gate). */
@@ -251,6 +279,8 @@ export interface UnlockGrantedEvent extends SimEventBase {
 export interface RequisitionProgressEvent extends SimEventBase {
   readonly itemId: string;
   readonly pct: 25 | 50 | 75;
+  /** Member whose tracker pinged (additive; absent on events written before it existed). Clients show only their own slot's pings. */
+  readonly actorSlot?: EventActor;
 }
 
 // ---- Robots -------------------------------------------------------------------------------------------------------
@@ -261,6 +291,8 @@ export interface RobotDeployedEvent extends SimEventBase {
   /** `robot.<id>` of game-data (robots.json). */
   readonly kindId: string;
   readonly roostId: EntityId | null;
+  /** Player who built / launched it; absent or `null` for automatic deployments (additive field). */
+  readonly actorSlot?: EventActor;
 }
 
 /** Sim: a robot changed state (robots.json `states[]`: `foraging`, `patch_picked_clean`, `roost_brimming`, ...). */
@@ -418,10 +450,21 @@ export interface AchievementUnlockedEvent extends SimEventBase {
   readonly actorSlot: EventActor;
 }
 
-/** Parked (reference mode; progression-and-economy section 24.1, ui-screens U20): a Performance Review was reached. Never emitted in the baseline; nothing may subscribe. */
+/**
+ * A Performance Review was reached (custom progression, custom-progression-m2.md section 2): emitted the same tick as the
+ * baseline Shine milestone celebration, only while custom progression is enabled (parked in reference mode).
+ * Optional fields are additive (CP-T01).
+ */
 export interface ReviewReachedEvent extends SimEventBase {
   readonly reviewId: string;
   readonly shinePct: number;
+  /** 1-based Review number (bit index + 1 of `reviewsReached`). */
+  readonly reviewIndex?: number;
+  /** Commendations paid at reach. */
+  readonly commendations?: number;
+  /** Features and Flight Plan / Refit / Grade ids unlocked at reach (for the Review card). */
+  readonly unlockFeatureIds?: readonly string[];
+  readonly unlockNodeIds?: readonly string[];
 }
 
 // ---- World clock, DOT, compass --------------------------------------------------------------------------------------
@@ -489,7 +532,7 @@ export interface FenceReachedEvent extends SimEventBase {
 // ---- Name lists ---------------------------------------------------------------------------------------------------
 
 /** Events produced by the RoomSim (they cross RoomHost.onEvent). All extend SimEventBase. */
-export interface SimEventMap {
+export interface SimEventMap extends SimEventMapV2, SimEventMapMeta {
   "dust.collected": DustCollectedEvent;
   "cell.near_full": CellNearFullEvent;
   "cell.full": CellFullEvent;
@@ -519,6 +562,7 @@ export interface SimEventMap {
   "review.reached": ReviewReachedEvent;
   "daynight.changed": DaynightChangedEvent;
   "fence.reached": FenceReachedEvent;
+  "plot.steep_entered": PlotSteepEnteredEvent;
 }
 
 /** Events derived on the client from the predicted sim (never on the wire). */
@@ -574,6 +618,9 @@ export const SIM_EVENT_NAMES = [
   "review.reached",
   "daynight.changed",
   "fence.reached",
+  "plot.steep_entered",
+  ...SIM_EVENT_NAMES_V2,
+  ...SIM_EVENT_NAMES_META,
 ] as const satisfies readonly SimEventName[];
 
 /** Every presentation event name. */

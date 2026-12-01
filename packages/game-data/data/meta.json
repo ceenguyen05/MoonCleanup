@@ -1,0 +1,150 @@
+{
+  "schemaVersion": 1,
+  "tenure": {
+    "xpBase": 100,
+    "xpPerLevel": 40,
+    "maxLevel": 50,
+    "sources": {
+      "creditedPlot": 1,
+      "perKgPlayerCleaned": 0.004,
+      "reviewEligible": 100,
+      "surveyPoint": 100,
+      "coreSample": 50,
+      "docketGoal": 25,
+      "nearParcel": 10,
+      "parcel": 20,
+      "crate": 40,
+      "pallet": 80
+    }
+  },
+  "commendations": {
+    "sources": {
+      "surveyPoint": 2,
+      "coreSample": 1,
+      "docketFull": 1,
+      "docketFullMaxPerDay": 3,
+      "strayCargoSet": 10,
+      "coreSampleSet": 5
+    }
+  },
+  "certifications": [
+    { "id": "cert.brushwork", "costComm": 0, "roleToken": "brushwork", "effects": [] },
+    {
+      "id": "cert.railhand",
+      "costComm": 30,
+      "roleToken": "railhand",
+      "effects": [{ "stat": "throwSpeedMult", "op": "mul", "value": 1.05 }]
+    },
+    {
+      "id": "cert.driver",
+      "costComm": 60,
+      "roleToken": "driver",
+      "effects": [{ "stat": "vehicleSpeedMult", "op": "mul", "value": 1.05 }]
+    },
+    {
+      "id": "cert.assembly",
+      "costComm": 100,
+      "roleToken": "assembly",
+      "effects": [{ "stat": "build.rateMult", "op": "mul", "value": 1.05 }]
+    },
+    {
+      "id": "cert.aviary",
+      "costComm": 160,
+      "roleToken": "aviary",
+      "effects": [
+        { "stat": "robot.albatross.rateMult", "op": "mul", "value": 1.05 },
+        { "stat": "robot.local.rateMult", "op": "mul", "value": 1.05 }
+      ]
+    },
+    {
+      "id": "cert.finisher",
+      "costComm": 250,
+      "roleToken": "finisher",
+      "effects": [
+        { "stat": "toolRateMult", "op": "mul", "value": 1.05 },
+        { "stat": "spotCheckRangeM", "op": "set", "value": 600 }
+      ]
+    },
+    {
+      "id": "cert.dispatch",
+      "costComm": 400,
+      "roleToken": "dispatch",
+      "effects": [
+        { "op": "flag", "featureId": "flock_formations" },
+        { "stat": "workFront.radiusMult", "op": "mul", "value": 1.1 }
+      ]
+    }
+  ],
+  "benefits": [
+    {
+      "id": "benefit.quick_clip",
+      "costComm": 15,
+      "effects": [{ "stat": "toolSwapTimeMult", "op": "mul", "value": 0.8 }]
+    },
+    {
+      "id": "benefit.signing_bonus",
+      "costComm": 20,
+      "effects": [{ "stat": "signingBonusLm", "op": "set", "value": 500 }]
+    },
+    {
+      "id": "benefit.lope_training",
+      "costComm": 25,
+      "effects": [{ "stat": "lopeSpeedMult", "op": "mul", "value": 1.1 }]
+    },
+    {
+      "id": "benefit.comfort_seat",
+      "costComm": 25,
+      "effects": [
+        { "stat": "vehicleCameraSteady", "op": "set", "value": 1 },
+        { "stat": "vehicleBoostMeterMult", "op": "mul", "value": 1.05 }
+      ]
+    },
+    {
+      "id": "benefit.pre_approved_motor_pool",
+      "costComm": 40,
+      "effects": [{ "stat": "startsWithMotorPool", "op": "set", "value": 1 }]
+    },
+    {
+      "id": "benefit.fleet_voucher",
+      "costComm": 50,
+      "effects": [{ "stat": "startVehicleTier", "op": "set", "value": 1 }]
+    },
+    {
+      "id": "benefit.courier_pass",
+      "costComm": 60,
+      "effects": [{ "stat": "remoteAssay.gateReview", "op": "set", "value": 1 }]
+    }
+  ],
+  "slotsAtTenure": [1, 20, 40],
+  "locker": [
+    { "id": "locker.brushed_trim", "costComm": 5, "tenureFree": 5 },
+    { "id": "locker.sunrise_stripe", "costComm": 8, "tenureFree": 10 },
+    { "id": "locker.moondust_dusk", "costComm": 10, "tenureFree": 15 },
+    { "id": "locker.chrome_visor", "costComm": 12, "tenureFree": 20 },
+    { "id": "locker.brightside_gold", "costComm": 15, "tenureFree": 25 },
+    { "id": "locker.night_shift_navy", "costComm": 18, "tenureFree": 30 },
+    { "id": "locker.patina_green", "costComm": 20, "tenureFree": 35 },
+    { "id": "locker.hazard_halo", "costComm": 22, "tenureFree": 40 },
+    { "id": "locker.starlight_pearl", "costComm": 25, "tenureFree": 45 },
+    { "id": "locker.inverse_issue", "costComm": 30, "tenureFree": 50 },
+    { "id": "locker.pennant_antenna", "costComm": 5 },
+    { "id": "locker.hardhat_sticker", "costComm": 5 },
+    { "id": "locker.confetti_trail", "costComm": 10, "unlockAchievementId": "achievement.bonus_season" },
+    { "id": "locker.glow_soles", "costComm": 15 },
+    { "id": "locker.gold_badge", "costComm": 20, "unlockAchievementId": "achievement.megaproject" },
+    { "id": "locker.lost_and_found", "costComm": 30, "earnedOnly": true },
+    { "id": "locker.bedrock", "costComm": 30, "earnedOnly": true },
+    { "id": "locker.standard_issue", "costComm": 0, "defaultOwned": true },
+    {
+      "id": "locker.fulfilled_laurels",
+      "costComm": 0,
+      "earnedOnly": true,
+      "unlockAchievementId": "achievement.contract_fulfilled"
+    }
+  ],
+  "monument": {
+    "tiers": 7,
+    "incomeMinutesPerTier": 30,
+    "headcountFactor": 0.25
+  }
+}

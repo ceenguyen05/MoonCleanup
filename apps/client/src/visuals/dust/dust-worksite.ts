@@ -13,7 +13,8 @@
 //   &view=play|top|wide      camera;  &dbg=1..7  regolith debug view (1 = remaining dust)
 //   &src=0                   A/B: the ground without the atlas lookup (it then reads the raw atlas as one mask)
 
-import { Group, Mesh, type BufferGeometry, type WebGPURenderer } from "three/webgpu";
+import { Group, Mesh, Vector2, type BufferGeometry, type WebGPURenderer } from "three/webgpu";
+import { positionLocal, uniform } from "three/tsl";
 import type { SceneRoots } from "../../render";
 import { buildCapGeometry } from "../lookdev/cap-geometry";
 import { numberParam, type LookScene, type Pose, type SceneContext } from "../lookdev/scene-base";
@@ -21,9 +22,13 @@ import { createRegolithMaterial, type RegolithMaterial } from "../materials";
 import type { PlotId } from "@moon-cleanup/shared";
 import type { IcoPlotGrid } from "@moon-cleanup/world";
 import { DustLayer } from "./dust-layer";
+import { createCraterHorizon } from "./crater-horizon";
 import { DustFlatLookup } from "./flat-lookup";
 import { DUST_TILE_PRESETS, type DustLedgerView, type DustTileAtlas } from "./tile-atlas";
+import { DustMarks, dustMarksOptions, type DustMarksFeed } from "./marks";
+import { PlotOutlines } from "./plot-outlines";
 import { DustScenario, SCENARIO_SITE } from "./verify/scenario";
+import { WorksiteScatter } from "./scatter";
 
 export const DUST_SCENE_ID = "dust";
 /** Site plot of the flat ground patch (the scenario's site; a host feed spawns its player here). */
@@ -44,6 +49,11 @@ export interface DustFeedPort {
   info(): Readonly<Record<string, number | boolean>>;
   /** The patch follows the player (game worksite); absent: the patch stays on `sitePlot` (dev scene). */
   readonly follow?: DustSiteFollow | null;
+  /**
+   * Footprints and wheel tracks (M1-W5-T05): walkers / vehicles in the flat worksite's render space. Read when the
+   * scene is built; absent: no marks (`&marks=0` turns them off too).
+   */
+  readonly marks?: DustMarksFeed | null;
 }
 
 /**
@@ -58,6 +68,26 @@ export interface DustSiteFollow {
   avatar(out: { x: number; y: number; z: number }): boolean;
   /** The flat worksite's render frame (required there; ignored on the terrain). */
   readonly frame?: DustSiteFrame | null;
+  /** Reduce motion is on (read once per frame); absent: the system's `prefers-reduced-motion`. */
+  reducedMotion?(): boolean;
+}
+
+/**
+ * A feed without its own `follow` / `marks` (the online mirror feed) with those of the page's own feed, so the patch, the
+ * outlines' current plot and the footprints follow the player online too. Build it once per swap.
+ */
+export function withFollow(feed: DustFeedPort, own: DustFeedPort | null): DustFeedPort {
+  if (own === null || feed.follow != null) return feed;
+  return {
+    grid: feed.grid,
+    ledger: feed.ledger,
+    sitePlot: feed.sitePlot,
+    bind: (target) => feed.bind(target),
+    pump: () => feed.pump(),
+    info: () => feed.info(),
+    follow: own.follow ?? null,
+    marks: feed.marks ?? own.marks ?? null,
+  };
 }
 
 /** The render frame of the flat worksite (`PlotFrameMapper` satisfies it). */
@@ -73,6 +103,10 @@ export interface DustSiteFrame {
 export const FOLLOW_RECENTRE_M = 40;
 /** Main-thread budget per frame of a re-centre build (ms). */
 const FOLLOW_BUILD_BUDGET_MS = 1;
+/** Main-thread budget per frame of the scatter build of a re-centre (ms); runs after the lookup tables are ready. */
+const SCATTER_SLICE_BUDGET_MS = 1;
+/** Main-thread budget per frame of the plot-outline build of a re-centre (ms); runs after the scatter. */
+const OUTLINE_SLICE_BUDGET_MS = 1;
 
 const GROUND_RADIUS_M = 150;
 // World z = -v since the W3-T05 mirror fix: the poses are the earlier ones with z negated (same ground in view).
@@ -95,6 +129,12 @@ export class DustWorksite implements LookScene {
   readonly feed: DustFeedPort | null;
   readonly layer: DustLayer;
   readonly lookup: DustFlatLookup;
+  /** Footprints / wheel tracks (null without a marks feed or with `&marks=0`). */
+  readonly marks: DustMarks | null;
+  /** Rocks, crater rims, route stakes, beacons and crates (null with `&scatter=0`). */
+  readonly scatter: WorksiteScatter | null;
+  /** Plot borders, the current plot's focus and the remaining-dust markers (null with `&outlines=0`). */
+  readonly outlines: PlotOutlines | null;
   readonly tilePreset: TilePreset;
   /** Texture fetches per fragment and distinct textures of the ground material. */
   readonly groundFetches: number;
@@ -102,6 +142,10 @@ export class DustWorksite implements LookScene {
 
   private readonly roots: SceneRoots;
   private readonly group = new Group();
+  private readonly craterWall = createCraterHorizon();
+  private readonly soilOrigin = uniform(new Vector2());
+  private readonly soilEast = uniform(new Vector2());
+  private readonly soilSouth = uniform(new Vector2());
   private readonly regolith: RegolithMaterial;
   private readonly geometry: BufferGeometry;
   private warmLeft: number;
@@ -133,34 +177,84 @@ export class DustWorksite implements LookScene {
       this.warmLeft = 0;
       this.scenario = null;
       this.layer = DustLayer.create(feed.grid, feed.ledger, DUST_TILE_PRESETS[this.tilePreset]);
-      feed.grid.fromPlotLocal(feed.sitePlot as PlotId, 0, 0, this.cam);
-      this.lookup = new DustFlatLookup(feed.grid, this.layer.atlas, this.layer.pass.texture, feed.sitePlot);
+      // A feed that takes over mid-game (online room) starts on the frame's site: the player may be far from home.
+      const site = feed.follow?.frame?.site ?? feed.sitePlot;
+      feed.grid.fromPlotLocal(site as PlotId, 0, 0, this.cam);
+      this.lookup = new DustFlatLookup(feed.grid, this.layer.atlas, this.layer.pass.texture, site, feed.ledger);
       feed.bind(this.layer.atlas);
     } else {
       this.warmLeft = Math.max(0, Math.round(numberParam(params, "warm", 0)));
       this.scenario = new DustScenario({ preset: this.tilePreset, frames: 1_000_000_000 });
       this.layer = new DustLayer(this.scenario.atlas, this.scenario.batch);
-      this.lookup = new DustFlatLookup(this.scenario.grid, this.scenario.atlas, this.layer.pass.texture, SCENARIO_SITE);
+      this.lookup = new DustFlatLookup(
+        this.scenario.grid,
+        this.scenario.atlas,
+        this.layer.pass.texture,
+        SCENARIO_SITE,
+        this.scenario.ledger,
+      );
     }
 
+    // Footprints / tracks ring (M1-W5-T05): decorates the atlas lookup's taps (normal + clean-ground polish only).
+    const marksFeed = feed?.marks ?? null;
+    this.marks =
+      marksFeed !== null && params.get("marks") !== "0"
+        ? new DustMarks(marksFeed, dustMarksOptions(ctx.quality))
+        : null;
+    const maskSource = this.marks !== null ? this.marks.wrap(this.lookup.sourceSmooth) : this.lookup.sourceSmooth;
+
+    this.alignSoil(feed?.grid ?? this.scenario!.grid, this.lookup.sitePlot);
     this.regolith = createRegolithMaterial({
+      macroVariation: 1,
+      macroCoordinates: this.soilOrigin
+        .add(this.soilEast.mul(positionLocal.x))
+        .add(this.soilSouth.mul(positionLocal.z)),
       mask: this.layer.pass.texture,
       maskRect: { originX: 0, originZ: 0, sizeX: 1, sizeZ: 1 },
       maskSize: [1, 1],
-      ...(params.get("src") === "0" ? {} : { maskSource: this.lookup.source }),
+      ...(params.get("src") === "0" ? {} : { maskSource }),
       debugView: Math.max(0, Math.min(7, Math.round(numberParam(params, "dbg", 0)))),
+      lite: ctx.quality?.preset === "low",
+      smoothEdge: true,
     });
     this.groundFetches = this.regolith.fetchCount;
     this.groundTextures = this.regolith.textureBindings;
 
-    this.geometry = buildCapGeometry({ radiusM: GROUND_RADIUS_M, rings: 96, segments: 160 });
+    this.geometry = buildCapGeometry({ radiusM: GROUND_RADIUS_M, rings: 48, segments: 96 });
     const ground = new Mesh(this.geometry, this.regolith.material);
     ground.name = "mc:dust-ground";
-    ground.castShadow = true;
+    // A smooth convex cap cannot cast a shadow on its own sunlit side.
+    ground.castShadow = false;
     ground.receiveShadow = true;
     ground.frustumCulled = false;
     this.group.name = "mc:look-dust";
-    this.group.add(ground);
+    this.group.add(ground, this.craterWall);
+    // World-anchored worksite dressing in the ground's render space (same material on the crater rims).
+    this.scatter =
+      params.get("scatter") === "0"
+        ? null
+        : new WorksiteScatter(feed?.grid ?? this.scenario!.grid, this.regolith.material);
+    if (this.scatter !== null) {
+      this.scatter.commit(this.lookup.sitePlot);
+      this.group.add(this.scatter.group);
+    }
+    this.outlines =
+      params.get("outlines") === "0"
+        ? null
+        : new PlotOutlines({
+            grid: feed?.grid ?? this.scenario!.grid,
+            ledger: feed?.ledger ?? this.scenario!.ledger,
+            relief: this.scatter?.layout.relief ?? null,
+            lookup: this.lookup,
+            atlasTexture: this.layer.pass.texture,
+            layout: this.layer.atlas.layout,
+            preset: quality === "low" ? "low" : quality === "medium" ? "medium" : "high",
+          });
+    if (this.outlines !== null) {
+      this.outlines.commit(this.lookup.sitePlot);
+      this.group.add(this.outlines.group);
+    }
+    this.systemReducedMotion = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
     roots.world.add(this.group);
     this.setView(params.get("view") ?? "play");
   }
@@ -173,6 +267,7 @@ export class DustWorksite implements LookScene {
   /** Renderer created or recreated: create the replay pipelines, rebuild the tiles after a device loss. */
   bindRenderer(renderer: WebGPURenderer): void {
     this.layer.bind(renderer);
+    this.marks?.bind(renderer);
   }
 
   /** Before the main render: the scenario's strokes of this frame, the GPU replay, the slot table. */
@@ -187,6 +282,8 @@ export class DustWorksite implements LookScene {
         this.follow(feed.grid, follow, frame);
       this.layer.update(this.cam.x, this.cam.y, this.cam.z, renderer);
       this.lookup.sync();
+      this.marks?.update(renderer);
+      this.updateOutlines(feed.grid, follow ?? null);
       return;
     }
     const scenario = this.scenario;
@@ -199,12 +296,56 @@ export class DustWorksite implements LookScene {
       this.layer.pass.flush(renderer);
     }
     this.lookup.sync();
+    this.updateOutlines(scenario.grid, null);
+  }
+
+  private readonly systemReducedMotion: MediaQueryList | null;
+  /** Frame time of the last `update` (s), and the last plot the player stood on (a search hint). */
+  private frameDtS = 0;
+  private plotHint = -1;
+  private readonly groundDir = new Float64Array(3);
+
+  /** The outlines' per-frame work: the plot under the player (without a pose: under the camera) and the state scan. */
+  private updateOutlines(grid: IcoPlotGrid, follow: DustSiteFollow | null): void {
+    const outlines = this.outlines;
+    if (outlines === null) return;
+    const d = this.avatarPos;
+    if (follow === null || !follow.avatar(d)) {
+      const p = this.roots.camera.position;
+      const g = this.groundDir;
+      this.lookup.directionAt(p.x, p.z, g);
+      d.x = g[0]!;
+      d.y = g[1]!;
+      d.z = g[2]!;
+    }
+    const len = Math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+    if (!(len > 0)) return;
+    d.x /= len;
+    d.y /= len;
+    d.z /= len;
+    const plot = this.plotHint < 0 ? grid.plotAt(d) : grid.plotAt(d, this.plotHint as PlotId);
+    this.plotHint = plot;
+    const reduce = follow?.reducedMotion?.() ?? this.systemReducedMotion?.matches ?? false;
+    outlines.update(this.frameDtS, plot, reduce);
   }
 
   /** Patch moves (re-centres committed) and the frame version they follow (`follow`). */
   recentres = 0;
   private followVersion = -1;
   private readonly avatarPos = { x: 0, y: 0, z: 1 };
+
+  private alignSoil(grid: IcoPlotGrid, site: number): void {
+    const direction = { x: 0, y: 0, z: 0 };
+    const project = (u: number, v: number, out: Vector2): void => {
+      grid.fromPlotLocal(site as PlotId, u, v, direction);
+      out.set(direction.x + 0.35 * direction.y, direction.z - 0.2 * direction.y).multiplyScalar(grid.params.radiusM);
+    };
+    project(0, 0, this.soilOrigin.value);
+    project(1000, 0, this.soilEast.value);
+    project(0, -1000, this.soilSouth.value);
+    this.soilEast.value.sub(this.soilOrigin.value);
+    this.soilSouth.value.sub(this.soilOrigin.value);
+  }
 
   /**
    * Follows the player (cold except on a move): the atlas residency centres on the avatar every frame; past
@@ -219,8 +360,13 @@ export class DustWorksite implements LookScene {
     if (f.siteVersion !== this.followVersion) {
       this.followVersion = f.siteVersion;
       if (lookup.recentreReady && lookup.recentreSite === f.site) {
+        const oldSite = lookup.sitePlot;
         lookup.commitRecentre();
+        this.alignSoil(grid, lookup.sitePlot);
+        this.scatter?.commit(lookup.sitePlot);
+        this.outlines?.commit(lookup.sitePlot);
         this.recentres++;
+        this.marks?.siteMoved(grid, oldSite, lookup.sitePlot);
       }
     }
     const p = this.avatarPos;
@@ -232,7 +378,17 @@ export class DustWorksite implements LookScene {
     cam.y = p.y / len;
     cam.z = p.z / len;
     if (lookup.recentring) {
-      if (lookup.stepRecentre(FOLLOW_BUILD_BUDGET_MS) && !f.sitePending) f.requestSite(lookup.recentreSite);
+      // One slice of work per frame: the lookup tables first, then the scatter and the plot outlines of the same site; the
+      // frame moves only once all are ready, so a re-centre never costs more than about one budget in any frame.
+      if (!lookup.recentreReady) {
+        lookup.stepRecentre(FOLLOW_BUILD_BUDGET_MS);
+        return;
+      }
+      const target = lookup.recentreSite;
+      const scatter = this.scatter;
+      if (scatter !== null && !scatter.stage(target, SCATTER_SLICE_BUDGET_MS)) return;
+      if (this.outlines !== null && !this.outlines.stage(target, OUTLINE_SLICE_BUDGET_MS)) return;
+      if (!f.sitePending) f.requestSite(target);
       return;
     }
     const c = grid.centers;
@@ -251,8 +407,10 @@ export class DustWorksite implements LookScene {
     camera.updateMatrixWorld();
   }
 
-  update(): void {
-    // The dust work runs in `preRender` (it needs the renderer).
+  update(dtS = 0): void {
+    this.frameDtS = dtS;
+    // This is distant scenery. Keep its bearing continuous as the local plot frame re-centres.
+    this.craterWall.position.copy(this.roots.camera.position);
   }
 
   dispose(): void {
@@ -260,7 +418,13 @@ export class DustWorksite implements LookScene {
     this.group.removeFromParent();
     this.regolith.dispose();
     this.geometry.dispose();
+    this.craterWall.geometry.dispose();
+    this.craterWall.material.map?.dispose();
+    this.craterWall.material.dispose();
     this.lookup.dispose();
     this.layer.dispose();
+    this.marks?.dispose();
+    this.scatter?.dispose();
+    this.outlines?.dispose();
   }
 }

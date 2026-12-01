@@ -144,7 +144,7 @@ export class InputState {
   driving = false;
   /** Live look angles: yaw about local up (0 = heading-frame north, + toward east), pitch + up. */
   yawRad = 0;
-  pitchRad = -0.35;
+  pitchRad = -0.14;
   /** Set by the avatar pose source each frame: a jump press while airborne adds `hopPack`. */
   airborne = false;
   /** Aim distance code 0..255, written by the tool aim each frame. */

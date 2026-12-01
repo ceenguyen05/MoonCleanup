@@ -150,13 +150,3 @@ function slotNames(document: Document, texture: Texture): string[] {
   }
   return names.filter((name) => SLOT_EDGES.has(name));
 }
-
-/** GPU memory of a block-compressed texture after transcoding, bytes (mips add 1/3). BC7/ASTC 4x4 = 1 byte/texel. */
-export function gpuBytesCompressed(width: number, height: number): number {
-  return Math.ceil(width * height * (4 / 3));
-}
-
-/** GPU memory of an uncompressed RGBA8 texture with mips, bytes. */
-export function gpuBytesRgba8(width: number, height: number): number {
-  return Math.ceil(width * height * 4 * (4 / 3));
-}

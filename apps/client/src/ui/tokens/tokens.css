@@ -21,6 +21,7 @@
   --mc-px: 1px;
   --mc-hud-scale: 1;
   --mc-hairline: var(--mc-px);
+  --mc-text-boost: 1; /* Larger text setting (ui/access): 1 to 2, multiplies every type size and line height */
 
   /* ---- Colour: brand and surfaces ---- */
   --mc-ivory: #f3ecdd;
@@ -67,22 +68,22 @@
   --mc-step: 1px; /* rounding step for scaled sizes: whole CSS px */
 
   /* size / line-height pairs from art-direction 8.2 (caption 14 is the gameplay minimum at scale 100%) */
-  --mc-fs-caption: round(calc(14px * var(--mc-hud-scale)), var(--mc-step));
-  --mc-lh-caption: round(calc(20px * var(--mc-hud-scale)), var(--mc-px));
-  --mc-fs-body: round(calc(16px * var(--mc-hud-scale)), var(--mc-step));
-  --mc-lh-body: round(calc(24px * var(--mc-hud-scale)), var(--mc-px));
-  --mc-fs-value-s: round(calc(18px * var(--mc-hud-scale)), var(--mc-step));
-  --mc-lh-value-s: round(calc(22px * var(--mc-hud-scale)), var(--mc-px));
-  --mc-fs-value: round(calc(22px * var(--mc-hud-scale)), var(--mc-step));
-  --mc-lh-value: round(calc(26px * var(--mc-hud-scale)), var(--mc-px));
-  --mc-fs-title: round(calc(28px * var(--mc-hud-scale)), var(--mc-step));
-  --mc-lh-title: round(calc(34px * var(--mc-hud-scale)), var(--mc-px));
-  --mc-fs-wallet: round(calc(36px * var(--mc-hud-scale)), var(--mc-step));
-  --mc-lh-wallet: round(calc(40px * var(--mc-hud-scale)), var(--mc-px));
-  --mc-fs-callout: round(calc(48px * var(--mc-hud-scale)), var(--mc-step));
-  --mc-lh-callout: round(calc(52px * var(--mc-hud-scale)), var(--mc-px));
-  --mc-fs-banner: round(calc(64px * var(--mc-hud-scale)), var(--mc-step));
-  --mc-lh-banner: round(calc(68px * var(--mc-hud-scale)), var(--mc-px));
+  --mc-fs-caption: round(calc(14px * var(--mc-hud-scale) * var(--mc-text-boost)), var(--mc-step));
+  --mc-lh-caption: round(calc(20px * var(--mc-hud-scale) * var(--mc-text-boost)), var(--mc-px));
+  --mc-fs-body: round(calc(16px * var(--mc-hud-scale) * var(--mc-text-boost)), var(--mc-step));
+  --mc-lh-body: round(calc(24px * var(--mc-hud-scale) * var(--mc-text-boost)), var(--mc-px));
+  --mc-fs-value-s: round(calc(18px * var(--mc-hud-scale) * var(--mc-text-boost)), var(--mc-step));
+  --mc-lh-value-s: round(calc(22px * var(--mc-hud-scale) * var(--mc-text-boost)), var(--mc-px));
+  --mc-fs-value: round(calc(22px * var(--mc-hud-scale) * var(--mc-text-boost)), var(--mc-step));
+  --mc-lh-value: round(calc(26px * var(--mc-hud-scale) * var(--mc-text-boost)), var(--mc-px));
+  --mc-fs-title: round(calc(28px * var(--mc-hud-scale) * var(--mc-text-boost)), var(--mc-step));
+  --mc-lh-title: round(calc(34px * var(--mc-hud-scale) * var(--mc-text-boost)), var(--mc-px));
+  --mc-fs-wallet: round(calc(36px * var(--mc-hud-scale) * var(--mc-text-boost)), var(--mc-step));
+  --mc-lh-wallet: round(calc(40px * var(--mc-hud-scale) * var(--mc-text-boost)), var(--mc-px));
+  --mc-fs-callout: round(calc(48px * var(--mc-hud-scale) * var(--mc-text-boost)), var(--mc-step));
+  --mc-lh-callout: round(calc(52px * var(--mc-hud-scale) * var(--mc-text-boost)), var(--mc-px));
+  --mc-fs-banner: round(calc(64px * var(--mc-hud-scale) * var(--mc-text-boost)), var(--mc-step));
+  --mc-lh-banner: round(calc(68px * var(--mc-hud-scale) * var(--mc-text-boost)), var(--mc-px));
   --mc-caption-tracking: 0.06em;
 
   /* ---- Spacing (4-pt), radii, elevation ---- */
@@ -101,6 +102,12 @@
   --mc-hit: round(calc(40px * var(--mc-hud-scale)), var(--mc-px)); /* minimum hit target */
   /* Top-right dock (online launcher / connection chip, ui/online): HUD blocks anchored top-right start below it. */
   --mc-dock-clear: calc(var(--mc-hit) + var(--mc-sp-3));
+  /* Side rails (Program / Travel / Motor Pool on the left; Crew / Locker / Beacon Run / Break Room / Survey on the right).
+     Each dock is anchored upward from a shared base that clears the bottom-left status stack and the bottom-right Holster,
+     with a fixed slot per dock, so the docks cannot overlap each other or the top stacks at any HUD or text scale. */
+  --mc-rail-base: calc(var(--mc-safe) + var(--mc-sp-16) * 2 + (var(--mc-text-boost) - 1) * 64px * var(--mc-hud-scale));
+  /* One single-chip slot: a chip grows with larger text (body line plus padding), so the slot does too. */
+  --mc-rail-step: calc(max(var(--mc-hit), var(--mc-lh-body) + var(--mc-sp-2)) + var(--mc-sp-2));
   /* Menus (ui/menus): panel width, compass strip width. Whole device px at any HUD scale. */
   --mc-menu-w: round(calc(760px * var(--mc-hud-scale)), var(--mc-px));
   --mc-compass-w: round(calc(360px * var(--mc-hud-scale)), 2px); /* even, so the centre line is a whole px */
@@ -128,6 +135,8 @@
   --mc-dur-fade-in: 200ms;
   --mc-dur-fade-out: 160ms;
   --mc-dur-reduced: 120ms;
+  --mc-dur-tab: 140ms; /* tab-switch content fade (opacity only) */
+  --mc-dur-bar: 240ms; /* HUD bar fills (transform scaleX only) */
 
   font-family: var(--mc-font-ui);
   font-size: var(--mc-fs-body);
@@ -164,6 +173,26 @@
   --mc-dur-hover-in: 0ms;
   --mc-dur-hover-out: 0ms;
   --mc-dur-press: 0ms;
+  --mc-dur-bar: 0ms;
+}
+
+/* Tab switch: the newly mounted panel fades in (opacity only, never blocks input). Reduced motion keeps the short fade
+   (no travel), matching the Motion REDUCED_TRANSITION. */
+@keyframes mc-tab-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+#mc-ui [role="tabpanel"] {
+  animation: mc-tab-in var(--mc-dur-tab) var(--mc-ease-out) both;
+}
+
+#mc-ui[data-motion="reduced"] [role="tabpanel"] {
+  animation-duration: var(--mc-dur-reduced);
 }
 
 #mc-ui *,
@@ -183,4 +212,65 @@
 
 #mc-ui svg {
   shape-rendering: geometricPrecision;
+}
+
+/* ---- Accessibility palettes (ui/access; GDD section 13) ----
+   AccessEffects writes data-cb / data-contrast on #mc-ui. Only variables change, so every HUD element follows. The plot-state
+   triple (umber / cyan / ivory) keeps its hatch / dot / solid patterns and glyphs; the remaps below move the semantic
+   colours off the red-green and blue-yellow axes each deficiency collapses. Okabe-Ito derived. */
+#mc-ui[data-cb="protanopia"],
+#mc-ui[data-cb="deuteranopia"] {
+  --mc-ok: #4aa8ff; /* good = blue instead of green */
+  --mc-warn: #f0e442;
+  --mc-danger: #ff8a3d; /* bad = orange instead of red */
+  --mc-info: #c3e8ff;
+  --mc-state-grimy: #6b4a2e;
+  --mc-state-opened: #56b4e9;
+  --mc-state-polished: #fff6de;
+  --mc-teal: #3b8fd6;
+  --mc-teal-hi: #7cc4ff;
+  --mc-focus: #f0e442;
+}
+
+#mc-ui[data-cb="tritanopia"] {
+  --mc-ok: #43d69b;
+  --mc-warn: #ff9ec4; /* caution = pink instead of yellow */
+  --mc-danger: #ff5c61;
+  --mc-info: #d8f4f0;
+  --mc-state-grimy: #5a3a33;
+  --mc-state-opened: #e0f7f4;
+  --mc-state-polished: #fff3da;
+  --mc-teal: #1fa86d;
+  --mc-teal-hi: #5be6b0;
+  --mc-focus: #ffffff;
+}
+
+/* High-contrast HUD: solid panels, brighter secondary text, stronger borders and a thicker focus ring. */
+#mc-ui[data-contrast="high"] {
+  --mc-glass-bg: rgba(0, 0, 0, 0.94);
+  --mc-glass-bg-strong: rgba(0, 0, 0, 0.97);
+  --mc-glass-blur: none;
+  --mc-glass-border: rgba(255, 255, 255, 0.6);
+  --mc-text-1: #ffffff;
+  --mc-text-2: #f2f5f8;
+  --mc-text-3: #d6dde4;
+  --mc-focus-width: 3px;
+}
+
+/* Photo mode: HUD hidden. The photo panel and its grid opt out with data-photo-keep. */
+#mc-ui[data-photo-hud="hidden"] > :not([data-photo-keep]) {
+  visibility: hidden;
+}
+
+@media (max-width: 760px), (orientation: portrait) and (max-width: 1024px), (max-height: 520px) {
+  #mc-ui {
+    --mc-safe: max(
+      10px,
+      env(safe-area-inset-left),
+      env(safe-area-inset-right),
+      env(safe-area-inset-top),
+      env(safe-area-inset-bottom)
+    );
+    --mc-rail-base: calc(var(--mc-safe) + 84px * var(--mc-hud-scale));
+  }
 }

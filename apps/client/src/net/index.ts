@@ -1,4 +1,4 @@
-// Public barrel of apps/client/src/net (netcode-engineer). The composition root (apps/client/src/app) builds the
+// Public barrel of apps/client/src/net (netcode). The composition root (apps/client/src/app) builds the
 // session with createNetSession({ httpUrl, wsUrl, clientBuild, events }) and calls `wake()` from the first
 // title-screen interaction when `shouldProbe(...)` allows it.
 export {
@@ -40,6 +40,8 @@ export {
   type RoomSessionOptions,
   type RoomSessionStats,
 } from "./room-session";
+export type { PurchaseResultPayload } from "@moon-cleanup/shared";
+export { validateControlPayload, type ValidatedControl } from "./control-send";
 // Online-room client pieces (M1-W4-T04). Constructed only for remote rooms; solo never creates them (ADR-0031).
 export { inflateRaw } from "./inflate-raw";
 // DustOffload and the inflate worker load on demand (dynamic import in room-session.ts); only types are re-exported here
@@ -55,6 +57,13 @@ export {
   type PredictInput,
   type PredictorStats,
 } from "./predictor";
+export {
+  HEAL_MARGIN_PCT,
+  OwnSuitPowerMirror,
+  type MirrorOutpost,
+  type SuitPowerMirrorOut,
+  type SuitPowerMirrorStats,
+} from "./suit-power-mirror";
 // Guest sign-in token source (M1-W4-T04b): the app loads it in the background sync chunk (`import("../net/guest-auth")`
 // keeps the room/protocol code out of that chunk); re-exported here for tests and the future account UI.
 export {
@@ -67,3 +76,21 @@ export {
   type GuestAuthStats,
   type KeyValueStore,
 } from "./guest-auth";
+export {
+  RemoteVehicles,
+  REMOTE_VEHICLES_MAX,
+  NO_DRIVER,
+  createRemoteVehicleMotion,
+  type RemoteVehicleMotion,
+} from "./remote-vehicles";
+export {
+  createSoloHandoff,
+  RETURN_TO_SOLO_CLOSE_TIMEOUT_MS,
+  type SoloHandoff,
+  type SoloHandoffDeps,
+  type HandoffLocalHost,
+  type HandoffRoomPort,
+  type OpenToFriendsResult,
+  type ReturnToSoloResult,
+  type ReturnToSoloWait,
+} from "./solo-handoff";

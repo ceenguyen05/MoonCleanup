@@ -1,4 +1,4 @@
-// Public barrel of apps/client/src/sync (M1-W5-T08, netcode-engineer): background sync of Solo checkpoints to the server.
+// Public barrel of apps/client/src/sync (M1-W5-T08, netcode): background sync of Solo checkpoints to the server.
 // The composition root builds it once per session:
 //   const meta = await openSyncMetaStore("auto", "moon-cleanup-sync", onUnavailable);
 //   const sync = createSaveSync({ api: createSaveApi({ baseUrl, auth }), store, install, meta, events, sink, summary, gameDataVersion });

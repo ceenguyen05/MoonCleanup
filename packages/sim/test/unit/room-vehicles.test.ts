@@ -69,7 +69,7 @@ describe("purchases", () => {
     expect(d.buy("vehicle_upgrade.gear_ratio").ok).toBe(true);
     expect(d.buy("vehicle_upgrade.gear_ratio").ok).toBe(true);
     expect(d.buy("vehicle_upgrade.gear_ratio")).toEqual({ ok: false, code: "max_level" });
-    expect(d.buy("vehicle.skiff")).toEqual({ ok: false, code: "unknown_item" }); // M2
+    expect(d.buy("vehicle.nope")).toEqual({ ok: false, code: "unknown_item" });
     const events = d.named("purchase.completed");
     expect(events).toHaveLength(4);
   });
@@ -121,6 +121,10 @@ describe("purchases", () => {
     expect(d.buy("piece.motor_pool").ok).toBe(true);
     expect(d.named("unlock.granted").map((e) => (e.payload as { unlockId: string }).unlockId)).toEqual([
       "vehicle.trundle",
+      "vehicle.skiff",
+      "vehicle.carryall",
+      "vehicle.bulldust",
+      "vehicle.behemoth",
     ]);
     expect(d.buy("vehicle.trundle").ok).toBe(true);
     expect(d.sim.wallet).toBe(100_000 - 1000 - 2100);
@@ -309,16 +313,22 @@ describe("vehicle cleaning and the Dump Plate", () => {
     expect([ro.hasLamps, ro.lockAvailable, ro.locked]).toEqual([true, true, true]);
   });
 
-  test("returning to the Motor Pool away from a Gate keeps a loaded vehicle out (dust is never destroyed)", () => {
+  test("returning a loaded vehicle away from a Gate stores it; the dust rides along on the next call (never destroyed)", () => {
     const d = room({ sellPoints: [{ kind: "assay_counter", x: 0, y: 1, z: 0 }] });
     d.buy("vehicle.trundle");
     d.tap(M.seatSwitch);
     const v = d.sim.vehicles.store.vehicles[0]!;
     v.hopperGrams = 5000;
+    const wallet = d.sim.wallet;
     d.tap(M.seatSwitch);
-    expect(v.active).toBe(true);
-    expect(v.hopperGrams).toBe(5000);
-    expect(d.sim.vehicles.counters.returnsRefused).toBe(1);
+    expect(v.active).toBe(false);
+    expect(d.sim.vehicles.hopperCarry[0]).toBe(5000);
+    expect(d.sim.wallet).toBe(wallet); // nothing sold, no Lumens minted
+    expect(d.sim.vehicles.counters.returnsRefused).toBe(0);
+    d.tap(M.seatSwitch);
+    const back = d.sim.vehicles.store.vehicles.find((x) => x.active)!;
+    expect(back.hopperGrams).toBe(5000);
+    expect(d.sim.vehicles.hopperCarry[0]).toBe(0);
   });
 });
 

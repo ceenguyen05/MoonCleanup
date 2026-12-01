@@ -1,5 +1,8 @@
-// Star field: one merged quad mesh (4 vertices per star), billboarded in CLIP space with a pixel-sized Gaussian disk of
-// radius >= 1.2 px (rendering-pipeline.md section 6, VT-M0-13). Additive, depth-tested, no twinkle.
+// Star field: one merged quad mesh (4 vertices per star), billboarded in CLIP space with a pixel-sized Gaussian core of
+// radius 0.9 .. 1.5 px (pinpoint: airless-sky look pass 2026-11-19, was >= 1.2 px, which the half-resolution Low preset
+// upscaled into soft blobs), plus a faint bloom-free halo on the few brightest stars. Additive, depth-tested, no twinkle.
+// Stars fainter than the limiting magnitude collapse their quad in the vertex stage (no fragments): by day only the few
+// hundred stars that are visible are rasterised.
 //
 // The quads are built from the camera matrices in the vertex stage (direction only: stars are at infinity, the mesh's own
 // transform is not used), so a star is the same round, pixel-sized disk anywhere in the frame (a world-space quad on the
@@ -51,14 +54,18 @@ import {
   type Object3D,
   type PerspectiveCamera,
 } from "three/webgpu";
-import { generateStars, starPeak, starRadiusPx, type StarCatalog } from "./star-catalog";
+import { generateStars, starGlow, starPeak, starRadiusPx, type StarCatalog } from "./star-catalog";
 
-/** Gaussian sigma as a fraction of the star's radius in pixels (radius 1.2 .. 2.0 px -> sigma 0.8 .. 1.3 px). */
+/** Gaussian sigma as a fraction of the star's radius in pixels (radius 0.9 .. 1.5 px -> sigma 0.6 .. 1.0 px). */
 export const STAR_SIGMA_PER_RADIUS = 0.66;
 /** Share of the sub-pixel peak loss that is given back (0 = constant flux, 1 = constant peak). */
 export const PEAK_COMPENSATION = 0.5;
 /** Quad half-extent beyond two star radii, pixels. */
 const QUAD_MARGIN_PX = 0.8;
+/** Halo of the brightest stars: Gaussian sigma (px), peak relative to the core, and the extra quad half-extent it needs. */
+export const STAR_HALO_SIGMA_PX = 1.6;
+export const STAR_HALO_PEAK = 0.07;
+const HALO_EXTENT_PX = 3.6;
 
 /** View offset a temporal resolve puts on the camera (three `PerspectiveCamera.view`). */
 interface ViewOffset {
@@ -142,6 +149,7 @@ export class StarField {
         data[v * 4] = starPeak(mag);
         data[v * 4 + 1] = mag;
         data[v * 4 + 2] = starRadiusPx(mag);
+        data[v * 4 + 3] = starGlow(mag);
         colour[v * 3] = catalog.colour[i * 3] ?? 1;
         colour[v * 3 + 1] = catalog.colour[i * 3 + 1] ?? 1;
         colour[v * 3 + 2] = catalog.colour[i * 3 + 2] ?? 1;
@@ -165,8 +173,9 @@ export class StarField {
     const clipOf = (direction: Node<"vec3">) =>
       cameraProjectionMatrix.mul(vec4(cameraViewMatrix.mul(vec4(direction, 0)).xyz.mul(this.distance), 1));
     const centre = clipOf(positionGeometry);
-    // Quad half-extent: 2 radii plus a margin (the Gaussian is below 0.2 % of its peak at the quad's edge).
-    const extentPx = aStar.z.mul(2).add(QUAD_MARGIN_PX);
+    // Quad half-extent: 2 radii plus a margin (the Gaussian is below 0.2 % of its peak at the quad's edge), plus room for
+    // the halo of a bright star.
+    const extentPx = aStar.z.mul(2).add(QUAD_MARGIN_PX).add(aStar.w.mul(HALO_EXTENT_PX));
     const sigma = aStar.z.mul(STAR_SIGMA_PER_RADIUS);
 
     // Per-star factor from the vertex stage: sub-pixel peak compensation and the Earth's disk.
@@ -197,12 +206,16 @@ export class StarField {
     material.fog = false;
     material.blending = AdditiveBlending;
     material.vertexNode = Fn(() => {
-      const offsetNdc = aCorner.mul(extentPx).mul(2).div(screenSize);
+      // Below the limiting magnitude the quad collapses to a point: no fragments for the stars that are faded out.
+      const shown = step(aStar.y, this.limit);
+      const offsetNdc = aCorner.mul(extentPx.mul(shown)).mul(2).div(screenSize);
       return vec4(centre.xy.add(offsetNdc.add(this.unjitter).mul(centre.w)), centre.z, centre.w);
     })();
     material.colorNode = Fn(() => {
       const d2 = aCorner.dot(aCorner).mul(extentPx).mul(extentPx);
-      const g = exp(d2.negate().div(sigma.mul(sigma).mul(2)));
+      const g = exp(d2.negate().div(sigma.mul(sigma).mul(2))).add(
+        exp(d2.negate().div(2 * STAR_HALO_SIGMA_PX * STAR_HALO_SIGMA_PX)).mul(aStar.w.mul(STAR_HALO_PEAK)),
+      );
       const visible = float(1).sub(smoothstep(this.limit.sub(0.5), this.limit, aStar.y));
       return vec4(aTint.mul(aStar.x).mul(g).mul(visible).mul(this.gain).mul(perStar), 1);
     })();

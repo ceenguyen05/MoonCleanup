@@ -92,7 +92,7 @@ export const eslintConfig = defineConfig(
     "**/coverage/**",
     "**/.turbo/**",
     "docs/**",
-    "prototypes/**",
+    "tools/prototypes/**",
     "assets/**",
     "apps/client/public/**",
     "packages/db/migrations/**",
@@ -102,7 +102,7 @@ export const eslintConfig = defineConfig(
   ]),
   { linterOptions: { reportUnusedDisableDirectives: "error" } },
 
-  // Plain JavaScript (root configs, .claude/hooks/*.mjs): core recommended rules, Node globals, no type information.
+  // Plain JavaScript (root configs, scripts/*.mjs): core recommended rules, Node globals, no type information.
   { files: PLAIN_JS, extends: [js.configs.recommended], languageOptions: { globals: globals.node } },
 
   // TypeScript: typescript-eslint recommended (non-type-aware).

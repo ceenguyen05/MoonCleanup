@@ -11,12 +11,13 @@
 // Placeholder (art-direction 13.4): replaced by the production suit and tools in M1-W4-T07.
 
 import { BlockoutCustodian } from "./custodian";
-import { createCustodianMaterial, type CustodianMaterial } from "./material";
+import { createCustodianMaterial, KNUCKLE_FROM_HAND_Y, WRIST_FROM_HAND, type CustodianMaterial } from "./material";
 import { loadBlockoutAssets, loadProductionAssets, type Ktx2Renderer, type LoadedAsset } from "./assets";
 
 export { BlockoutCustodian, CUSTODIAN_LOD_DISTANCES, DUSTER_LOD_DISTANCES, type CustodianInput } from "./custodian";
 export { createCustodianMaterial, createShading, type CustodianMaterial, type CustodianShading } from "./material";
 export { CustodianAvatarView, type AnimatorSource, type PoseMapper } from "./avatar-view";
+export { FirstPersonToolView } from "./fp-tool-view";
 export {
   BlockoutPoser,
   DEFAULT_POSER_TUNING,
@@ -72,6 +73,22 @@ export class BlockoutCast {
       const s = custodian.sockets.get(name);
       if (s === undefined) throw new Error(`${custodian.id}: ${name} missing`);
       this.material.pivots[key].copy(s.position);
+    }
+    // Hand joints from the glove sockets (the left one mirrored from the right when the asset has none).
+    const handR = custodian.sockets.get("socket_hand_R");
+    if (handR !== undefined) {
+      const handL = custodian.sockets.get("socket_hand_L");
+      const p = this.material.pivots;
+      for (const [hand, wrist, knuckle, side] of [
+        [handR.position, p.wristR, p.knuckleR, -1],
+        [handL?.position ?? null, p.wristL, p.knuckleL, 1],
+      ] as const) {
+        const hx = hand !== null ? hand.x : -handR.position.x;
+        const hy = hand !== null ? hand.y : handR.position.y;
+        const hz = hand !== null ? hand.z : handR.position.z;
+        wrist.set(hx, hy + WRIST_FROM_HAND[1], hz + WRIST_FROM_HAND[2]);
+        knuckle.set(hx + side * 0.003, hy + KNUCKLE_FROM_HAND_Y, hz);
+      }
     }
   }
 

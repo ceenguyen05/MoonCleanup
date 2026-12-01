@@ -10,7 +10,13 @@
 
 .strip {
   position: relative;
+  /* Narrows on small windows so it never runs under the wallet (left) or the Shine card (right). The plain width is
+     the fallback for engines without CSS round(). */
   width: var(--mc-compass-w);
+  width: max(
+    round(down, min(var(--mc-compass-w), calc(100vw - (var(--mc-safe) + var(--mc-sp-16) * 5) * 2)), 2px),
+    round(calc(120px * var(--mc-hud-scale)), 2px)
+  );
   height: var(--mc-compass-h);
   overflow: hidden;
   background: var(--mc-glass-bg);
@@ -46,8 +52,10 @@
 .cardinal {
   position: absolute;
   bottom: var(--mc-sp-3);
-  left: 0;
-  transform: translateX(-50%);
+  /* Whole-px box centred on the tick (no translate(-50%) on text): even width, centred text inside. */
+  left: calc(var(--mc-sp-0-5) / 2 - var(--mc-sp-10) / 2);
+  width: var(--mc-sp-10);
+  text-align: center;
   font-size: var(--mc-fs-caption);
   line-height: var(--mc-lh-caption);
   font-weight: 700;
@@ -63,6 +71,8 @@
 
 .outpostMark,
 .objectiveMark,
+.workFrontMark,
+.coreSampleMark,
 .parcelMark {
   position: absolute;
   top: var(--mc-sp-0-5);
@@ -80,6 +90,45 @@
 /* Plot / place objective: teal pin, matching the objective chip. */
 .objectiveMark {
   color: var(--mc-teal-hi);
+}
+
+/* Active Work Front: ivory flag, distinct from the teal objective pin by shape. */
+.workFrontMark {
+  color: var(--mc-text-1);
+}
+
+/* Nearest Core Sample: gem glyph in gold, distinct from the teal pin and the ivory flag by shape. */
+.coreSampleMark {
+  color: var(--mc-lumen-gold);
+}
+
+.chipWorkFront {
+  pointer-events: auto;
+}
+
+.chipButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--mc-sp-1);
+  min-width: var(--mc-sp-5);
+  padding: 0 var(--mc-sp-1);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--mc-r-pill);
+  cursor: pointer;
+}
+
+.chipButton:hover {
+  background: var(--mc-glass-border);
+}
+
+.chipButton:focus-visible {
+  outline: var(--mc-focus-width) solid var(--mc-focus);
+  outline-offset: var(--mc-focus-offset);
 }
 
 .caret {
@@ -214,4 +263,22 @@
   background: var(--mc-state-opened);
   transform-origin: left center;
   transition: transform var(--mc-dur-fade-in) var(--mc-ease-out);
+}
+
+@media (max-width: 760px), (orientation: portrait) and (max-width: 1024px) {
+  .strip {
+    width: min(100%, var(--mc-compass-w));
+  }
+}
+
+@media (max-height: 520px) and (min-width: 761px) {
+  .compass {
+    width: min(46vw, 440px);
+  }
+  .strip {
+    width: 100%;
+  }
+}
+.chipObjective > :last-child {
+  white-space: nowrap;
 }

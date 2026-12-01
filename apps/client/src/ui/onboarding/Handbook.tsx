@@ -16,11 +16,13 @@ import {
   inductionView,
   type ChapterId,
 } from "./onboarding-model";
+import { AchievementsList } from "./AchievementsList";
 import styles from "./Onboarding.module.css";
 
 const H = STRINGS.handbook;
 
-type Tab = "handbook" | "log";
+type Tab = "handbook" | "log" | "achievements";
+const TABS = ["handbook", "achievements", "log"] as const;
 
 /** Three plot states with a pattern each (speckle, stripes, smooth plus check): never colour alone. */
 function PlotStatesDiagram(): ReactElement {
@@ -151,7 +153,7 @@ export function Handbook(): ReactElement {
   return (
     <div className={styles["hbBody"]}>
       <div className={styles["tabs"]} role="tablist" aria-label={H.tabsLabel}>
-        {(["handbook", "log"] as const).map((id) => (
+        {TABS.map((id) => (
           <button
             key={id}
             type="button"
@@ -188,6 +190,10 @@ export function Handbook(): ReactElement {
             <Article id={chapter} />
             <InductionToggle />
           </div>
+        </div>
+      ) : tab === "achievements" ? (
+        <div className={styles["achPanel"]} role="tabpanel" aria-label={H.tabs.achievements}>
+          <AchievementsList />
         </div>
       ) : (
         <div role="tabpanel" aria-label={H.tabs.log}>

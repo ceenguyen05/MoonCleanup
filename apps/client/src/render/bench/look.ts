@@ -2,7 +2,7 @@
 // shadow node, the sky bodies and the post chain - sits behind `LookProvider`, so the same scene content and terrain can be
 // measured under two looks:
 //
-//   visuals  (default) the technical-artist rig: `SunRig` (key + `MoonShadowNode` + regolith fill), `SkyRig`, `createLookStages`
+//   visuals  (default) the art rig: `SunRig` (key + `MoonShadowNode` + regolith fill), `SkyRig`, `createLookStages`
 //            (look grade, bloom, TRAA / SMAA). This is what the game runs.
 //   v0       the original bench chain (plain sun + `HorizonCsmNode`, stand-in sky, `createBenchStages`), kept selectable with
 //            `?look=v0` so numbers recorded before the follow-up stay comparable.

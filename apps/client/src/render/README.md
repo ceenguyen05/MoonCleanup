@@ -1,7 +1,7 @@
 # render
 
-Owner: rendering-engineer. Renderer setup and backend detection, frame orchestration, quality presets, render scale,
-GPU resource lifetime. Spec: `docs/architecture/rendering-pipeline.md` sections 2, 3.1, 4, 8.1, 9, 14, 18.
+Renderer setup and backend detection, frame orchestration, quality presets, render scale,
+GPU resource lifetime.
 Import from `../render` (the barrel) only; at run time use the service registry.
 
 ## Files
@@ -37,7 +37,7 @@ Import from `../render` (the barrel) only; at run time use the service registry.
 Events: `render.backendSelected` (at boot; again only if a recreated renderer runs on another backend or tier) and
 `quality.changed` (first choice and every change).
 
-## Dynamic resolution (M0-W3-T08)
+## Dynamic resolution
 
 - The scale applies to the scene pass (and the look's prepass) through `setResolutionScale`; canvas and DOM UI stay native.
 - `renderer.setRenderScale(scale)`: set it now, clamped to the preset's range (returns the scale in effect; a pin wins).
@@ -48,9 +48,30 @@ signal, p90Ms, targetMs, steps, floorHint`), `renderer.reportGpuFrameMs(ms)` (a 
 - Law: every 0.5 s on the p90 of the last 30 frames; over 1.05 x target: -0.10; under 0.80 x target for 4 s: +0.05; no
   reverse within 4 s; one change per 2 s. Interval signal only: after 8 s on budget it probes +0.05 (vsync hides headroom)
   and takes a failed probe back within about 1.5 s, doubling the hold up to 64 s.
-- Start: integrated GPUs start at the range floor and climb; everything else starts at the ceiling.
-- Ranges (`shared/render/quality.ts`): Low 0.50-0.75, Medium 0.75-0.85 (floor raised from 0.60, owner 2026-11-16), High 0.75-1.00,
-  Ultra 0.85-1.00.
+- Start: the game (`playable`) starts at native (1.0) on every GPU; dev / bench scenes on integrated GPUs start at the range
+  floor and climb; everything else starts at the ceiling.
+- Ranges (`shared/render/quality.ts`, raised 2026-11-20, owner: soft image): Low 0.75-1.00, Medium 0.75-1.00, High
+  0.85-1.00, Ultra 0.85-1.00. `EFFECTIVE_SCALE_FLOOR` 0.75 (output x render scale). The output is native everywhere
+  (`INTEGRATED_OUTPUT_SCALE` = 1; `?output=<0.5..1>` still reduces it for A/B captures).
+- **Sharp law (the game only, `DYNRES_SHARP_TUNING`, owner 2026-11-20):** the scale drops below native only when the frame
+  rate is poor, judged on the MEAN frame interval of the window (a vsync p90 reads every missed vsync as 33 ms): mean fps
+  under 45 for 1.5 s -> -0.10 (down to the 0.75 floor); at the floor and under 28 fps for 3 s -> emergency steps down to
+  `EMERGENCY_SCALE_FLOOR` 0.6; mean fps 52+ (or GPU p90 under 0.8 x budget) for 4 s -> +0.05, judged like a probe (taken
+  back under 45 fps, backoff 4/8/16/32 s). Thresholds never tighter than the display's refresh (a 30 fps cap is not load).
+  `RenderScale.set(scale, true)` is the only way below the range floor; `setRenderScale` clamps to the range. Read-out
+  under this law: `paceP90Ms` = mean frame interval, `paceTargetMs` = the 45 fps budget.
+- **Prefer: Sharpness / Frame rate (the game only, owner 2026-11-21):** `DYNRES_FRAMERATE_TUNING` is the same mean-fps law
+  with floor 56 / climb 60 fps (on 60 Hz the climb collapses to the refresh floor, ~57 fps); floor 0.75 and the < 28 fps
+  emergency are unchanged. `RenderModuleOptions.dynresPreference` (saved choice, `null` = preset default: Frame rate on
+  Low / Medium, Sharpness on High / Ultra), `renderer.dynresPreference` (effective), `renderer.setDynresPreference(p | null)`
+  swaps the law on the live controller (`DynamicResolution.setTuning`, window restarts). An unset preference re-resolves on
+  every preset change. "Full scene resolution" still switches dynres off entirely.
+- **HiDPI (the game only):** the canvas DPR may rise above the preset's `dprCap` toward the device DPR within
+  `OUTPUT_PIXEL_BUDGET` (Low / Medium 1920 x 1080, High 2560 x 1440, Ultra 3840 x 2160 pixels), never above
+  `MAX_OUTPUT_DPR` 2 (`budgetedDprCap`, `viewport.ts`). A 1536 x 864 CSS laptop at DPR 1.25 now gets a native 1920 x 1080
+  buffer instead of a browser-upscaled 1536 x 864 one. `?dpr=` and capture mode keep the exact DPR.
+- **Sharpen (visuals `look-stages.ts`):** RCAS on Low and Medium (FXAA or SMAA), strength from `rcasStopsForScale` (light
+  at native, about FSR1 strength at 0.75), updated through `setRenderScale` without a rebuild.
 - Off: `?scale=floor|ceil|<0.25..1>` (a number is a fixed pin, not limited to the preset range: `?scale=1` is 1.0 on any
   preset), `?capture=1` (ceiling), `?dynres=off` (holds the start scale; the setter still works).
 - GPU signal: `GpuTimingPump` (`gpu-timing.ts`) resolves three's timestamp queries sparsely (every 16 frames; every 8 in the
@@ -59,9 +80,12 @@ signal, p90Ms, targetMs, steps, floorHint`), `renderer.reportGpuFrameMs(ms)` (a 
   (`navigator.gpu`, not `?backend=webgl2`, not `?dynres=off` / `?scale=` / capture); it has no HUD, DOM or window hook. Dev or
   `?perf=1`: the debug module owns the same pump instead (never both). No `timestamp-query` or WebGL2: no query is issued
   and dynres steers on the frame interval (CPU frame pacing).
+- **Bloom off at Low (owner 2026-11-20):** `post.bloom.resolution` is `"off"` on the Low preset, so the look chain
+  (`visuals/post/look-stages.ts`) builds no bloom passes there (about 2 ms GPU on UHD 620). Medium / High / Ultra keep
+  bloom; `?bloom=quarter|half` turns it back on at Low for A/B captures.
 - Not wired yet: no TRAA history resample on a step, no "Lower preset?" toast for `floorHint`.
 
-### Frame-rate goal and pace guard (M1-W2-T03)
+### Frame-rate goal and pace guard
 
 - **60 fps on every preset** (`frame-target.ts`): the controller steers to `max(contract targetFps, 60)` and at most a
   14 ms GPU budget. The shared contract still says 30 fps / 28 ms for Low and Medium; with those numbers the UHD 620
@@ -74,7 +98,7 @@ signal, p90Ms, targetMs, steps, floorHint`), `renderer.reportGpuFrameMs(ms)` (a 
 - A failed probe is now taken back after 2 s, not 1 s (acceptance: at most one change per 2 s).
 - Warm-up frames are not sampled, and the window restarts when a warm-up ends.
 
-## Culling and LOD (`culling.ts`, M1-W2-T03)
+## Culling and LOD (`culling.ts`)
 
 Pure math, no three, nothing allocated per call. Owners keep their own bounding spheres and call these.
 
@@ -91,7 +115,7 @@ quality.current.distances.objectMult)`: screen-size LOD with 10 % hysteresis. Us
   scale, so LOD does not move when dynamic resolution steps.
 - Terrain nodes are culled by the terrain module (CDLOD); three still frustum-culls ordinary meshes by itself.
 
-## Draw budget, warm-up, memory (M1-W2-T03)
+## Draw budget, warm-up, memory
 
 - `renderer.drawBudget`: last frame's draws and triangles (all passes) against `quality.budgets` (350 Low / Medium, 600
   High / Ultra), `over`, `overFrames`, peaks. Reset on a preset change.
@@ -122,18 +146,18 @@ layers })` sizes an entry. The render module records the scene pass target itsel
 
 ## Hooks for other roles
 
-- **technical-artist (visuals):** add objects under `sceneRoots.world / sky / vfx`. Install post effects with
+- **Visuals:** add objects under `sceneRoots.world / sky / vfx`. Install post effects with
   `renderer.setPipelineStages({ hdr, display, dispose })`: `hdr(color, ctx)` runs scene-linear before the tone map
   (AO, TRAA, VFX composite, bloom, exposure), `display(color, ctx)` runs after `renderOutput()` (SMAA, sharpen).
   `ctx.scenePass` is the `PassNode` (call `setMRT`, `getTextureNode("depth")` on it). Stage functions are called again
   after a device loss and must build fresh nodes each time. Do not set `scene.background`: the clear is black and the
   sky is geometry. Tone mapper and output colour space are the renderer's (`renderer.toneMapping` follows
   `quality.current.post.toneMapping`; exposure stays 1, lights are pre-exposed).
-- **terrain-dust-engineer / anyone with GPU-only state** (render targets, storage textures, compute state): subscribe
+- **Anyone with GPU-only state** (render targets, storage textures, compute state): subscribe
   to `renderer.onLost` and `renderer.onRecreated` and rebuild against the new `renderer.renderer`. Geometries,
   materials and CPU-backed textures are re-uploaded by three.
 - **gameplay:** owns the camera transform and FOV; render owns aspect, near and far (`applyCameraProjection`).
-- **performance-profiler (debug):** `FrameLoop.lastStepMs(step)`, `frameTimeStats()`, the User Timing spans
+- **profiling (debug):** `FrameLoop.lastStepMs(step)`, `frameTimeStats()`, the User Timing spans
   `mc:<step>:update`, `renderer.readStats(out)`; construct `RenderModule` with `trackTimestamp: true` to enable GPU
   timestamp queries. `FrameLoop.setSpansEnabled(false)` removes the span cost.
 - **Everyone:** the per-frame `FrameInfo` and `viewport` objects are reused; read them, do not keep them.
@@ -146,9 +170,9 @@ layers })` sizes an entry. The render module records the scene pass target itsel
 - Manual stepping advances one frame per display frame: three advances its node frame once per `requestAnimationFrame`,
   so several renders inside one display frame would reuse the first scene pass.
 
-## Bench scene v0 (`?scene=bench`, M0-W2-T02) and instancing helpers
+## Bench scene v0 (`?scene=bench`) and instancing helpers
 
-Early-signal render spike, **not a verdict** (E7 is decided on bench v1, M0-W3-T07). Code: `bench/`, `instancing/`.
+Early-signal render spike, **not a verdict**. Code: `bench/`, `instancing/`.
 
 - URL: `?scene=bench&draws=200|350|600|900&preset=low|medium|high` plus `path=p1|p3` (the bench drives the camera:
   P1 walk loop, P3 orbit + sky pan), `anim=0` (static frame), `dbg=1..7` (terrain shader value as a grey image),
@@ -168,12 +192,12 @@ Early-signal render spike, **not a verdict** (E7 is decided on bench v1, M0-W3-T
   `pipelinesAfterWarmup` is the growth of `renderer.info.memory.programs` since then.
 - Velocity: `bench/camera-velocity.ts` writes camera-only reprojection (current minus previous NDC, unjittered
   matrices captured once per frame) for everything static; moving casters must keep three's `velocity` per material.
-- Helpers for later waves: `instancing/` `InstancedSet` (one `InstancedMesh`, matrices in place, one `dispose()`),
+- Helpers: `instancing/` `InstancedSet` (one `InstancedMesh`, matrices in place, one `dispose()`),
   `BatchedPool` (one `BatchedMesh`, several geometries), `splitInstanceCounts`, `drawsNeeded`, `batchCapacity`.
 - **Hard limit found by the bench:** at most 16 sampled textures per fragment stage (target <= 12 for terrain); see
-  rendering-pipeline.md section 7.
+ 
 
-### Bench v1 (M0-W3-T07): real regolith material on the baked height cube
+### Bench v1: real regolith material on the baked height cube
 
 - Default `terrain=real`; `terrain=standin` is the v0 path. Extra knobs: `terrainBase=<dir url>` (default
   `/assets/terrain/`, which nothing serves yet: in dev pass `/@fs/<abs repo path>/assets/terrain/`), `cube=256|1024`,
@@ -187,17 +211,17 @@ Early-signal render spike, **not a verdict** (E7 is decided on bench v1, M0-W3-T
   `userData.mcHorizonVisibility` into the cascade result. Material: `createRegolithMaterial` (visuals/materials barrel),
   mask = `bench-mask.ts` (2048^2 over 64 m, CPU filled). Fragment textures: 2 + CSM cascades.
 - Look seam (follow-up): sun, fill, cascaded shadows, sky and post chain sit behind `bench/look.ts` `LookProvider`.
-  `?look=visuals` (default) runs the technical-artist rig through the visuals barrel (`SunRig` + `MoonShadowNode`, `SkyRig`,
+  `?look=visuals` (default) runs the visuals rig through the visuals barrel (`SunRig` + `MoonShadowNode`, `SkyRig`,
   `createLookStages` with `LOOK_GRADE`; `bench/look-visuals.ts`); `?look=v0` keeps the original bench chain (plain sun +
   `HorizonCsmNode`, stand-in sky, `createBenchStages`; `bench/look-v0.ts`) so numbers recorded earlier stay comparable.
   `stats().look` says which one ran. The regolith material's horizon term reaches `MoonShadowNode` through the same
   `userData.mcHorizonVisibility` key, so `horizon=on` works under both. Tests inject a look with `lookFactory`.
-- Per-feature knobs (M0-W3-T08, visuals look and the look-dev scenes; parser `visuals/look-knobs.ts`): `aa=smaa|fxaa|traa|none`,
+- Per-feature knobs (visuals look and the look-dev scenes; parser `visuals/look-knobs.ts`): `aa=smaa|fxaa|traa|none`,
   `traa=on|off`, `gtao=on|off`, `aainput=rgba8|half-float`, `shadowres=512|1024|2048|4096`, `cascades=0..4`,
   `shadowfilter=vogel5|tent4|hard`, `pcf=<texels>`, `bloom=off|quarter|half`, `grade=look|neutral|off`, `sky=<level>|off`,
   `skyoff=dome,stars,earth,halo,sun`, `skydome=baked|procedural`. No knob = the shipped look; `stats().lookKnobs` reports
-  them. Cost split on the UHD 620: `docs/agent-reports/M0-W3-T08-perf-pass.md`.
-- Serving the terrain: nothing serves `assets/terrain` yet (see the T07 report for the Vite plugin the integrator adds);
+  them.
+- Serving the terrain: nothing serves `assets/terrain` yet (a Vite plugin is still to be added);
   until then pass `terrainBase=/@fs/<abs repo path>/assets/terrain/`.
 - Double "loading baked terrain" / "scene=bench" log lines are a Vite dev **full page reload** (a source file changed or
   dependencies were re-optimised while the page was open), not a second build in one page. `stats().buildsInPage` stays 1

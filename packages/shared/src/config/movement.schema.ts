@@ -1,4 +1,4 @@
-// @contract config/movement.schema v1.3
+// @contract config/movement.schema v1.6 (v1.4 ballast, v1.5 suitPower, v1.6 micrometeor: all additive and optional)
 // @consumers packages/game-data (data/movement.json), packages/sim (player motion: reads `SimConfig.feel`),
 //   tools/balance-sim
 //
@@ -27,6 +27,96 @@ import {
 
 /** A positive multiplier that can only reduce (0 < x <= 1). */
 const ReducingMultSchema = z.number().positive().max(1);
+
+/** Ballast Soles feel (game-feel section 2.6 / 10.1 `ballast.*`). */
+export const BallastFeelSchema = z.strictObject({
+  jumpApexM: PositiveNumberSchema,
+  groundAccelMps2: PositiveNumberSchema,
+  groundDecelMps2: PositiveNumberSchema,
+  airAccelMps2: NonNegativeNumberSchema,
+  airBrakeMps2: NonNegativeNumberSchema,
+  hopBurstMult: PositiveNumberSchema,
+  hopMaxUpMps: PositiveNumberSchema,
+  /** Seconds to blend gravity and feel between lunar and Earth-feel. */
+  blendS: NonNegativeNumberSchema,
+});
+export type BallastFeelTable = z.infer<typeof BallastFeelSchema>;
+
+/**
+ * v1.5 (additive, optional; M4-07): suit power, a light and forgiving hazard. Power (0..100 %) drains slowly while
+ * Loping and while a tool works, recharges at an Outpost, in a vehicle seat or standing still, and at 0 % the suit
+ * browns out (slower movement until it climbs back to `brownoutClearPct`; never damage or death). Transient: never
+ * saved, a restore or a join starts at 100 %. Percent-per-second rates; the sim resolves them to integer micro-units.
+ */
+export const SuitPowerSchema = z
+  .strictObject({
+    /** Drain while Loping with a move input, % per second. */
+    lopeDrainPctPerS: NonNegativeNumberSchema,
+    /** Drain while a cleaning tool works (sweep or Detailing held), % per second (adds to the Lope drain). */
+    toolDrainPctPerS: NonNegativeNumberSchema,
+    /** Recharge after standing still (no move, no tool, grounded) for `stillDelayS`, % per second. */
+    stillRechargePctPerS: NonNegativeNumberSchema,
+    /** Seconds of standing still before the still recharge starts. */
+    stillDelayS: NonNegativeNumberSchema,
+    /** Recharge while seated in any vehicle, % per second. */
+    vehicleRechargePctPerS: NonNegativeNumberSchema,
+    /** Recharge within `outpostRadiusM` (arc distance) of any Outpost pad centre, % per second. */
+    outpostRechargePctPerS: NonNegativeNumberSchema,
+    outpostRadiusM: PositiveNumberSchema,
+    /** `suit.warning` thresholds, % of full, strictly decreasing, each in (0, 100). One warning per downward crossing. */
+    warnPcts: z.array(z.number().gt(0).lt(100)).min(1).max(4),
+    /** A threshold re-arms once power climbs back to threshold + this many %, (hysteresis). */
+    warnHysteresisPct: NonNegativeNumberSchema,
+    /** Move speed multiplier during brownout (0 < x <= 1). */
+    brownoutSpeedMult: ReducingMultSchema,
+    /** Brownout ends once power climbs back to this %, (0, 100]. */
+    brownoutClearPct: z.number().gt(0).max(100),
+  })
+  .superRefine((p, ctx) => {
+    for (let i = 1; i < p.warnPcts.length; i++) {
+      if (!(p.warnPcts[i]! < p.warnPcts[i - 1]!)) {
+        ctx.addIssue({ code: "custom", message: "must be strictly decreasing", path: ["warnPcts", i] });
+      }
+    }
+    const top = p.warnPcts[0]!;
+    if (top + p.warnHysteresisPct > 100) {
+      ctx.addIssue({
+        code: "custom",
+        message: "warnPcts[0] + warnHysteresisPct must not exceed 100",
+        path: ["warnHysteresisPct"],
+      });
+    }
+  });
+export type SuitPowerTable = z.infer<typeof SuitPowerSchema>;
+
+/**
+ * v1.6 (additive, optional; M4-21): micrometeor showers, a light avoidable hazard. A shower is announced `warnS`
+ * seconds ahead, lasts `durationS`, and during it each exposed wearer is hit now and then for a small suit power loss
+ * (never below `hitFloorPct`, so a hit alone cannot cause a brownout). Wearers at an Outpost or seated in a vehicle are
+ * sheltered. Needs `suitPower` (no suit power = no showers). Transient and deterministic (seeded by the contract id).
+ */
+export const MicrometeorSchema = z
+  .strictObject({
+    /** Quiet seconds after a join / restore before the first shower is scheduled. */
+    firstDelayS: NonNegativeNumberSchema,
+    /** Seconds between the end of one shower and the announcement of the next, uniform in [min, max]. */
+    gapMinS: PositiveNumberSchema,
+    gapMaxS: PositiveNumberSchema,
+    /** Warning lead before impacts start, seconds. */
+    warnS: NonNegativeNumberSchema,
+    durationS: PositiveNumberSchema,
+    /** Seconds between impacts on one exposed wearer, jittered up to +50 %. */
+    hitIntervalS: PositiveNumberSchema,
+    /** Suit power lost per impact, %. */
+    hitDrainPct: NonNegativeNumberSchema,
+    /** A hit never takes power below this %. */
+    hitFloorPct: z.number().min(0).max(100),
+  })
+  .superRefine((m, ctx) => {
+    if (m.gapMaxS < m.gapMinS)
+      ctx.addIssue({ code: "custom", message: "gapMaxS must be >= gapMinS", path: ["gapMaxS"] });
+  });
+export type MicrometeorTable = z.infer<typeof MicrometeorSchema>;
 
 export const MovementSchema = z
   .strictObject({
@@ -106,6 +196,15 @@ export const MovementSchema = z
     substepsMax: PositiveCountSchema,
     // ---- tools in hand (section 3.2) ----
     holsterSwapS: NonNegativeNumberSchema,
+    /**
+     * v1.4 (additive, optional; M2-W2): Ballast Soles Earth-feel set (section 2.6). Gravity itself is the suit-gear
+     * effect `ballastGravityMps2`; these are the feel numbers that change while it is on.
+     */
+    ballast: BallastFeelSchema.optional(),
+    /** v1.5 (additive, optional; M4-07): suit power hazard. Absent = no suit power (always full, never warns). */
+    suitPower: SuitPowerSchema.optional(),
+    /** v1.6 (additive, optional; M4-21): micrometeor showers. Absent = none. */
+    micrometeor: MicrometeorSchema.optional(),
   })
   .superRefine((m, ctx) => {
     const issue = (path: string, message: string): void => {

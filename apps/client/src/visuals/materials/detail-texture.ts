@@ -82,6 +82,28 @@ export function generateDetailTile(size = DETAIL_SIZE, seed = 4711): DetailTile 
     }
   }
 
+  // Small impacts leave shallow bowls and raised rims. Bake them into the same
+  // height field as the grit so their shadowed side follows the live sun.
+  const impacts = mulberry32(seed ^ 0x7438);
+  for (let i = 0; i < Math.round((size * size) / 3100); i++) {
+    const cx = Math.floor(impacts() * size);
+    const cy = Math.floor(impacts() * size);
+    const radius = (0.014 + impacts() ** 2 * 0.033) * size;
+    const reach = Math.ceil(1.35 * radius);
+    for (let dy = -reach; dy <= reach; dy++) {
+      for (let dx = -reach; dx <= reach; dx++) {
+        const distance = Math.hypot(dx, dy * 1.08) / radius;
+        if (distance >= 1.35) continue;
+        const bowl = Math.max(0, 1 - distance * distance);
+        const rim = Math.max(0, 1 - Math.abs(distance - 0.95) / 0.4);
+        const x = (cx + dx + size) % size;
+        const y = (cy + dy + size) % size;
+        const k = y * size + x;
+        height[k] = height[k]! - 0.16 * bowl * bowl + 0.1 * rim * rim;
+      }
+    }
+  }
+
   // Pebbles: toroidal hemispherical bumps (radius 1.5-6 texels) that sit on the ground noise.
   const pebbles = Math.round((size * size) / 420);
   for (let n = 0; n < pebbles; n++) {

@@ -37,12 +37,15 @@ describe("agx CPU port (art-direction 2.3 derivation)", () => {
     }
   });
 
-  it("predicts grime 119 and clean 182: ratio >= 1.45 and >= 50 codes (VT-M0-08)", () => {
+  // Visual review 2026-11-19 (VT A1): grime darker, clean brighter than the M0 calibration (119 / 182); round 3 the same
+  // day (fully-cleaned patch review): grime 0.058 / clean 0.42 for a stronger read at a low sun (was 110 / 188).
+  // M4 fidelity (2026-11-20): 0.036 / 0.50 for a >= 2x display-luma ratio on the cleaned patch in game (was 101 / 190).
+  it("predicts grime 80 and clean 197: ratio >= 2 and >= 50 codes (VT-M0-08, M4 fidelity)", () => {
     const grime = neutralAlbedoLuma(ALBEDO_GRIME, NOON_LUX, 0.15, NOON_EV);
     const clean = neutralAlbedoLuma(ALBEDO_CLEAN, NOON_LUX, 0.15, NOON_EV);
-    expect(Math.abs(grime - 119)).toBeLessThanOrEqual(CHART_TOLERANCE_LUMA);
-    expect(Math.abs(clean - 182)).toBeLessThanOrEqual(CHART_TOLERANCE_LUMA);
-    expect(clean / grime).toBeGreaterThanOrEqual(1.45);
+    expect(Math.abs(grime - 80)).toBeLessThanOrEqual(CHART_TOLERANCE_LUMA);
+    expect(Math.abs(clean - 197)).toBeLessThanOrEqual(CHART_TOLERANCE_LUMA);
+    expect(clean / grime).toBeGreaterThanOrEqual(2);
     expect(clean - grime).toBeGreaterThanOrEqual(50);
   });
 
@@ -51,7 +54,9 @@ describe("agx CPU port (art-direction 2.3 derivation)", () => {
       const luma = 0.2126 * tint[0] + 0.7152 * tint[1] + 0.0722 * tint[2];
       expect(luma).toBeCloseTo(1, 6);
     }
-    expect(GRIME_TINT[0]).toBeGreaterThan(GRIME_TINT[2]); // warm
+    // Clean ground reads cooler than the dust (2026-11-24: the dust tint moved from umber toward a neutral mauve).
+    expect(CLEAN_TINT[2]).toBeGreaterThan(CLEAN_TINT[0]); // cool
+    expect(CLEAN_TINT[2] / CLEAN_TINT[0]).toBeGreaterThan((GRIME_TINT[2] / GRIME_TINT[0]) * 1.2);
   });
 });
 

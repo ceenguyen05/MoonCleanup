@@ -39,7 +39,13 @@ export function noticeText(notice: Pick<UiNotice, "textId" | "params" | "count">
   const reason = notice.params["reason"];
   const params =
     typeof reason === "string"
-      ? { ...notice.params, reason: (STRINGS.purchaseRejectReasons as Readonly<Record<string, string>>)[reason] ?? "" }
+      ? {
+          ...notice.params,
+          // A reason code reads through the purchase table; a plain-text reason (spaces) is already the text.
+          reason:
+            (STRINGS.purchaseRejectReasons as Readonly<Record<string, string>>)[reason] ??
+            (reason.includes(" ") ? reason : ""),
+        }
       : notice.params;
   const text = formatString(template, params);
   return notice.count > 1 ? `${text} x${notice.count}` : text;

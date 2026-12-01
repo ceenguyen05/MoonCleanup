@@ -6,8 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Features are scheduled through docs/ROADMAP.md. Check docs/design/scope-tiers.md first — it may already be planned
-        for MVP, v1.0 or post-launch. All player-facing names must be original (see docs/design/naming-bible.md).
+        Please check the open issues first. All player-facing names must be original.
   - type: textarea
     id: problem
     attributes:
@@ -19,7 +18,7 @@ body:
     id: proposal
     attributes:
       label: Proposal
-      description: Describe the mechanic or change. Reference GDD sections if relevant.
+      description: Describe the mechanic or change.
     validations:
       required: true
   - type: dropdown
@@ -28,7 +27,7 @@ body:
       label: Suggested scope tier
       options:
         - MVP
-        - v1.0 (mechanics parity)
+        - v1.0
         - Polish
         - Post-launch
     validations:

@@ -125,13 +125,13 @@
 /* Reduced motion: the moon is static and half clean. */
 :global(#mc-ui[data-motion="reduced"]) .wipe {
   animation: none;
-  transform: translateX(-50%);
+  transform: translateX(calc(-1 * var(--mm-half, 66px)));
   will-change: auto;
 }
 
 :global(#mc-ui[data-motion="reduced"]) .wipeInner {
   animation: none;
-  transform: translateX(50%);
+  transform: translateX(var(--mm-half, 66px));
   will-change: auto;
 }
 

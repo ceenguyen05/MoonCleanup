@@ -1,13 +1,12 @@
 # @moon-cleanup/balance-sim
 
-**Path:** `tools/balance-sim` - **Owner role:** `game-designer`
-
+**Path:** `tools/balance-sim`
 ## Purpose
 
 A pacing simulator: runs simulated players through the economy using the real `packages/sim` rules and `packages/game-data` tables and
 produces **time-to-unlock curves** and income charts so tuning is evidence-based. Output goes to `tools/balance-sim/out/` (git-ignored).
 
-## v0 (M1-W2-T05)
+## v0
 
 Policy `mvp` only (MVP_SCOPE content: no Puck Former, rails or Assembly Gun; Motor Pool pre-built; Roost cap 3). Pure TS, seeded, no DOM.
 `src/sim.ts` (2 s fixed-step rate model of the sweep/carry/pour cycle, Trundle haul cycle and Sandpipers), `catalog.ts` (items from MVP_SCOPE + tables),

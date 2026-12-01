@@ -6,7 +6,7 @@ import { Scene } from "three/webgpu";
 import { QUALITY_PRESETS } from "@moon-cleanup/shared";
 import { DEFAULT_LOOK_KNOBS, parseLookKnobs } from "../look-knobs";
 import { CameraOnlyVelocity } from "./camera-velocity";
-import { createLookStages, starsAsLayer } from "./look-stages";
+import { createLookStages, rcasStopsForScale, starsAsLayer } from "./look-stages";
 
 describe("star layer choice", () => {
   const layers = { stars: new Scene() };
@@ -66,7 +66,8 @@ describe("display stage anti-aliasing", () => {
   }
 
   it("Low runs one FXAA pass by default and never SMAA", () => {
-    expect(displayPasses("low")).toEqual(["fxaa"]);
+    // Low adds the RCAS sharpen after FXAA (visual review 2026-11-19: reduced render scale read soft).
+    expect(displayPasses("low")).toEqual(["fxaa", "sharpen"]);
   });
 
   it("Medium keeps SMAA; ?aa=smaa restores it on Low", () => {
@@ -79,8 +80,9 @@ describe("display stage anti-aliasing", () => {
       },
     );
     try {
-      expect(displayPasses("medium")).toEqual(["smaa"]);
-      expect(displayPasses("low", "?aa=smaa")).toEqual(["smaa"]);
+      // Medium and Low with SMAA add the RCAS sharpen too (contract: Medium `fsr1` + sharpen 0.25; owner 2026-11-20).
+      expect(displayPasses("medium")).toEqual(["smaa", "sharpen"]);
+      expect(displayPasses("low", "?aa=smaa")).toEqual(["smaa", "sharpen"]);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -94,7 +96,19 @@ describe("display stage anti-aliasing", () => {
   it("?aa= still overrides the Low default", () => {
     expect(displayPasses("low", "?aa=none")).toEqual([]);
     expect(displayPasses("low", "?aa=traa")).toEqual([]);
-    expect(displayPasses("medium", "?aa=fxaa")).toEqual(["fxaa"]);
+    expect(displayPasses("medium", "?aa=fxaa")).toEqual(["fxaa", "sharpen"]);
     expect(displayPasses("high", "?aa=fxaa")).toEqual(["fxaa"]);
+  });
+});
+
+describe("rcasStopsForScale (owner 2026-11-20: sharper image)", () => {
+  it("sharpens lightly at native and harder as the upscale grows, within RCAS's 0..2 stops", () => {
+    const low = QUALITY_PRESETS.low.post.sharpen;
+    expect(rcasStopsForScale(low, 1)).toBeCloseTo(1.0, 5);
+    expect(rcasStopsForScale(low, 0.75)).toBeCloseTo(0.2, 5);
+    expect(rcasStopsForScale(low, 0.6)).toBeCloseTo(0.2, 5);
+    expect(rcasStopsForScale(low, 0.9)).toBeLessThan(rcasStopsForScale(low, 1));
+    expect(rcasStopsForScale(low, 0.75)).toBeLessThan(rcasStopsForScale(low, 0.9));
+    expect(rcasStopsForScale(0, 1)).toBe(1.9);
   });
 });

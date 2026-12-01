@@ -30,7 +30,7 @@ import {
   SUPPORTED_RATE_PAIRS,
   VIOLATION_LIMIT,
 } from "./limits";
-import { SHIFT_STATE_SCHEMA_FIELDS } from "./shift-state-schema";
+import { SHIFT_STATE_SCHEMA_FIELDS, type ShiftStateReadoutFieldName } from "./shift-state-schema";
 import { ShiftStateSchema, type ShiftState } from "../sim/shift-state";
 import { DUST_MESSAGE_SLICE_MAX_BYTES } from "../world";
 import { SIM_EVENT_NAMES } from "../events";
@@ -167,9 +167,10 @@ describe("ShiftState Schema table", () => {
   it("lists exactly the ShiftState fields once each, in declaration order", () => {
     const names = SHIFT_STATE_SCHEMA_FIELDS.map((f) => f.name);
     expect(new Set(names).size).toBe(names.length);
-    expect([...names].sort()).toEqual(Object.keys(ShiftStateSchema.shape).sort());
+    // The contract fields (the first 18) match the zod shape; the appended read-out fields are Schema-only.
+    expect([...names.slice(0, 18)].sort()).toEqual(Object.keys(ShiftStateSchema.shape).sort());
     expect(names[0]).toBe("contractId");
-    expectTypeOf<(typeof names)[number]>().toExtend<keyof ShiftState>();
+    expectTypeOf<(typeof names)[number]>().toExtend<keyof ShiftState | ShiftStateReadoutFieldName>();
   });
 
   it("uses the netcode 4.4 Schema types for the scalar fields", () => {
@@ -185,8 +186,9 @@ describe("ShiftState Schema table", () => {
   it("v1.1 appends nearParcelsCollected last, leaving earlier field indexes unchanged", () => {
     const names = SHIFT_STATE_SCHEMA_FIELDS.map((f) => f.name);
     expect(names.indexOf("fulfilled")).toBe(16);
-    expect(names.at(-1)).toBe("nearParcelsCollected");
-    expect(names).toHaveLength(18);
+    expect(names.indexOf("nearParcelsCollected")).toBe(17);
+    expect(names.at(-1)).toBe("beaconPoints");
+    expect(names).toHaveLength(27);
   });
 
   it("nearParcelsCollected parses as an optional u8 bitmask", () => {

@@ -1,18 +1,17 @@
 # @moon-cleanup/terrain-bake
 
-**Path:** `tools/terrain-bake` - **Owner role:** `terrain-dust-engineer`
-
+**Path:** `tools/terrain-bake`
 ## Purpose
 
 Bakes NASA LRO LOLA gridded elevation (LDEM_16 from the PDS Geosciences Node; LDEM_64 for the release bake) into the
-resident **height cube map** used by CDLOD terrain (ADR-0008), with two-band vertical exaggeration, outpost pad edits,
+resident **height cube map** used by CDLOD terrain, with two-band vertical exaggeration, outpost pad edits,
 the far-occluder **horizon map**, and a manifest with source URLs, credits and **checksums**. LOLA-only products (not
 SLDEM2015: it contains JAXA data with unclear terms).
 
-## Status (M0-W2-T05 spike)
+## Status (spike)
 
 Steps 1-7, 8b and 9 of world-and-dust-simulation 3.2 run on LDEM_16. Step 8 (per-plot dust class, grid golden hash) waits
-for the M1 plot grid and is recorded as `grid.status = deferred` in the manifest. Numbers: `docs/agent-reports/M0-W2-T05-terrain-dust-engineer.md`.
+for the M1 plot grid and is recorded as `grid.status = deferred` in the manifest.
 
 ## Run it
 
@@ -40,7 +39,7 @@ each run. Timings and peak RAM go to the git-ignored `assets/terrain/cache/bake-
 
 ## Contracts proposed to others
 
-See the T05 report: cube layout v1 and the CTMH/CTMW containers (consumed by `packages/world` M1-W1-T01 and the client
+See cube layout v1 and the CTMH/CTMW containers (consumed by `packages/world` and the client
 terrain loader), `bakeHash` for the save header. After a re-bake, copy the new `bakeHash` into `TERRAIN_BAKE_HASH`
 (`packages/world/src/height/bake-hash.ts`, exported from `@moon-cleanup/world`); `src/bake-hash.test.ts` fails on drift and the bake CLI warns.
 

@@ -20,7 +20,7 @@
 // Changing anything above changes ledger bytes of cover plots: bump DUST_INIT_REVISION and record the change.
 // Revision 0 is the uniform world (every owned texel at the class level); saves written by revision-0 builds load
 // through the restore clamp (installLedger): stored texels outside the cover become 0 and dusty ones are clamped to
-// 16 x level, which never mints removal credit or a Stamp (see docs/agent-reports/M1-apron-cover.md).
+// 16 x level, which never mints removal credit or a Stamp.
 
 import { FNV1A_32_OFFSET_BASIS, FNV1A_32_PRIME } from "@moon-cleanup/shared";
 

@@ -16,7 +16,7 @@
 // per-tool `strokeLengthM` values rounded to cm (desk_duster 0.45 ... ion_curtain 0.94); the table stores the rule so
 // L follows `strokeS` and Lane Lock automatically and the sim keeps the unrounded L it was validated with.
 // `strokeLengthMaxSweepMps` is the fastest sweep-walk with every bonus (2.96 m/s, section 2.3 table); it must be at
-// least `movement.sweepWalkMps` (bundle rule) — balance-reviewer re-checks it when sweep-speed bonuses change.
+// least `movement.sweepWalkMps` (bundle rule) — balance re-checks it when sweep-speed bonuses change.
 //
 // Only keys with a sim consumer today are present; the rest of section 10.2 (aim pitch, fixed-aim reach, Detailing
 // interval, precision aim, Lane Guide, puck forming, pour, micro-kick) is added additively when its consumer lands.

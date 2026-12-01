@@ -1,7 +1,7 @@
 // Pure view-model of the Requisitions Desk, Ops Console, Plot Card and compass. Reads store slice data and returns what
 // the screen shows. Unknown catalog ids (item, node, department, terrain) yield `null`: raw ids never reach players.
 
-import type { UiBoardNode, UiDeskItem, UiHolsterState, UiNextRequisitionState } from "@moon-cleanup/shared";
+import type { UiDeskItem, UiHolsterState } from "@moon-cleanup/shared";
 import { STRINGS, formatString } from "../strings";
 
 const M = STRINGS.menus;
@@ -51,17 +51,6 @@ export function deskRowStatus(item: UiDeskItem, available: number, processing: b
   return { kind: "buy" };
 }
 
-export function nodeRowStatus(node: UiBoardNode, available: number): RowStatus {
-  if (node.nextCostLm === null || node.level >= node.max) return { kind: "maxed" };
-  if (!node.prereqMet)
-    return { kind: "locked", text: needsText(M.console.needs, M.console.needsOther, node.requires, nodeName) };
-  if (available < node.nextCostLm) {
-    const missingLm = node.nextCostLm - available;
-    return { kind: "short", missingLm, text: formatString(M.console.needMore, { amount: lm(missingLm) }) };
-  }
-  return { kind: "buy" };
-}
-
 /** Name of the tool a purchase of `item` would replace in hand (1-slot Holster, no Rig); `null` otherwise. */
 export function replacedToolName(
   item: UiDeskItem,
@@ -88,26 +77,6 @@ export function groupDesk(items: readonly UiDeskItem[]): DeskGroup[] {
     }))
     .filter((group) => group.items.length > 0);
 }
-
-export interface BoardGroup {
-  readonly departmentId: string;
-  readonly nodes: readonly UiBoardNode[];
-}
-
-export function groupBoard(nodes: readonly UiBoardNode[]): BoardGroup[] {
-  const groups: BoardGroup[] = [];
-  for (const node of nodes) {
-    if (nodeName(node.nodeId) === null || departmentName(node.departmentId) === null) continue;
-    const group = groups.find((candidate) => candidate.departmentId === node.departmentId);
-    if (group === undefined) groups.push({ departmentId: node.departmentId, nodes: [node] });
-    else (group.nodes as UiBoardNode[]).push(node);
-  }
-  return groups;
-}
-
-/** Display name of the Next Requisition target (tools and gear). */
-export const nextRequisitionName = (next: Pick<UiNextRequisitionState, "itemId">): string | null =>
-  next.itemId === null ? null : itemName(next.itemId);
 
 // ---- compass --------------------------------------------------------------------------------------------------------
 

@@ -113,8 +113,16 @@ describe("QA smoke follow-ups (D1 guest sign-in gate, D2 gameplay readout)", () 
     expect(wantsCheckpointSync("?sync=1", undefined)).toBe(true);
   });
 
-  it("D2: __mcGameplay is installed only for dev / ?perf=1", () => {
-    expect(source).toContain("debugHost: perfEnabled ? win : null");
+  it("D2: hooks that change the game need a dev build, or ?perf=1 on a loopback host", async () => {
+    expect(source).toContain("debugHost: devTools ? win : null");
+    expect(source).toContain("devWallet(devTools, win.location.search)");
+    expect(source).toContain(
+      "const devTools = import.meta.env.DEV || (perfEnabled && isLoopbackHost(win.location.hostname));",
+    );
+    const { isLoopbackHost } = await import("./boot-policy");
+    for (const host of ["localhost", "127.0.0.1", "[::1]"]) expect(isLoopbackHost(host)).toBe(true);
+    for (const host of ["mooncleanup.vercel.app", "localhost.example", "127.0.0.1.example", ""])
+      expect(isLoopbackHost(host)).toBe(false);
   });
 });
 
@@ -199,6 +207,7 @@ describe("Trundle presentation (M1-W7-T02)", () => {
     const parked = { x: 1, y: 2, z: 3, fx: 0, fy: 0, fz: 1 };
     const gameplay = {
       drive: { isActive: false, engaged: false, vehiclePose: { px: 9, py: 8, pz: 7, fx: 1, fy: 0, fz: 0, speed: 2 } },
+      seated: { vehicleState: null as { slopeF: number; slopeR: number; moveState: number } | null },
     };
     let ro: unknown = { parkedVehicle: null, vehicleMotion: { workIntensity01: 0.5 } };
     const src = createTrundleSource(gameplay as never, () => ({ kind: "local", readouts: ro }) as never);
@@ -211,5 +220,10 @@ describe("Trundle presentation (M1-W7-T02)", () => {
     ro = { parkedVehicle: null, vehicleMotion: { workIntensity01: 0.5 } };
     expect(src.read(out)).toBe(true);
     expect([out.px, out.speed, out.work01]).toEqual([9, 2, 0.5]);
+    expect(out.simGround).toBe(false);
+    // With the seated prediction running, the sim's ground read rides along (suspension visuals, M4-23).
+    gameplay.seated.vehicleState = { slopeF: 0.1, slopeR: -0.2, moveState: 1 };
+    expect(src.read(out)).toBe(true);
+    expect([out.simGround, out.slopeF, out.slopeR, out.airborne]).toEqual([true, 0.1, -0.2, true]);
   });
 });

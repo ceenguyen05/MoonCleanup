@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "generator": "@moon-cleanup/asset-pipeline assets:build",
+  "assets": {
+    "assembly_gun": {
+      "file": "assembly_gun.bd0764329407.glb",
+      "class": "handTool",
+      "bytes": 50480,
+      "sha256": "bd0764329407707e0729296ec7f756fcfe8b48ea4a7303cca7b90972f3a4d897",
+      "source": "assets/models/tools/assembly_gun.py",
+      "textureFormat": "none"
+    },
+    "building_decks": {
+      "file": "building_decks.c719dd2ee361.glb",
+      "class": "buildDecks",
+      "bytes": 52472,
+      "sha256": "c719dd2ee361666b620bf90c1ea20d01737a83d0273ef059c178c42d350a892b",
+      "source": "assets/models/building/decks.py",
+      "textureFormat": "none"
+    },
+    "building_gantries": {
+      "file": "building_gantries.7645ba5c81cc.glb",
+      "class": "buildGantries",
+      "bytes": 304484,
+      "sha256": "7645ba5c81ccce757521499ec7ab862940dc55302b5dd40479041d6fb0e9b83f",
+      "source": "assets/models/building/gantries.py",
+      "textureFormat": "none"
+    },
+    "building_panels": {
+      "file": "building_panels.b4676ad66d0d.glb",
+      "class": "buildPanels",
+      "bytes": 117600,
+      "sha256": "b4676ad66d0d8ba8411dd7033b2435c8c5792280aeddd91704c067a29482525b",
+      "source": "assets/models/building/panels.py",
+      "textureFormat": "none"
+    },
+    "building_rails": {
+      "file": "building_rails.42911c17eb13.glb",
+      "class": "buildRails",
+      "bytes": 120384,
+      "sha256": "42911c17eb1361840a2d544410ff3bb38e437d1570cb3fc16094744680ce471b",
+      "source": "assets/models/building/rails.py",
+      "textureFormat": "none"
+    }
+  }
+}

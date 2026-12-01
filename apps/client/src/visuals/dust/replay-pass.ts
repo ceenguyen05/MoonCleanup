@@ -60,6 +60,7 @@ import {
   CELL_COUNT,
   FRAME_EDGE_MM,
   FRAME_HALF_MM,
+  STROKE_END_ROUND,
   atlasHeight,
   atlasWidth,
   type AtlasLayout,
@@ -243,8 +244,11 @@ export class DustReplayPass {
       const half = ts / 2;
       const discSide = sqrt(wx.mul(wx).add(wy.mul(wy)));
       const discC = min(float(1), float(0.5).add(hw.sub(discSide).div(ts)));
-      const along = wx.mul(ax).add(wy.mul(ay));
       const segSide = abs(wy.mul(ax).sub(wx.mul(ay)));
+      // Rounded ends (visual only, STROKE_END_ROUND): the along range shifts by an elliptical profile of the side
+      // offset, so the end is a convex cap and the start the matching bite: collinear segments of one sweep still tile.
+      const capOff = sqrt(max(hw.mul(hw).sub(segSide.mul(segSide)), 0)).mul(STROKE_END_ROUND);
+      const along = wx.mul(ax).add(wy.mul(ay)).sub(capOff);
       const w1 = min(segSide.add(half), hw);
       const w0 = max(segSide.sub(half), hw.negate());
       const l1 = min(along.add(half), len);

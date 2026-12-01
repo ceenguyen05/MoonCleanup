@@ -4,7 +4,7 @@
 // thirty), until the Blender GLB replaces them through the asset pipeline. Local frame: +Z forward (drum end),
 // +Y up, +X right; origin = chassis ground point.
 //
-// Node / bone naming spec (published for the animation-engineer; the GLB must keep these node names):
+// Node / bone naming spec (published for the animation; the GLB must keep these node names):
 //   trundle_root > chassis (sprung body: dips with the sim's per-probe compression; merged body, frame, hopper, handle)
 //   trundle_root > lamps (head lamp lenses; shown while the sim's lights are on)
 //   trundle_root > drum_pivot (spins about X; sim probe 0) > drum (bristle drum + yellow hub caps)
@@ -26,6 +26,10 @@ import {
 
 export const TRUNDLE_DRUM_RADIUS_M = 0.2;
 export const TRUNDLE_WHEEL_RADIUS_M = 0.22;
+/** Distance from the chassis point back to the wheel axle (wheel dust origin). */
+export const TRUNDLE_WHEEL_REAR_M = 0.45;
+/** How far the brush drum lifts clear of the ground while the intake is not working (scoop raised). */
+export const TRUNDLE_DRUM_LIFT_M = 0.05;
 /** Forward distance from the chassis point to the drum's front edge (spray origin). */
 export const TRUNDLE_DRUM_FRONT_M = 0.78;
 /** Draw calls the Trundle adds (meshes), for the budget test. */

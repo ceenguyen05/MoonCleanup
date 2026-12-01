@@ -287,6 +287,11 @@ const BASE_HEADERS: Readonly<Record<string, string>> = {
   "content-type": "application/json; charset=utf-8",
   "cache-control": "no-store",
   "x-content-type-options": "nosniff",
+  // API responses are JSON only: nothing may render, frame or leak a referrer from them (security hardening 2026-11-19).
+  "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+  "x-frame-options": "DENY",
+  "referrer-policy": "no-referrer",
+  "strict-transport-security": "max-age=63072000; includeSubDomains",
 };
 
 /** `:name` segments of a route path, in order (uWS `getParameter(index)` order). */

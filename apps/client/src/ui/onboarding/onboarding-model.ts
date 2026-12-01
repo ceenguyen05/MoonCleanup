@@ -3,6 +3,7 @@
 
 import type { UiAchievementItem, UiChecklistItem, UiChecklistState } from "@moon-cleanup/shared";
 import { formatString, STRINGS } from "../strings";
+import { DOT_BACKLOG_LINES, readMs } from "./onboarding-pacing";
 
 const I = STRINGS.induction;
 
@@ -49,6 +50,18 @@ export const inductionCount = (view: Pick<InductionView, "done" | "total">): str
 export const inductionCountLabel = (view: Pick<InductionView, "done" | "total">): string =>
   formatString(I.countLabel, { done: view.done, total: view.total });
 
+/** Rotating cheerful tag for the nth completed step (plain "Done" when the copy has none). */
+export function doneTag(nth: number): string {
+  const tags = Object.values(STRINGS.coach.doneTags);
+  return tags[Math.max(0, nth) % Math.max(1, tags.length)] ?? I.done;
+}
+
+/** Longer hint offered after a pause on a step; `null` when the copy has none for it. */
+export function stuckHint(item: Pick<UiChecklistItem, "id" | "labelId">): string | null {
+  const hints = STRINGS.coach.stuck as Readonly<Record<string, string | undefined>>;
+  return hints[item.labelId] ?? hints[item.id] ?? null;
+}
+
 /** Progress "2 of 5" for a multi-count step; `null` for a single-action step. */
 export function stepProgressText(item: Pick<UiChecklistItem, "progress" | "target">): string | null {
   if (item.target <= 1) return null;
@@ -85,14 +98,64 @@ export function dotLogText(textId: string): string | null {
   return template === undefined ? null : template.replace(/\{\w+\}/g, "…");
 }
 
-/** How long a subtitle stays: the line's own time, within 1.5 s and 12 s. */
-export const dotHoldMs = (durationMs: number): number =>
-  Math.min(12_000, Math.max(1500, Number.isFinite(durationMs) ? durationMs : 4000));
+/**
+ * How long a subtitle stays: the line's own time, within 1.5 s and 12 s. Given the text, never shorter than its reading
+ * time (onboarding-pacing), unless lines are backed up behind it (then the line's own time rules so the queue keeps moving).
+ */
+export function dotHoldMs(durationMs: number, text?: string | null, backlog = 0): number {
+  const own = Number.isFinite(durationMs) ? durationMs : 4000;
+  const reading = text === undefined || text === null || backlog >= DOT_BACKLOG_LINES ? 0 : readMs(text.length);
+  return Math.min(12_000, Math.max(1500, own, reading));
+}
 
 // ---- achievements ------------------------------------------------------------------------------------------------------
 
 export const achievementName = (id: string): string | null =>
   (STRINGS.achievements.names as Readonly<Record<string, string | undefined>>)[id] ?? null;
+
+/** Description (what it asks) and flavor (DOT's remark) of an achievement; `null` when the copy has no row. */
+export const achievementText = (id: string): { readonly description: string; readonly flavor: string } | null =>
+  (STRINGS.achievements.text as Readonly<Record<string, { description: string; flavor: string } | undefined>>)[id] ??
+  null;
+
+export interface AchievementRow {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly flavor: string;
+  readonly unlocked: boolean;
+  /** Whole percent (0..99) toward a locked achievement; `null` when unlocked or the store reports none. */
+  readonly progressPct: number | null;
+}
+
+/**
+ * Every achievement the copy knows (all 33, catalog order), merged with the store's unlock state. An id the store has not
+ * reported yet reads as locked with no progress; a store id without copy is skipped (raw ids never reach players).
+ */
+export function achievementRows(items: readonly UiAchievementItem[]): AchievementRow[] {
+  const byId = new Map(items.map((item) => [item.id, item] as const));
+  const rows: AchievementRow[] = [];
+  for (const id of Object.keys(STRINGS.achievements.names)) {
+    const name = achievementName(id);
+    const text = achievementText(id);
+    if (name === null || text === null) continue;
+    const item = byId.get(id);
+    const unlocked = item !== undefined && item.unlockedAtMs !== null;
+    const progress = item?.progress01 ?? null;
+    rows.push({
+      id,
+      name,
+      description: text.description,
+      flavor: text.flavor,
+      unlocked,
+      progressPct:
+        unlocked || progress === null || !Number.isFinite(progress) || progress <= 0
+          ? null
+          : Math.min(99, Math.floor(progress * 100)),
+    });
+  }
+  return rows;
+}
 
 export interface UnlockScan {
   /** Ids unlocked since the last scan, in item order. */

@@ -4,7 +4,7 @@
 
 import type { AudioBus } from "@moon-cleanup/shared";
 
-export const DUCK_REASONS = ["dot", "stamp", "panel", "vehicle"] as const;
+export const DUCK_REASONS = ["dot", "stamp", "panel", "vehicle", "alert"] as const;
 export type DuckReason = (typeof DUCK_REASONS)[number];
 
 interface Rule {
@@ -23,6 +23,11 @@ export const DUCK_RULES: Readonly<Record<DuckReason, readonly Rule[]>> = {
   stamp: [{ buses: ["music"], db: -4, attackS: 0.03, releaseS: 0.6 }],
   panel: [{ buses: ["world", "tools"], db: -6, attackS: 0.1, releaseS: 0.3 }],
   vehicle: [{ buses: ["ambience"], db: -4, attackS: 0.2, releaseS: 0.4 }],
+  // Alerts (suit warnings, distress): music and ambience step well back so the warning reads at once, then recover slowly.
+  alert: [
+    { buses: ["music"], db: -8, attackS: 0.04, releaseS: 0.8 },
+    { buses: ["ambience"], db: -5, attackS: 0.04, releaseS: 0.6 },
+  ],
 };
 
 const DUCKED_BUSES: readonly AudioBus[] = ["music", "ambience", "world", "tools"];
@@ -30,8 +35,14 @@ const DUCKED_BUSES: readonly AudioBus[] = ["music", "ambience", "world", "tools"
 export type DuckSink = (bus: AudioBus, db: number, attackS: number, releaseS: number) => void;
 
 export class Ducker {
-  private readonly until: Record<DuckReason, number> = { dot: 0, stamp: 0, panel: 0, vehicle: 0 };
-  private readonly flag: Record<DuckReason, boolean> = { dot: false, stamp: false, panel: false, vehicle: false };
+  private readonly until: Record<DuckReason, number> = { dot: 0, stamp: 0, panel: 0, vehicle: 0, alert: 0 };
+  private readonly flag: Record<DuckReason, boolean> = {
+    dot: false,
+    stamp: false,
+    panel: false,
+    vehicle: false,
+    alert: false,
+  };
   private readonly applied: Record<string, number> = {};
 
   constructor(private readonly sink: DuckSink) {}

@@ -36,6 +36,8 @@ export interface DustLedgerView {
   readonly levelOf: Uint8Array;
   readonly texels: Uint8Array;
   readonly log: StrokeLogStore | null;
+  /** Remaining dust 0 .. 255 per plot (the plot outlines' progress ring; absent: states only). */
+  readonly frac?: Uint8Array;
   /** Partial initial cover (Landing Apron, packages/world DUST_INIT_REVISION 1); absent = every plot fully covered. */
   hasPartialCover?(plot: number): boolean;
   isCoverTexel?(plot: number, ix: number): boolean;
@@ -71,6 +73,15 @@ const SEEN_SIZE = 4096;
 const REPLAY_SLICE = 32;
 /** Instances kept free for the live strokes of a frame (each stroke reaches at most 7 tiles plus one staging slot). */
 const LIVE_RESERVE = 256;
+/** `coverOf`: no dust, a full untouched layer, or known per ledger cell. */
+const COVER_NONE = 0;
+const COVER_FULL = 1;
+const COVER_CELLS = 2;
+/** Half width (mm) of the dust ramp across a plot border: a ledger cell straddling it holds its covered share. */
+const BORDER_RAMP_MM = 500;
+/** Just over half the diagonal of a ledger cell: a point this deep inside a plot lies in a cell the plot owns. */
+const BORDER_INSET_MM = 600;
+const BORDER_FAR_MM = 100_000;
 
 export class DustTileAtlas {
   readonly layout: AtlasLayout;
@@ -143,6 +154,8 @@ export class DustTileAtlas {
   // one heap number per store (measured: about 58 KB per tile rebuild). Same arithmetic, same results.
   private readonly dir = new Float64Array(3);
   private readonly loc = new Int32Array(2);
+  /** Neighbour across the nearest border of the last `nearest()` (-1: none). */
+  private second = -1;
   private readonly radiusM: number;
   private readonly rec = new LoggedStroke();
   /** Camera direction x, y, z and the start time of the running `frame()`: kept here so no call passes a double. */
@@ -305,15 +318,24 @@ export class DustTileAtlas {
     this.queue[(this.queueHead + this.queueN++) % this.queue.length] = plot;
   }
 
+  /**
+   * Plots with dust work, and both sides of every border between clean (Polished / Empty) and dusty ground: the tiles'
+   * gutters then draw that border smoothly. All-clean surroundings need no tile (the lookup shades them clean).
+   */
   private wantsTile(plot: number): boolean {
     const led = this.ledger;
     if (led.slotOf[plot]! >= 0) return true;
+    const state = led.state;
+    const st = state[plot]!;
+    const clean = st === POLISHED || st === EMPTY;
     // An untouched Apron plot is not full dust: it needs a tile to show its initial cover.
-    if (led.state[plot] !== POLISHED) return led.state[plot] !== EMPTY && led.hasPartialCover?.(plot) === true;
+    if (!clean && led.hasPartialCover?.(plot) === true) return true;
     const nb = this.grid.neighborTable;
     for (let k = 0; k < NB; k++) {
       const q = nb[plot * NB + k]!;
-      if (q >= 0 && led.slotOf[q]! >= 0) return true;
+      if (q < 0) continue;
+      const sq = state[q]!;
+      if ((sq === POLISHED || sq === EMPTY) !== clean || (clean && led.slotOf[q]! >= 0)) return true;
     }
     return false;
   }
@@ -570,16 +592,15 @@ export class DustTileAtlas {
     return true;
   }
 
-  /** Reads the ledger's remaining dust (1/255) for the 1,024 cells of the job's tile into the batch. */
+  /**
+   * Reads the ledger's remaining dust (1/255) for the 1,024 cells of the job's tile into the batch. Cells next to a plot
+   * border take the mean of both sides, weighted by their distance to it: a border between clean and dusty ground is then
+   * a straight edge in the tiles of both plots instead of two different 0.8 m staircases.
+   */
   private emitResidual(batch: DustReplayBatch): void {
     const plot = this.jobPlot;
     const base = batch.pushResidual(this.layout, this.jobSlot);
     const cells = batch.ledgerCells;
-    const led = this.ledger;
-    const state = led.state;
-    const slotOf = led.slotOf;
-    const texels = led.texels;
-    const levelOf = led.levelOf;
     for (let b = 0; b < CELLS; b++) {
       const v = b * TEXEL_MM + TEXEL_MM / 2 - FRAME_HALF_MM;
       for (let a = 0; a < CELLS; a++) {
@@ -587,49 +608,106 @@ export class DustTileAtlas {
         const o = base + (b * CELLS + a) * 4;
         this.dirOf(plot, u, v);
         const owner = this.nearest(plot);
-        const st = state[owner]!;
-        let rl = 255;
-        let valid = 255;
-        if (st === POLISHED || st === EMPTY) rl = 0;
-        else {
-          const slot = slotOf[owner]!;
-          if (slot >= 0) {
-            let ou = u;
-            let ov = v;
-            if (owner !== plot) {
-              this.localOf(owner);
-              ou = this.loc[0]!;
-              ov = this.loc[1]!;
+        const q = this.second;
+        const ownKind = this.coverOf(owner);
+        let rl = ownKind === COVER_NONE ? 0 : 255;
+        // Uniform ground on both sides of the nearest border (most cells): nothing to look up, nothing to blend.
+        const otherKind = q < 0 ? ownKind : this.coverOf(q);
+        if (ownKind === COVER_CELLS || otherKind !== ownKind) {
+          const margin = q < 0 ? BORDER_FAR_MM : this.borderMm(owner, q);
+          if (ownKind === COVER_CELLS) rl = this.remainingAt(owner, owner === plot ? -1 : q, u, v, margin);
+          // A cleaned cell of a plot in progress stays clean in every tile (ledger-zero contract), the rest ramps across
+          // the border: half way on the line itself.
+          if (margin < BORDER_RAMP_MM && rl >= 0 && (rl > 0 || ownKind === COVER_NONE)) {
+            const rq =
+              otherKind === COVER_CELLS
+                ? this.remainingAt(q, owner, u, v, -margin)
+                : otherKind === COVER_NONE
+                  ? 0
+                  : 255;
+            if (rq >= 0) {
+              const own = BORDER_RAMP_MM + margin;
+              const mixed = Math.round((rl * own + rq * (2 * BORDER_RAMP_MM - own)) / (2 * BORDER_RAMP_MM));
+              rl = rl > 0 && mixed < 1 ? 1 : mixed;
             }
-            const ca = Math.floor((ou + FRAME_HALF_MM) / TEXEL_MM);
-            const cb = Math.floor((ov + FRAME_HALF_MM) / TEXEL_MM);
-            if (ca < 0 || ca >= CELLS || cb < 0 || cb >= CELLS) valid = 0;
-            else {
-              const u0 = 16 * levelOf[owner]!;
-              rl = u0 === 0 ? 0 : Math.round((texels[slot * CELLS * CELLS + cb * CELLS + ca]! * 255) / u0);
-              if (rl > 255) rl = 255;
-            }
-          } else if (led.hasPartialCover?.(owner) === true) {
-            // No ledger yet: the untouched initial cover (dusty texels full, blank texels clean).
-            let ou = u;
-            let ov = v;
-            if (owner !== plot) {
-              this.localOf(owner);
-              ou = this.loc[0]!;
-              ov = this.loc[1]!;
-            }
-            const ca = Math.floor((ou + FRAME_HALF_MM) / TEXEL_MM);
-            const cb = Math.floor((ov + FRAME_HALF_MM) / TEXEL_MM);
-            if (ca < 0 || ca >= CELLS || cb < 0 || cb >= CELLS) valid = 0;
-            else rl = led.isCoverTexel!(owner, cb * CELLS + ca) ? 255 : 0;
           }
         }
-        cells[o] = rl;
-        cells[o + 1] = valid;
+        cells[o] = rl < 0 ? 255 : rl;
+        cells[o + 1] = rl < 0 ? 0 : 255;
         cells[o + 2] = 0;
         cells[o + 3] = 255;
       }
     }
+  }
+
+  /** How the dust of `plot` is known: none at all, a full untouched layer, or per ledger cell. */
+  private coverOf(plot: number): number {
+    const led = this.ledger;
+    const st = led.state[plot]!;
+    if (st === POLISHED || st === EMPTY) return COVER_NONE;
+    if (led.slotOf[plot]! >= 0) return COVER_CELLS;
+    return led.hasPartialCover?.(plot) === true ? COVER_CELLS : COVER_FULL;
+  }
+
+  /** Distance (whole mm, >= 0) of `this.dir` inside `owner` from its border with the neighbour `q`. */
+  private borderMm(owner: number, q: number): number {
+    const c = this.grid.centers;
+    const o = owner * 3;
+    const p = q * 3;
+    const dx = c[o]! - c[p]!;
+    const dy = c[o + 1]! - c[p + 1]!;
+    const dz = c[o + 2]! - c[p + 2]!;
+    const d = this.dir;
+    const along = d[0]! * dx + d[1]! * dy + d[2]! * dz;
+    const mm = Math.round(((along * this.radiusM) / Math.sqrt(dx * dx + dy * dy + dz * dz)) * 1000);
+    return mm < 0 ? 0 : mm > BORDER_FAR_MM ? BORDER_FAR_MM : mm;
+  }
+
+  /**
+   * Remaining dust (0 .. 255) `plot` records at `this.dir` ((u, v) in the job plot's frame), -1 outside its frame.
+   * `other`: the neighbour across the nearest border, `marginMm` how far inside `plot` the point is (negative: beyond the
+   * border). A ledger cell whose centre lies beyond the border belongs to the neighbour and records nothing, so the value
+   * is then read BORDER_INSET_MM inside the plot. `other` -1: the point is the centre of a cell of `plot` itself.
+   */
+  private remainingAt(plot: number, other: number, u: number, v: number, marginMm: number): number {
+    const led = this.ledger;
+    let ou = u;
+    let ov = v;
+    if (plot !== this.jobPlot) {
+      this.localOf(plot);
+      ou = this.loc[0]!;
+      ov = this.loc[1]!;
+    }
+    let ca = Math.floor((ou + FRAME_HALF_MM) / TEXEL_MM);
+    let cb = Math.floor((ov + FRAME_HALF_MM) / TEXEL_MM);
+    if (other >= 0 && marginMm < BORDER_INSET_MM) {
+      const c = this.grid.centers;
+      const e = this.grid.east;
+      const t = this.grid.north;
+      const o = plot * 3;
+      const q = other * 3;
+      let nu = c[q]! * e[o]! + c[q + 1]! * e[o + 1]! + c[q + 2]! * e[o + 2]!;
+      let nv = c[q]! * t[o]! + c[q + 1]! * t[o + 1]! + c[q + 2]! * t[o + 2]!;
+      const len = Math.sqrt(nu * nu + nv * nv);
+      nu /= len;
+      nv /= len;
+      const cu = (ca + 0.5) * TEXEL_MM - FRAME_HALF_MM;
+      const cv = (cb + 0.5) * TEXEL_MM - FRAME_HALF_MM;
+      if (marginMm - ((cu - ou) * nu + (cv - ov) * nv) <= 0) {
+        const inset = BORDER_INSET_MM - marginMm;
+        ca = Math.floor((ou - nu * inset + FRAME_HALF_MM) / TEXEL_MM);
+        cb = Math.floor((ov - nv * inset + FRAME_HALF_MM) / TEXEL_MM);
+      }
+    }
+    if (ca < 0 || ca >= CELLS || cb < 0 || cb >= CELLS) return -1;
+    const ix = cb * CELLS + ca;
+    const slot = led.slotOf[plot]!;
+    // No ledger yet: the untouched initial cover (dusty texels full, blank texels clean).
+    if (slot < 0) return led.isCoverTexel!(plot, ix) ? 255 : 0;
+    const u0 = 16 * led.levelOf[plot]!;
+    if (u0 === 0) return 0;
+    const rl = Math.round((led.texels[slot * CELLS * CELLS + ix]! * 255) / u0);
+    return rl > 255 ? 255 : rl;
   }
 
   // ---- live strokes and clears ----------------------------------------------------------------------------------
@@ -678,7 +756,7 @@ export class DustTileAtlas {
     this.localOf(to);
   }
 
-  /** Plot whose centre is nearest to `this.dir`, walking from `start` (ties to the lower id). */
+  /** Plot whose centre is nearest to `this.dir`, walking from `start` (ties to the lower id); `second`: the runner-up. */
   private nearest(start: number): number {
     const x = this.dir[0]!;
     const y = this.dir[1]!;
@@ -689,15 +767,23 @@ export class DustTileAtlas {
     let best = x * c[home * 3]! + y * c[home * 3 + 1]! + z * c[home * 3 + 2]!;
     for (let step = 0; step < 64; step++) {
       let next = home;
+      let runner = -1;
+      let runnerDot = -2;
       for (let k = 0; k < NB; k++) {
         const q = nb[home * NB + k]!;
         if (q < 0) continue;
         const dq = x * c[q * 3]! + y * c[q * 3 + 1]! + z * c[q * 3 + 2]!;
+        if (dq > runnerDot) {
+          runnerDot = dq;
+          runner = q;
+        }
         if (dq > best || (dq === best && q < next)) {
           best = dq;
           next = q;
         }
       }
+      // Of the last pass (no better neighbour): the nearest neighbour of `home`.
+      this.second = runner;
       if (next === home) break;
       home = next;
     }

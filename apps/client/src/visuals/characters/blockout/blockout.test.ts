@@ -4,8 +4,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { BufferAttribute } from "three/webgpu";
+import { BufferAttribute, PerspectiveCamera, Vector3 } from "three/webgpu";
 import { CUSTODIAN_ASSET_ID, DUSTER_ASSET_ID, extractAsset, type LoadedAsset } from "./assets";
+import { AnimEventQueue, AvatarAnimator, TOOL_CLASS } from "../../../animation";
+import { FirstPersonToolView } from "./fp-tool-view";
+import { createCustodianMaterial } from "./material";
 import { CustodianMotion, MOON_G } from "./motion";
 import { ID_SCALE, PART, PLAYER_COLORS, SLOT, SLOTS, playerSlot, srgbHexToLinear } from "./palette";
 
@@ -31,6 +34,43 @@ function triangles(asset: LoadedAsset, lod: number): number {
 }
 
 describe("blockout assets (pipeline output)", () => {
+  it("keeps the brush on a close contact and a distant stroke aligned with its screen position", async () => {
+    const asset = await load(DUSTER_ASSET_ID);
+    const material = createCustodianMaterial();
+    const view = new FirstPersonToolView(new Map(), asset, material);
+    try {
+      const animator = new AvatarAnimator(0, new AnimEventQueue());
+      animator.tool.toolClass = TOOL_CLASS.palm;
+      animator.tool.holdWeight = animator.tool.sweepWeight = 1;
+      animator.pose.headValid = true;
+      animator.pose.frame.up.set([0, 1, 0]);
+      const [x, y, z] = view.tuning.handGrip;
+      animator.pose.headTarget.set([x, y, -z - 0.01]);
+      const copy = (src: Float64Array, so: number, out: Float64Array, offset: number) => {
+        out.set(src.subarray(so, so + 3), offset);
+      };
+      view.update(animator, new PerspectiveCamera(), { point: copy, direction: copy }, 1 / 60);
+      const head = asset.sockets.get("socket_contact")!.position.clone();
+      view.root.getObjectByName(`mc:fp-tool-${asset.id}`)!.localToWorld(head);
+      expect(head.distanceTo(new Vector3().fromArray(animator.pose.headTarget))).toBeLessThan(1e-5);
+
+      view.hide();
+      const target = new Vector3(0.12, -1.3, -1.8);
+      target.toArray(animator.pose.headTarget);
+      view.update(animator, new PerspectiveCamera(), { point: copy, direction: copy }, 1 / 60);
+      const brush = view.root.getObjectByName(`mc:fp-tool-${asset.id}`)!;
+      head.copy(asset.sockets.get("socket_contact")!.position);
+      brush.localToWorld(head);
+      expect(head.length()).toBeLessThan(0.7);
+      expect(head.normalize().dot(target.normalize())).toBeCloseTo(1, 5);
+      const back = new Vector3(0, 1, 0).transformDirection(brush.matrixWorld);
+      expect(back.y).toBeGreaterThan(0);
+    } finally {
+      view.dispose();
+      material.dispose();
+    }
+  });
+
   it("manifest lists both placeholder assets with hashed names", () => {
     for (const id of [CUSTODIAN_ASSET_ID, DUSTER_ASSET_ID]) {
       const e = manifest.assets[id]!;

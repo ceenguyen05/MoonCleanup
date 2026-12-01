@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "roost": {
-    "basePriceLm": 4500,
+    "basePriceLm": 6000,
     "priceGrowthMult": 1.15,
     "railAllowanceLm": 200,
     "resiteDowntimeS": 60,
@@ -45,5 +45,14 @@
     "crop_full",
     "grounded",
     "resting"
-  ]
+  ],
+  "workFront": {
+    "radiusM": 800,
+    "activeWindowS": 300,
+    "escortedTenureXp": 0.5,
+    "beaconTagMax": 1,
+    "minTagSpacingM": 50
+  },
+  "formations": [{ "id": "spread" }, { "id": "sweepLine", "bandM": 200 }, { "id": "ring" }],
+  "uptimeAutoFrac": 0.78
 }

@@ -1,4 +1,4 @@
-// Public barrel of the M1 shift room (apps/server/src/net/shift, netcode-engineer).
+// Public barrel of the M1 shift room (apps/server/src/net/shift, netcode).
 import type { Server } from "@colyseus/core";
 import { SHIFT_ROOM_NAME, createShiftRoomClass, type ShiftRoomDeps } from "./shift-room";
 
@@ -10,8 +10,13 @@ export {
   createShiftRoomClass,
   percentiles,
   type ShiftReservedOptions,
+  type ShiftContractRenewer,
+  type ShiftRenewalOutcome,
+  type ShiftRolePersister,
   type ShiftRoomDeps,
 } from "./shift-room";
+export type { ProfileMetaLoader, ProfileMetaPersister } from "./shift-profile";
+export type { BeaconBoardLoader, BeaconBoardSource } from "./shift-beacon-board";
 export {
   DEFAULT_DUST_RADIUS_M,
   ENTITY_INTEREST_HYSTERESIS_M,

@@ -14,6 +14,8 @@ import {
   AVATAR_ACTION_STATES,
   AVATAR_FLAG_BIT,
   DEFAULT_SNAPSHOT_HZ,
+  FRAME_SELF_DRIVER_MOVE_STATE,
+  QUANT,
   DUST_CHECK_INTERVAL_S,
   HIDDEN_FRAME_HZ,
   DUST_MESSAGE_SLICE_MAX_BYTES,
@@ -47,15 +49,23 @@ import {
   inputPitchToRadians,
   pitchToCode,
   yawToCode,
+  packQuat,
+  steerToCode6,
+  steerToCode8,
+  speedToCode,
+  type PackedQuat,
 } from "@moon-cleanup/protocol";
 import type { GameData } from "@moon-cleanup/game-data";
 import {
   MOVE_GROUNDED,
   MoonRoomSim,
-  SIM_CHECKPOINT_META_VERSION,
   SIM_CHECKPOINT_PLAYERS_VERSION,
   atan2Det,
   headingBasis,
+  vehicleBasis,
+  hopperLevel4,
+  VEHICLE_ENTITY_ID_BASE,
+  type VehicleState,
   type AvatarState,
   type SimRestoreResult,
   type SimWorld,
@@ -64,6 +74,9 @@ import type { WorldDustLedger } from "@moon-cleanup/world";
 import { WS_BULK_SEND_CEILING_BYTES, WS_SEND_OVERHEAD_BYTES } from "../limits";
 import { ConsumeKind, InputAccept, InputSequencer } from "./input-sequencer";
 import { createShiftLedger } from "./shift-ledger";
+import { applyOnlineIntent, type OnlineIntentOutcome, type OnlineSimIntent } from "./shift-intents";
+import { encodeShiftExtras, restoreShiftExtras, type ShiftExtrasRestoreResult } from "./shift-extras";
+import type { ShiftSimExtras } from "./shift-persistence";
 import {
   DUST_STREAM_BYTES_PER_S,
   DUST_STREAM_HYSTERESIS_M,
@@ -74,6 +87,9 @@ import {
 import { TokenBucket } from "./token-bucket";
 
 const ENTITY_KIND_AVATAR = 0;
+const ENTITY_KIND_VEHICLE = 1;
+/** Vehicle slot-table slots start after the avatar slots (slot = base + store index). */
+const VEHICLE_SLOT_BASE = MAX_PLAYERS_PER_ROOM;
 const REC_DELTA = 1;
 /** Strokes accepted between two frame ticks (<= 1 per actor per tick, F ticks per frame, plus headroom). */
 const STROKES_PER_FRAME_MAX = MAX_PLAYERS_PER_ROOM * 8;
@@ -251,6 +267,9 @@ export class ShiftCore {
   private readonly self = createSelfState();
   private readonly ent = createEntityState();
   private readonly basis = new Float64Array(9);
+  private readonly vbasis = new Float64Array(9);
+  private readonly vquat = new Float64Array(4);
+  private readonly vpacked: PackedQuat = { index: 3, a: 0, b: 0, c: 0 };
   private readonly batch = new InputBatch();
   /** Decode scratch: the Colyseus body has no type byte, the codec wants it, so copy into exact-length arrays. */
   private readonly in1 = new Uint8Array(1 + 1 + 10);
@@ -260,7 +279,22 @@ export class ShiftCore {
   private readonly strokePos = new Float64Array(STROKES_PER_FRAME_MAX * 3);
   /** Per-client filtered copy of `strokes`. */
   private readonly strokeScratch = new StrokeChainBuffer(STROKES_PER_FRAME_MAX, 1);
-  private readonly intentQueue: { seat: number; intent: ControlIntent; reply?: (r: IntentResult) => void }[] = [];
+  private readonly intentQueue: (
+    | {
+        seat: number;
+        intent: ControlIntent;
+        reply?: (r: IntentResult) => void;
+        online?: undefined;
+        outcome?: undefined;
+      }
+    | {
+        seat: number;
+        online: OnlineSimIntent;
+        outcome?: (o: OnlineIntentOutcome) => void;
+        intent?: undefined;
+        reply?: undefined;
+      }
+  )[] = [];
   private readonly pendingEvents: WireSimEvent[] = [];
   private readonly eventBatch: WireSimEvent[] = [];
   private readonly framesHidden: number;
@@ -339,7 +373,8 @@ export class ShiftCore {
    * levels, Roosts). Event time only (a checkpoint write): it allocates; never call it on the tick path.
    */
   captureSharedMeta(): { version: number; bytes: Uint8Array } {
-    return { version: SIM_CHECKPOINT_META_VERSION, bytes: this.sim.captureCheckpoint().meta };
+    const ck = this.sim.captureCheckpoint();
+    return { version: ck.metaVersion, bytes: ck.meta };
   }
 
   /**
@@ -355,6 +390,23 @@ export class ShiftCore {
       playersVersion: SIM_CHECKPOINT_PLAYERS_VERSION,
       players: Uint8Array.of(0, this.sim.config.tools.length),
     });
+  }
+
+  /**
+   * The server extras section: social state (Incident Reports, Cleanup Orders, nextReportId) and meta-ending state
+   * (ending / Showcase flags, Beacon Run bests), which the META section has no slot for. Event time only (allocates).
+   */
+  captureSharedExtras(): ShiftSimExtras {
+    return encodeShiftExtras({ social: this.sim.captureSocialState(), ending: this.sim.captureMetaEndingState() });
+  }
+
+  /**
+   * Restores an extras section stored by `captureSharedExtras`, after `restoreSharedMeta` and before anyone is seated.
+   * Untrusted bytes: the sim validates each half and a refused half changes nothing. Throws once a seat is taken.
+   */
+  restoreSharedExtras(extras: ShiftSimExtras): ShiftExtrasRestoreResult {
+    if (this.activeSeats > 0) throw new Error("restoreSharedExtras: only before the first seat");
+    return restoreShiftExtras(extras, this.sim);
   }
 
   // ---- seats ------------------------------------------------------------------------------------------------------
@@ -516,6 +568,23 @@ export class ShiftCore {
     this.intentQueue.push(reply === undefined ? { seat: slot, intent } : { seat: slot, intent, reply });
   }
 
+  /**
+   * Queues a parsed sim-local intent (vehicle, robot, travel, logistics, production, social, ending / Beacon Run, Locker;
+   * ./shift-intents). Same queue and arrival order as `queueIntent`; `outcome` gets the sim's own result (`code` null =
+   * accepted) at the tick it is applied.
+   */
+  queueSimIntent(slot: number, online: OnlineSimIntent, outcome?: (o: OnlineIntentOutcome) => void): void {
+    if (this.seats[slot]?.active !== true) return;
+    this.counters.intentsQueued++;
+    this.intentQueue.push(outcome === undefined ? { seat: slot, online } : { seat: slot, online, outcome });
+  }
+
+  /** Next Requisition tracker of `slot` (host call between ticks, like an intent; null stops tracking). */
+  setTrackedRequisition(slot: number, itemId: string | null): void {
+    if (this.seats[slot]?.active !== true) return;
+    this.sim.setTrackedRequisition(slot, itemId);
+  }
+
   // ---- tick ---------------------------------------------------------------------------------------------------------
 
   /** True when the tick that just ran was a frame tick. */
@@ -544,6 +613,10 @@ export class ShiftCore {
     // 2 Control intents, arrival order.
     if (this.intentQueue.length > 0) {
       for (const q of this.intentQueue) {
+        if (q.online !== undefined) {
+          q.outcome?.(applyOnlineIntent(sim, q.seat, q.online));
+          continue;
+        }
         const result = sim.applyIntent(q.seat, q.intent);
         q.reply?.(result);
       }
@@ -997,6 +1070,10 @@ export class ShiftCore {
     s.vz = a.vz;
     s.yawCode = this.bodyYawCode(a);
     s.cellGrams = t.cellGrams[t.toolCode] ?? 0;
+    // Seated driver: the Self vehicle block (exact reconcile of the client's Trundle prediction).
+    const dvi = a.active ? (sim.vehicles.driving[slot] ?? -1) : -1;
+    const dv = dvi >= 0 ? sim.vehicles.store.vehicles[dvi] : undefined;
+    if (dv !== undefined && dv.active) this.fillVehicleBlock(dv, s);
     if (!w.writeSelf(s)) return w.finish();
     if (seat.hidden && !keyframe) return this.finishFrame(seat);
     // SlotChanges (wire order), then entities. Slot = actor slot (avatars only in the MVP room).
@@ -1014,6 +1091,34 @@ export class ShiftCore {
       if (keyframe || (this.frameIndex + o) % kfEvery === 0) table.needsFull[o] = 1;
       this.fillEntity(o);
       if (!w.writeEntity(table, this.ent)) table.needsFull[o] = 1; // spilled: FULL next frame
+    }
+    // Vehicles out (slots after the avatars): within interest range; the own driven vehicle rides the Self block.
+    const vs = sim.vehicles.store.vehicles;
+    const vlimit = Math.min(ENTITY_INTEREST_MAX_M, 2 * this.visPerSide + INTEREST_MARGIN_M);
+    const driving = sim.vehicles.driving[slot] ?? -1;
+    for (let i = 0; i < vs.length; i++) {
+      const vslot = VEHICLE_SLOT_BASE + i;
+      if (vslot > 254) break;
+      const v = vs[i]!;
+      let want = v.active && i !== driving;
+      if (want) {
+        const dx = v.px - a.px;
+        const dy = v.py - a.py;
+        const dz = v.pz - a.pz;
+        const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        want = d <= (table.kind[vslot] === ENTITY_KIND_VEHICLE ? vlimit + ENTITY_INTEREST_HYSTERESIS_M : vlimit);
+      }
+      const assigned = table.kind[vslot] !== -1;
+      if (want && !assigned) w.slotAssign(table, vslot, VEHICLE_ENTITY_ID_BASE + i, ENTITY_KIND_VEHICLE);
+      else if (!want && assigned) w.slotRelease(table, vslot);
+    }
+    for (let i = 0; i < vs.length; i++) {
+      const vslot = VEHICLE_SLOT_BASE + i;
+      if (vslot > 254) break;
+      if (table.kind[vslot] !== ENTITY_KIND_VEHICLE) continue;
+      if (keyframe || (this.frameIndex + vslot) % kfEvery === 0) table.needsFull[vslot] = 1;
+      this.fillVehicleEntity(vslot, vs[i]!);
+      if (!w.writeEntity(table, this.ent)) table.needsFull[vslot] = 1;
     }
     // DustStrokes: own echoes always; others inside the dust radius + margin.
     const src = this.strokes;
@@ -1086,5 +1191,98 @@ export class ShiftCore {
           : ACTION.none;
     e.toolIndex = t.toolCode;
     e.flags = t.inContact ? 1 << AVATAR_FLAG_BIT.cleaning : 0;
+  }
+
+  /** Vehicle block of the Self (same chassis frame and velocity as RoomVehicles.components). Allocation-free. */
+  private fillVehicleBlock(v: Readonly<VehicleState>, s: ReturnType<typeof createSelfState>): void {
+    const b = this.vbasis;
+    vehicleBasis(v as VehicleState, b);
+    s.moveState = FRAME_SELF_DRIVER_MOVE_STATE;
+    s.vpx = v.px;
+    s.vpy = v.py;
+    s.vpz = v.pz;
+    const q = this.vquat;
+    quatFromAxes(b[6]!, b[7]!, b[8]!, b[0]!, b[1]!, b[2]!, -b[3]!, -b[4]!, -b[5]!, q);
+    const pk = packQuat(q[0]!, q[1]!, q[2]!, q[3]!, QUANT.vehicleOrientationOwn.componentBits, this.vpacked);
+    s.orientIndex = pk.index;
+    s.orientA = pk.a;
+    s.orientB = pk.b;
+    s.orientC = pk.c;
+    s.lvx = b[3]! * v.speed + b[6]! * v.latSpeed + b[0]! * v.vr;
+    s.lvy = b[4]! * v.speed + b[7]! * v.latSpeed + b[1]! * v.vr;
+    s.lvz = b[5]! * v.speed + b[8]! * v.latSpeed + b[2]! * v.vr;
+    s.avx = 0;
+    s.avy = 0;
+    s.avz = 0;
+    s.steer = steerToCode8(v.steer);
+    s.gear = v.gear;
+    s.boost = v.boosting;
+    s.lights = v.lights;
+  }
+
+  /** Vehicle entity record (others' precision). Allocation-free. */
+  private fillVehicleEntity(slot: number, v: Readonly<VehicleState>): void {
+    const b = this.vbasis;
+    vehicleBasis(v as VehicleState, b);
+    const e = this.ent;
+    e.slot = slot;
+    e.rec = REC_DELTA;
+    e.kind = ENTITY_KIND_VEHICLE;
+    e.px = v.px;
+    e.py = v.py;
+    e.pz = v.pz;
+    const q = this.vquat;
+    quatFromAxes(b[6]!, b[7]!, b[8]!, b[0]!, b[1]!, b[2]!, -b[3]!, -b[4]!, -b[5]!, q);
+    const pk = packQuat(q[0]!, q[1]!, q[2]!, q[3]!, QUANT.vehicleOrientation.componentBits, this.vpacked);
+    e.orientIndex = pk.index;
+    e.orientA = pk.a;
+    e.orientB = pk.b;
+    e.orientC = pk.c;
+    e.steerCode = steerToCode6(v.steer);
+    e.speedCode = speedToCode(Math.abs(v.speed));
+    e.driverSlot = v.driverSlot >= 0 ? v.driverSlot : 255;
+    e.flags =
+      (v.lights ? 1 : 0) | (v.boosting ? 2 : 0) | (v.intakeDown ? 4 : 0) | (hopperLevel4(v as VehicleState) << 3);
+  }
+}
+
+/** Unit quaternion (x, y, z, w into `out`) of the rotation whose columns are the body axes (same math as the sim snapshot). */
+function quatFromAxes(
+  xx: number,
+  xy: number,
+  xz: number,
+  yx: number,
+  yy: number,
+  yz: number,
+  zx: number,
+  zy: number,
+  zz: number,
+  out: Float64Array,
+): void {
+  const tr = xx + yy + zz;
+  if (tr > 0) {
+    const s = Math.sqrt(tr + 1) * 2;
+    out[3] = 0.25 * s;
+    out[0] = (yz - zy) / s;
+    out[1] = (zx - xz) / s;
+    out[2] = (xy - yx) / s;
+  } else if (xx > yy && xx > zz) {
+    const s = Math.sqrt(1 + xx - yy - zz) * 2;
+    out[3] = (yz - zy) / s;
+    out[0] = 0.25 * s;
+    out[1] = (yx + xy) / s;
+    out[2] = (zx + xz) / s;
+  } else if (yy > zz) {
+    const s = Math.sqrt(1 + yy - xx - zz) * 2;
+    out[3] = (zx - xz) / s;
+    out[0] = (yx + xy) / s;
+    out[1] = 0.25 * s;
+    out[2] = (zy + yz) / s;
+  } else {
+    const s = Math.sqrt(1 + zz - xx - yy) * 2;
+    out[3] = (xy - yx) / s;
+    out[0] = (zx + xz) / s;
+    out[1] = (zy + yz) / s;
+    out[2] = 0.25 * s;
   }
 }

@@ -23,15 +23,18 @@ minimumReleaseAgeExclude:
 # declares it AGAIN as a sub-dependency (v20.52.0), which pnpm 11 rejects (ERR_PNPM_EXOTIC_SUBDEP) while
 # blockExoticSubdeps is true (the default; kept on, there is no per-package allowlist). Removing the transitive
 # edge with the scoped "-" override leaves exactly one uWebSockets.js: the directly pinned one, which pnpm's
-# default hoisting still exposes to the transport. See docs/agent-reports/M0-W0-T02-devops-engineer.md.
+# default hoisting still exposes to the transport.
 overrides:
   "@colyseus/uwebsockets-transport>uWebSockets.js": "-"
+  # Security advisories (moderate, build-tool paths): lift only the vulnerable ranges; other versions untouched.
+  "minimatch@>=7.0.0 <11.0.1": "11.0.8"
+  "glob@>=9.0.0 <14.0.2": "14.0.4"
+  "esbuild@<=0.24.2": "0.25.12"
 
 # Dependency lifecycle scripts: pnpm 11 blocks them by default and fails the install (ERR_PNPM_IGNORED_BUILDS)
 # until every package with a script is reviewed. M0-W0-T02 reviewed none: the packages below are recorded as
 # explicitly NOT built (false) so that no third-party script runs. The designated devops writer reviews a script
-# when a task needs it and asks Cee only for a genuine trust decision before flipping it to true (`pnpm approve-builds`); what each script does is listed in
-# docs/agent-reports/M0-W0-T02-devops-engineer.md.
+# when a task needs it and asks Cee only for a genuine trust decision before flipping it to true (`pnpm approve-builds`).
 allowBuilds:
   esbuild: false
   msgpackr-extract: false

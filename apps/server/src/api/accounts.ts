@@ -15,6 +15,7 @@ import {
   DisplayNameSchema,
   GuestCreateRequestSchema,
   LogoutRequestSchema,
+  ProfileMetaSchema,
   ProfilePatchRequestSchema,
   RESERVED_DISPLAY_NAMES,
   RecoverRequestSchema,
@@ -194,6 +195,10 @@ export function createAccountRoutes(ctx: ApiContext): HttpRouteDef[] {
       lifetimePlotsPolished: p.lifetimePlotsPolished,
       cosmeticsOwned: [...p.cosmeticsOwned],
       equippedCosmetics: { ...p.equippedCosmetics },
+      // Custom-progression meta (additive, optional): only a stored document that parses is exposed.
+      ...(p.meta === undefined || !ProfileMetaSchema.safeParse(p.meta).success
+        ? {}
+        : { meta: ProfileMetaSchema.parse(p.meta) }),
       version: p.version,
     }) as Profile;
 

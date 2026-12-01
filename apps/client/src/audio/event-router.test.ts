@@ -1,11 +1,12 @@
-import { AUDIO_EVENT_CUES, AUDIO_EVENT_CUES_V1_1, type AudioCueId, type EventMap } from "@moon-cleanup/shared";
+import { AUDIO_EVENT_CUES, AUDIO_EVENT_CUES_V1_1, type EventMap } from "@moon-cleanup/shared";
 import { describe, expect, it } from "vitest";
 import { createEventBus } from "../app/event-bus";
 import { BIG_SALE_LM, EventRouter, SWEEP_IDLE_S, type AudioActions } from "./event-router";
+import type { CueKey } from "./cue-registry";
 import type { CuePlayParams, LoopHandle, PlayOptions } from "./player";
 
 interface Call {
-  readonly id: AudioCueId;
+  readonly id: CueKey;
   readonly params: CuePlayParams;
   readonly opts: PlayOptions | undefined;
 }

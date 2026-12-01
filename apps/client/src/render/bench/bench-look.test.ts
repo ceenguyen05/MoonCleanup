@@ -141,7 +141,7 @@ describe("visuals look: star layer and Low anti-aliasing", () => {
       look.dispose();
       return passes;
     };
-    expect(build("")).toEqual(["fxaa"]);
+    expect(build("")).toEqual(["fxaa", "sharpen"]);
     expect(build("?aa=none")).toEqual([]);
   });
 });

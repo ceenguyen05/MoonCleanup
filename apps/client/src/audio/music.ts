@@ -13,15 +13,14 @@ import {
   DAY_TIMING,
   NIGHT_TIMING,
   PAD_SAMPLES,
+  SET_LAYERS,
   finishPad,
   renderLayer,
   renderPadRange,
-  type LayerTiming,
   type MusicLayer,
 } from "./music-recipes";
 
 export const PAD_SLICE = 1024;
-const LAYERS: readonly MusicLayer[] = ["pulse", "melody"];
 export const PULSE_IDLE_S = 8;
 export const CROSSFADE_S = 4.8; // two bars at 100 BPM
 const OLD_SET_LINGER_S = CROSSFADE_S + 0.5;
@@ -37,19 +36,18 @@ const BAR_S: Readonly<Record<MusicSet, number>> = {
   hold: 2.4,
 };
 
-function timingOf(set: MusicSet): LayerTiming | null {
-  return set === "day" ? DAY_TIMING : set === "night" ? NIGHT_TIMING : null;
-}
-
 interface Playing {
   readonly set: MusicSet;
   readonly startTime: number;
   readonly out: AGain;
-  readonly pulseGain: AGain | null;
-  readonly melodyGain: AGain | null;
+  /** Per-layer gain nodes (only the layers this set carries). */
+  readonly gains: Partial<Record<MusicLayer, AGain>>;
   readonly sources: ASource[];
   endAt: number;
 }
+
+/** Stem layers whose level is set from outside (the mood controller); pulse and melody have their own rules. */
+const STEM_LAYERS: readonly MusicLayer[] = ["drive", "review"];
 
 export class MusicDirector {
   private readonly pads = new Map<MusicSet, Float32Array>();
@@ -64,14 +62,34 @@ export class MusicDirector {
   private activeUntilS = 0;
   private melodyOn = false;
   private pulseTarget = 0;
+  private pulseSuppressed = false;
+  private readonly stemWanted: Record<"drive" | "review", number> = { drive: 0, review: 0 };
+  private readonly stemApplied: Record<"drive" | "review", number> = { drive: -1, review: -1 };
   private enabled = true;
+  /** Overall level multiplier (the radio lowers it while a station plays). */
+  private level = 1;
 
   constructor(
     private readonly ctx: AContext,
     private readonly dest: AGain,
     /** Off-thread layer renderer; returns false when unavailable (layers then render here, one per tick). */
     private readonly requestLayer: ((set: MusicSet, layer: MusicLayer) => boolean) | null = null,
+    /** Off-thread pad renderer; false when unavailable (the pad then renders here in PAD_SLICE slices). */
+    private readonly requestPad: ((set: MusicSet) => boolean) | null = null,
+    /** True while the off-thread renderer is alive (a pending pad falls back to slices once it is gone). */
+    private readonly offThread: (() => boolean) | null = null,
   ) {}
+
+  private readonly padPending = new Set<MusicSet>();
+
+  /** A finished pad rendered by the worker arrives (identical to the sliced result). */
+  acceptPad(set: MusicSet, pcm: Float32Array): void {
+    this.padPending.delete(set);
+    if (this.padProgress.get(set) !== undefined && this.padReady(set)) return;
+    if (pcm.length !== PAD_SAMPLES) return;
+    this.pads.set(set, pcm);
+    this.padProgress.set(set, PAD_SAMPLES);
+  }
 
   /** A layer rendered by the worker arrives. */
   acceptLayer(set: MusicSet, layer: MusicLayer, pcm: Float32Array): void {
@@ -124,7 +142,39 @@ export class MusicDirector {
 
   setEnabled(on: boolean): void {
     this.enabled = on;
-    if (this.current !== null) this.current.out.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.2);
+    this.applyLevel(0.2);
+  }
+
+  /** Scales the whole adaptive bed (0..1) with a smooth ramp; used to step aside for the radio. */
+  setLevel(level: number, tcS = 0.5): void {
+    this.level = Math.max(0, Math.min(1, level));
+    this.applyLevel(tcS);
+  }
+
+  private applyLevel(tcS: number): void {
+    if (this.current === null) return;
+    const g = this.current.out.gain;
+    g.cancelScheduledValues(this.ctx.currentTime);
+    g.setTargetAtTime(this.enabled ? this.level : 0, this.ctx.currentTime, tcS);
+  }
+
+  /** The pulse layer is held down (convoy: the drive stem carries the rhythm). */
+  setPulseSuppressed(on: boolean): void {
+    this.pulseSuppressed = on;
+  }
+
+  /** Level 0..1 of an externally driven stem (drive, review); applied on the next tick. */
+  setStem(layer: "drive" | "review", level: number): void {
+    this.stemWanted[layer] = level;
+  }
+
+  /** Context time of the next boundary of `bars` bars of the playing set (for scheduling things phase-aligned). */
+  nextBoundary(bars: number): number {
+    const cur = this.current;
+    const t = this.ctx.currentTime;
+    if (cur === null) return t;
+    const grid = BAR_S[cur.set] * bars;
+    return cur.startTime + Math.ceil((t - cur.startTime) / grid) * grid;
   }
 
   /** Cleaning is happening now (stroke contact): raises the pulse layer. */
@@ -137,12 +187,13 @@ export class MusicDirector {
     if (on === this.melodyOn) return;
     this.melodyOn = on;
     const cur = this.current;
-    if (cur?.melodyGain == null) return;
+    const melodyGain = cur?.gains.melody;
+    if (cur === null || melodyGain === undefined) return;
     const bar = BAR_S[cur.set];
     const t = this.ctx.currentTime;
     const grid = bar * 4;
     const at = cur.startTime + Math.ceil((t - cur.startTime) / grid) * grid;
-    const g = cur.melodyGain.gain;
+    const g = melodyGain.gain;
     g.cancelScheduledValues(t);
     g.setValueAtTime(on ? 0 : 1, Math.max(t, at - 0.001));
     g.linearRampToValueAtTime(on ? 1 : 0, Math.max(t, at) + bar);
@@ -157,11 +208,26 @@ export class MusicDirector {
       this.begin(set);
     }
     const cur = this.current;
-    if (cur?.pulseGain != null) {
-      const target = nowS < this.activeUntilS ? 1 : 0;
+    const pulseGain = cur?.gains.pulse;
+    if (pulseGain !== undefined) {
+      const target = nowS < this.activeUntilS && !this.pulseSuppressed ? 1 : 0;
       if (target !== this.pulseTarget) {
         this.pulseTarget = target;
-        cur.pulseGain.gain.setTargetAtTime(target, this.ctx.currentTime, target === 1 ? 2.4 : 1.6);
+        pulseGain.gain.setTargetAtTime(target, this.ctx.currentTime, target === 1 ? 2.4 : 1.6);
+      }
+    }
+    if (cur !== null) {
+      for (let i = 0; i < STEM_LAYERS.length; i++) {
+        const layer = STEM_LAYERS[i] as "drive" | "review";
+        const g = cur.gains[layer];
+        if (g === undefined || this.stemApplied[layer] === this.stemWanted[layer]) continue;
+        this.stemApplied[layer] = this.stemWanted[layer];
+        // Quantise stem entrances/exits to the next bar so they land on the groove; ~1 bar fade.
+        const bar = BAR_S[cur.set];
+        const at = this.nextBoundary(1);
+        g.gain.cancelScheduledValues(this.ctx.currentTime);
+        g.gain.setValueAtTime(g.gain.value, Math.max(this.ctx.currentTime, at - 0.001));
+        g.gain.linearRampToValueAtTime(this.stemWanted[layer], Math.max(this.ctx.currentTime, at) + bar);
       }
     }
     const now = this.ctx.currentTime;
@@ -210,6 +276,15 @@ export class MusicDirector {
   private renderSetSlice(set: MusicSet): boolean {
     const done = this.padProgress.get(set) ?? 0;
     if (done >= PAD_SAMPLES) return false;
+    if (this.requestPad !== null && done === 0) {
+      if (this.padPending.has(set)) {
+        if (this.offThread === null || this.offThread()) return false; // worker still on it
+        this.padPending.delete(set); // worker died: render here
+      } else if (this.requestPad(set)) {
+        this.padPending.add(set);
+        return false;
+      }
+    }
     const pad = this.pads.get(set);
     if (pad === undefined) return false;
     const to = Math.min(PAD_SAMPLES, done + PAD_SLICE);
@@ -224,9 +299,8 @@ export class MusicDirector {
    * asynchronously; without one a single layer is rendered per call so no tick pays for both.
    */
   private layersReady(set: MusicSet): boolean {
-    if (timingOf(set) === null) return true;
     let ready = true;
-    for (const which of LAYERS) {
+    for (const which of SET_LAYERS[set]) {
       const key = `${set}/${which}`;
       if (this.layerBuffers.has(key) || this.layerEmpty.has(key)) continue;
       ready = false;
@@ -279,28 +353,22 @@ export class MusicDirector {
     const pad = this.pads.get(set);
     if (pad !== undefined) addLoop(pad, out);
 
-    let pulseGain: AGain | null = null;
-    let melodyGain: AGain | null = null;
-    if (timingOf(set) !== null) {
-      const pulse = this.layer(set, "pulse");
-      const melody = this.layer(set, "melody");
-      if (pulse !== null) {
-        pulseGain = this.ctx.createGain();
-        pulseGain.gain.value = 0;
-        pulseGain.connect(out);
-        addLoop(pulse, pulseGain);
-      }
-      if (melody !== null) {
-        melodyGain = this.ctx.createGain();
-        melodyGain.gain.value = this.melodyOn ? 1 : 0;
-        melodyGain.connect(out);
-        addLoop(melody, melodyGain);
-      }
+    const gains: Partial<Record<MusicLayer, AGain>> = {};
+    for (const which of SET_LAYERS[set]) {
+      const pcm = this.layer(set, which);
+      if (pcm === null) continue;
+      const g = this.ctx.createGain();
+      g.gain.value = (which === "melody" && this.melodyOn) || which === "air" ? 1 : 0; // air stems ride the set crossfade
+      g.connect(out);
+      addLoop(pcm, g);
+      gains[which] = g;
     }
     // Equal-ish crossfade: new set fades in from its start time, old one fades out over the same span.
     out.gain.setValueAtTime(0, startTime);
-    out.gain.linearRampToValueAtTime(this.enabled ? 1 : 0, startTime + (prev === null ? 2 : CROSSFADE_S));
+    out.gain.linearRampToValueAtTime(this.enabled ? this.level : 0, startTime + (prev === null ? 2 : CROSSFADE_S));
     this.pulseTarget = 0;
+    this.stemApplied.drive = -1;
+    this.stemApplied.review = -1;
     if (prev !== null) {
       prev.out.gain.cancelScheduledValues(startTime);
       prev.out.gain.setValueAtTime(prev.out.gain.value, startTime);
@@ -308,7 +376,7 @@ export class MusicDirector {
       prev.endAt = startTime + OLD_SET_LINGER_S;
       this.retiring.push(prev);
     }
-    this.current = { set, startTime, out, pulseGain, melodyGain, sources, endAt: Infinity };
+    this.current = { set, startTime, out, gains, sources, endAt: Infinity };
   }
 
   private teardown(p: Playing): void {
@@ -316,8 +384,7 @@ export class MusicDirector {
       s.stop();
       s.disconnect();
     }
-    p.pulseGain?.disconnect();
-    p.melodyGain?.disconnect();
+    for (const g of Object.values(p.gains)) g?.disconnect();
     p.out.disconnect();
   }
 }

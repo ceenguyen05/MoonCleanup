@@ -4,10 +4,10 @@
 // PROTOCOL_VERSION change: `vector-version.test.ts` pins a hash of every golden vector per PROTOCOL_VERSION, so a
 // silent wire change fails CI until the version is bumped and the new hash is recorded.
 //
-// Shared with terrain-dust-engineer (stroke chain, robot intent and plot delta records).
+// Shared with terrain (stroke chain, robot intent and plot delta records).
 
 /** PROTOCOL_VERSION these vectors belong to (asserted equal to the shared constant in the test). */
-export const FRAME_SECTION_VECTORS_VERSION = 1;
+export const FRAME_SECTION_VECTORS_VERSION = 4;
 
 export const FRAME_DUST_SECTIONS_VECTOR = {
   /**

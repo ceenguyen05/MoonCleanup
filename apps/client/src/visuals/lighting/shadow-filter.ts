@@ -21,11 +21,14 @@
 
 import {
   Fn,
+  If,
   add,
   clamp,
   dot,
   float,
   floor,
+  max,
+  min,
   mix,
   normalWorldGeometry,
   reference,
@@ -235,13 +238,35 @@ const makePcf5 = (receiverAware: boolean): ShadowFilterFn =>
     const rows: TslNode[] = [o0.y, o1.y, o2.y].map((oy) => tapAt(baseUv.y.add(oy), lookupY, scaleY));
     const wx: TslNode[] = [w0.x, seven, w2.x];
     const wy: TslNode[] = [w0.y, seven, w2.y];
-    const taps: TslNode[] = [];
-    for (let j = 0; j < 3; j++) {
-      for (let i = 0; i < 3; i++) {
-        taps.push(compareAt(inputs, vec2(columns[i], rows[j])).mul(wx[i].mul(wy[j])));
-      }
-    }
-    return (add as (...nodes: TslNode[]) => TslNode)(...taps).mul(1 / 144);
+    // Early out (perf pass 2026-11-20, UHD 620 Low: the far kernel was ~0.6 ms of the ground): the four corner taps and the
+    // centre tap first; where all five agree (fully lit or fully shadowed, most of the screen) that is the result, and
+    // only penumbra pixels run the other four taps. The corners and the centre cover every line through the 6x6 texel
+    // footprint, so only a caster smaller than ~2 texels sitting in an edge-middle block can be missed.
+    const cmp = (i: number, j: number): TslNode => compareAt(inputs, vec2(columns[i], rows[j])).toVar();
+    const c00 = cmp(0, 0);
+    const c20 = cmp(2, 0);
+    const c02 = cmp(0, 2);
+    const c22 = cmp(2, 2);
+    const c11 = cmp(1, 1);
+    const lo: TslNode = min(min(min(c00, c20), min(c02, c22)), c11);
+    const hi: TslNode = max(max(max(c00, c20), max(c02, c22)), c11);
+    const result: TslNode = c11.toVar();
+    If(hi.sub(lo).greaterThan(1e-3), () => {
+      const w = (i: number, j: number): TslNode => wx[i].mul(wy[j]);
+      const sum: TslNode = (add as (...nodes: TslNode[]) => TslNode)(
+        c00.mul(w(0, 0)),
+        c20.mul(w(2, 0)),
+        c02.mul(w(0, 2)),
+        c22.mul(w(2, 2)),
+        c11.mul(w(1, 1)),
+        compareAt(inputs, vec2(columns[1], rows[0])).mul(w(1, 0)),
+        compareAt(inputs, vec2(columns[0], rows[1])).mul(w(0, 1)),
+        compareAt(inputs, vec2(columns[2], rows[1])).mul(w(2, 1)),
+        compareAt(inputs, vec2(columns[1], rows[2])).mul(w(1, 2)),
+      );
+      result.assign(sum.mul(1 / 144));
+    });
+    return result;
   }) as unknown as ShadowFilterFn;
 
 const hardFilter = Fn((raw: RawInputs) => {

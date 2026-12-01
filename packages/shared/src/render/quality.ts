@@ -99,8 +99,11 @@ export const PostQualitySchema = z.object({
   }),
   /** Bloom chain. */
   bloom: z.object({
-    /** Resolution of the first bloom level relative to the render resolution. */
-    resolution: z.enum(["quarter", "half"]),
+    /**
+     * Resolution of the first bloom level relative to the render resolution; `off` = no bloom passes at all (Low, owner
+     * 2026-11-20: about 2 ms GPU on UHD 620 class GPUs).
+     */
+    resolution: z.enum(["off", "quarter", "half"]),
     /** Number of mip levels. */
     mips: z.int().min(1).max(8),
   }),
@@ -303,7 +306,9 @@ export const QUALITY_PRESETS = {
   low: {
     preset: "low",
     dprCap: 1.0,
-    dynres: { targetFps: 30, gpuBudgetMs: 28, scaleMin: 0.5, scaleMax: 0.75 },
+    // Render scale ranges raised 2026-11-20 (owner: the image read soft; Low was 0.50-0.75, Medium 0.75-0.85, High
+    // 0.75-1.00). rendering-pipeline.md section 14.1 still lists the old ranges: docs follow-up for the contracts owner.
+    dynres: { targetFps: 30, gpuBudgetMs: 28, scaleMin: 0.75, scaleMax: 1.0 },
     shadows: {
       cascades: 2,
       cascadeSizePx: 1024,
@@ -321,7 +326,8 @@ export const QUALITY_PRESETS = {
       sharpen: 0.3,
       depthNormalPrepass: false,
       ao: { resolution: "half", samples: 8, radiusM: 1.0, cavityTerm: true, denoise: false },
-      bloom: { resolution: "quarter", mips: 3 },
+      // Bloom off at Low (owner 2026-11-20); Medium, High and Ultra keep it.
+      bloom: { resolution: "off", mips: 3 },
       toneMapping: "agx",
       exposureSource: "mip-chain",
     },
@@ -359,7 +365,7 @@ export const QUALITY_PRESETS = {
   medium: {
     preset: "medium",
     dprCap: 1.0,
-    dynres: { targetFps: 30, gpuBudgetMs: 28, scaleMin: 0.75, scaleMax: 0.85 },
+    dynres: { targetFps: 30, gpuBudgetMs: 28, scaleMin: 0.75, scaleMax: 1.0 },
     shadows: {
       cascades: 3,
       cascadeSizePx: 1024,
@@ -415,7 +421,7 @@ export const QUALITY_PRESETS = {
   high: {
     preset: "high",
     dprCap: 1.5,
-    dynres: { targetFps: 60, gpuBudgetMs: 14, scaleMin: 0.75, scaleMax: 1.0 },
+    dynres: { targetFps: 60, gpuBudgetMs: 14, scaleMin: 0.85, scaleMax: 1.0 },
     shadows: {
       cascades: 3,
       cascadeSizePx: 2048,

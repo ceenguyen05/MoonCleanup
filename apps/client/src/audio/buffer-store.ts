@@ -2,9 +2,10 @@
 // kept. Rendering is deterministic (seeded per cue and variant). `prewarm` renders the not-yet-cached buffers one per
 // scheduler tick so the cost is spread out instead of landing on the first play.
 
-import { AUDIO_CUE_IDS, type AudioCueId, type MusicSet } from "@moon-cleanup/shared";
+import { AUDIO_CUE_IDS, type MusicSet } from "@moon-cleanup/shared";
 import { hashString, mulberry32 } from "./dsp";
-import { CUE_RECIPES } from "./recipes";
+import { cueRecipe, type CueKey } from "./cue-registry";
+import { CLIENT_CUE_IDS } from "./cues-client";
 import type { ABuffer, AContext } from "./webaudio-types";
 
 export interface BufferEntry {
@@ -13,7 +14,7 @@ export interface BufferEntry {
 }
 
 /** Cues the music director renders itself (long, chunked); the store never renders them. */
-const MUSIC_BED_CUES: ReadonlySet<AudioCueId> = new Set<AudioCueId>([
+const MUSIC_BED_CUES: ReadonlySet<CueKey> = new Set<CueKey>([
   "music.day",
   "music.bridge",
   "music.night",
@@ -22,7 +23,7 @@ const MUSIC_BED_CUES: ReadonlySet<AudioCueId> = new Set<AudioCueId>([
 ]);
 
 /** Order the prewarm renders in: what the first minute of play needs first. */
-export const PREWARM_ORDER: readonly AudioCueId[] = [
+export const PREWARM_ORDER: readonly CueKey[] = [
   "ui.click",
   "ui.hover",
   "ui.toggle",
@@ -42,14 +43,12 @@ export const PREWARM_ORDER: readonly AudioCueId[] = [
   "ui.purchase",
   "ui.reject",
   ...AUDIO_CUE_IDS,
+  ...CLIENT_CUE_IDS,
 ];
 
 /** Renders one cue variant to PCM. Pure and deterministic; runs on the main thread (fallback) or in the render worker. */
-export function renderCuePcm(
-  id: AudioCueId,
-  variant: number,
-): { pcm: Float32Array; loop: boolean; sampleRate: number } {
-  const recipe = CUE_RECIPES[id];
+export function renderCuePcm(id: CueKey, variant: number): { pcm: Float32Array; loop: boolean; sampleRate: number } {
+  const recipe = cueRecipe(id);
   const v = variant < recipe.variants ? variant : 0;
   return {
     pcm: recipe.render(v, mulberry32(hashString(`${id}#${v}`))),
@@ -58,22 +57,24 @@ export function renderCuePcm(
   };
 }
 
-export type MusicLayerName = "pulse" | "melody";
+export type MusicLayerName = "pulse" | "melody" | "drive" | "review" | "air";
 
 export type RenderRequest =
-  | { readonly kind: "cue"; readonly id: AudioCueId; readonly variant: number }
-  | { readonly kind: "layer"; readonly set: MusicSet; readonly layer: MusicLayerName };
+  | { readonly kind: "cue"; readonly id: CueKey; readonly variant: number }
+  | { readonly kind: "layer"; readonly set: MusicSet; readonly layer: MusicLayerName }
+  | { readonly kind: "pad"; readonly set: MusicSet };
 
 export type RenderReply =
   | {
       readonly kind: "cue";
-      readonly id: AudioCueId;
+      readonly id: CueKey;
       readonly variant: number;
       readonly pcm: Float32Array;
       readonly loop: boolean;
       readonly sampleRate: number;
     }
-  | { readonly kind: "layer"; readonly set: MusicSet; readonly layer: MusicLayerName; readonly pcm: Float32Array };
+  | { readonly kind: "layer"; readonly set: MusicSet; readonly layer: MusicLayerName; readonly pcm: Float32Array }
+  | { readonly kind: "pad"; readonly set: MusicSet; readonly pcm: Float32Array };
 
 /**
  * Off-thread renderer (browser: a module Worker). `request` is fire-and-forget; replies come back through the callback
@@ -94,6 +95,8 @@ export class BufferStore {
   onFallback: (() => void) | null = null;
   /** Receives music layer PCM rendered by the worker (wired to the MusicDirector). */
   onLayer: ((set: MusicSet, layer: MusicLayerName, pcm: Float32Array) => void) | null = null;
+  /** Receives a finished music pad rendered by the worker (wired to the MusicDirector). */
+  onPad: ((set: MusicSet, pcm: Float32Array) => void) | null = null;
   private bytes = 0;
   private cursor = 0;
   private variantCursor = 0;
@@ -106,6 +109,7 @@ export class BufferStore {
     remote?.connect(
       (r) => {
         if (r.kind === "cue") this.accept(r.id, r.variant, r.pcm, r.loop, r.sampleRate);
+        else if (r.kind === "pad") this.onPad?.(r.set, r.pcm);
         else this.onLayer?.(r.set, r.layer, r.pcm);
       },
       () => {
@@ -126,7 +130,7 @@ export class BufferStore {
     return this.remote !== null;
   }
 
-  private accept(id: AudioCueId, variant: number, pcm: Float32Array, loop: boolean, sr: number): void {
+  private accept(id: CueKey, variant: number, pcm: Float32Array, loop: boolean, sr: number): void {
     const key = `${id}#${variant}`;
     this.pending.delete(key);
     if (this.cache.has(key)) return;
@@ -136,10 +140,10 @@ export class BufferStore {
     this.bytes += pcm.length * 4;
   }
 
-  private readonly keys = new Map<AudioCueId, string[]>();
+  private readonly keys = new Map<CueKey, string[]>();
 
   /** Interned `${id}#${v}` key: the per-play lookup allocates no string after the first use of a variant. */
-  private keyOf(id: AudioCueId, v: number): string {
+  private keyOf(id: CueKey, v: number): string {
     let row = this.keys.get(id);
     if (row === undefined) {
       row = [];
@@ -153,8 +157,8 @@ export class BufferStore {
     return k;
   }
 
-  private canonical(id: AudioCueId, variant: number): number {
-    return variant < CUE_RECIPES[id].variants ? variant : 0;
+  private canonical(id: CueKey, variant: number): number {
+    return variant < cueRecipe(id).variants ? variant : 0;
   }
 
   dispose(): void {
@@ -171,7 +175,7 @@ export class BufferStore {
     return this.cache.size;
   }
 
-  has(id: AudioCueId, variant: number): boolean {
+  has(id: CueKey, variant: number): boolean {
     return this.cache.has(this.keyOf(id, this.canonical(id, variant)));
   }
 
@@ -179,7 +183,7 @@ export class BufferStore {
    * Returns the buffer of a cue variant. On a miss with an off-thread renderer it requests the render and returns null
    * (that one play is skipped, nothing blocks the frame); without one it renders now (tests, no-Worker fallback).
    */
-  get(id: AudioCueId, variant: number): BufferEntry | null {
+  get(id: CueKey, variant: number): BufferEntry | null {
     if (MUSIC_BED_CUES.has(id)) return null;
     const v = this.canonical(id, variant);
     const key = this.keyOf(id, v);
@@ -205,7 +209,14 @@ export class BufferStore {
     return true;
   }
 
-  private requestRemote(id: AudioCueId, v: number, key: string): void {
+  /** Asks the worker to render a whole music pad; false when there is no worker (the director slices it itself). */
+  requestPad(set: MusicSet): boolean {
+    if (this.remote === null) return false;
+    this.remote.request({ kind: "pad", set });
+    return true;
+  }
+
+  private requestRemote(id: CueKey, v: number, key: string): void {
     if (this.pending.has(key)) return;
     this.pending.add(key);
     this.remote?.request({ kind: "cue", id, variant: v });
@@ -219,7 +230,7 @@ export class BufferStore {
         this.prewarmQueued = true;
         for (const id of PREWARM_ORDER) {
           if (MUSIC_BED_CUES.has(id)) continue;
-          const n = CUE_RECIPES[id].variants;
+          const n = cueRecipe(id).variants;
           for (let v = 0; v < n; v++) {
             if (id === "dot.chirp" && (v < 3 || v > 17)) continue;
             const key = `${id}#${v}`;
@@ -236,7 +247,7 @@ export class BufferStore {
         this.variantCursor = 0;
         continue;
       }
-      const recipe = CUE_RECIPES[id];
+      const recipe = cueRecipe(id);
       if (this.variantCursor >= recipe.variants) {
         this.cursor++;
         this.variantCursor = 0;

@@ -31,8 +31,23 @@ export interface RoomSimMeta {
   readonly bytes: Uint8Array;
 }
 
-/** Codec bound on a stored sim META section: the sim's own bound (`SIM_CHECKPOINT_META_MAX_BYTES`, checked in tests). */
-export const ROOM_SIM_META_MAX_BYTES = 8192;
+/** Codec bound on a stored sim META section: the sim's own bound (`SIM_CHECKPOINT_META_WIDE_MAX_BYTES`, checked in tests). */
+export const ROOM_SIM_META_MAX_BYTES = 262_144;
+
+/**
+ * Server-owned extras section of a "room-v3" header (flag bit4): the social state (incident reports, cleanup orders,
+ * nextReportId) and the meta-ending state, which have no slot in the sim META section. The db layer stores it opaquely
+ * (the server encodes it and validates it through `MoonRoomSim.restoreSocialState` / `restoreMetaEndingState`).
+ */
+export interface RoomSimExtras {
+  /** Extras layout version written by the server build (1..65535). */
+  readonly version: number;
+  /** Section bytes, 1..ROOM_SIM_EXTRAS_MAX_BYTES. */
+  readonly bytes: Uint8Array;
+}
+
+/** Codec bound on the stored extras section (64 reports + 32 orders + Beacon Run bests stay under ~25 KB as JSON). */
+export const ROOM_SIM_EXTRAS_MAX_BYTES = 32768;
 
 /** Shared room state persisted in the room header blob next to the bake hash (interim "room-v3" header). */
 export interface RoomHeaderState {
@@ -48,6 +63,11 @@ export interface RoomHeaderState {
    * Undefined when read from a "room-v2" or older header.
    */
   readonly simMeta?: RoomSimMeta;
+  /**
+   * The server extras section (social + meta-ending state). Only with `nearParcelsMask`; undefined when the header
+   * carries none (every header written before it, or a room whose build does not write it).
+   */
+  readonly simExtras?: RoomSimExtras;
 }
 
 /** Codec bound on a stored wallet (review N4): the same cap as the sim checkpoint (checkpoint.ts, MAX_SAFE_INTEGER). */

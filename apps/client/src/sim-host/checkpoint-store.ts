@@ -167,6 +167,31 @@ export class IdbCheckpointStore implements CheckpointStore {
   }
 }
 
+/** Key of the copy `keepRejectedSave` writes. */
+export function rejectedSaveId(contractId: ContractId): ContractId {
+  return `${contractId}~rejected` as ContractId;
+}
+
+/**
+ * Copies a save that could not be restored (and its dust rows) to its own key before the fresh game's first checkpoint
+ * replaces it. The copy with the most play time is kept.
+ */
+export async function keepRejectedSave(store: CheckpointStore, stored: StoredCheckpoint): Promise<void> {
+  const contractId = rejectedSaveId(stored.contractId);
+  const kept = await store.load(contractId);
+  if (kept !== null && kept.simTick >= stored.simTick) return;
+  const rows = await store.loadDustChunks(stored.contractId);
+  const chunks = rows.map(({ chunkId, generation, codec, rawSize, bytes, crc32 }) => ({
+    chunkId,
+    generation,
+    codec,
+    rawSize,
+    bytes,
+    ...(crc32 === undefined ? {} : { crc32 }),
+  }));
+  await store.save({ ...stored, contractId }, { replaceAll: true, chunks });
+}
+
 /** True for a DOMException QuotaExceededError (any engine spelling). */
 export function isQuotaError(e: unknown): boolean {
   return (

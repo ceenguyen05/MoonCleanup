@@ -293,7 +293,7 @@ describe("zero allocation", () => {
       pump.update(clock);
       m.point(rig.eye, 0, out, 0);
     };
-    for (let i = 0; i < 20_000; i++) frame(i); // warm up (JIT)
+    for (let i = 0; i < 200_000; i++) frame(i); // warm up (the rig is one large function: on a busy machine V8 settles late)
     const before = process.memoryUsage().heapUsed;
     for (let i = 0; i < 200_000; i++) frame(i);
     const delta = process.memoryUsage().heapUsed - before;

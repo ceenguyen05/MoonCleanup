@@ -1,5 +1,5 @@
 // Structural view of a dust prototype that the contest bot scenarios drive. The canonical adapter interface lives in
-// prototypes/dust-sim/harness/src/types.ts (DustPrototypeAdapter extends this; the harness asserts it at compile time).
+// tools/prototypes/dust-sim/harness/src/types.ts (DustPrototypeAdapter extends this; the harness asserts it at compile time).
 // Defined here, not imported, because tools/bots must not import prototype code.
 import type { PlotGrid, RobotPlotIntent, StrokeRecord } from "@moon-cleanup/shared";
 

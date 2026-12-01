@@ -49,7 +49,18 @@ if (command.kind === "help") {
               }
               return;
             }
-            const result = await admin.restoreArchive(command);
+            let archiveId = command.archiveId;
+            if (command.latest) {
+              const newest = (await admin.listArchives(command.contractId))[0];
+              if (newest === undefined) {
+                out("refused: archive_not_found");
+                process.exitCode = 1;
+                return;
+              }
+              archiveId = newest.archiveId;
+              out(`newest archive: ${archiveId} (${newest.archiveReason}, ${newest.archivedAt.toISOString()})`);
+            }
+            const result = await admin.restoreArchive({ ...command, archiveId });
             if (result.kind === "refused") {
               out(`refused: ${result.reason}${result.plan ? ` (live rows now: ${result.plan.liveRows})` : ""}`);
               process.exitCode = 1;

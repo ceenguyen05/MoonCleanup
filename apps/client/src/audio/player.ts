@@ -2,11 +2,11 @@
 // applies the voice budget through VoiceManager, routes by bus and hearing channel through AudioGraph, and applies
 // spatial gain and pan. Loops return a handle that later updates adjust (smoothed) and stop with a short fade.
 
-import { AUDIO_CUE_DEFS, type AudioCueId } from "@moon-cleanup/shared";
 import { BufferStore } from "./buffer-store";
 import { controlsFor, type Controls, type LooseParams } from "./cue-params";
 import { AudioGraph, distanceGain, type VoiceNodes } from "./graph";
-import { CUE_RECIPES, variantOf, type VariantParams } from "./recipes";
+import { cueDef, cueRecipe, variantForCue, type CueKey } from "./cue-registry";
+import type { VariantParams } from "./recipes";
 import { VoiceManager, type VoiceSlot } from "./voice-manager";
 import type { AContext, ASource } from "./webaudio-types";
 
@@ -49,7 +49,7 @@ export class CuePlayer {
   private readonly voices: PlayerVoice[] = [];
   private readonly controls: Controls = { rate: 1, gain: 1 };
   /** Called with the cue id of every cue that actually starts (caption hook, debug log). */
-  onStart: ((id: AudioCueId) => void) | null = null;
+  onStart: ((id: CueKey) => void) | null = null;
 
   constructor(
     private readonly ctx: AContext,
@@ -73,12 +73,12 @@ export class CuePlayer {
   }
 
   /** Plays a one-shot (or starts a loop without a handle). Returns false when the budget, a cooldown or range refuses it. */
-  play(id: AudioCueId, params: CuePlayParams, opts?: PlayOptions): boolean {
+  play(id: CueKey, params: CuePlayParams, opts?: PlayOptions): boolean {
     return this.start(id, params, opts) !== null;
   }
 
   /** Starts a loop (or any cue) and returns a handle for `update` and `stop`; null when refused. */
-  startLoop(id: AudioCueId, params: CuePlayParams, opts?: PlayOptions): LoopHandle | null {
+  startLoop(id: CueKey, params: CuePlayParams, opts?: PlayOptions): LoopHandle | null {
     const index = this.start(id, params, opts);
     if (index === null) return null;
     return { index, gen: this.voices[index]?.gen ?? 0 };
@@ -91,7 +91,7 @@ export class CuePlayer {
   }
 
   /** Smoothly updates rate and gain of a running loop from new parameters. */
-  update(h: LoopHandle, id: AudioCueId, params: CuePlayParams, opts?: PlayOptions): void {
+  update(h: LoopHandle, id: CueKey, params: CuePlayParams, opts?: PlayOptions): void {
     if (!this.isAlive(h)) return;
     const v = this.voices[h.index];
     if (v === undefined || v.source === null || v.nodes === null) return;
@@ -100,7 +100,7 @@ export class CuePlayer {
     const t = this.ctx.currentTime;
     v.source.playbackRate.setTargetAtTime(this.controls.rate, t, LOOP_SMOOTH_TC_S);
     v.nodes.gain.gain.setTargetAtTime(
-      CUE_RECIPES[id].level * this.controls.gain * (opts?.gain ?? 1) * dist,
+      cueRecipe(id).level * this.controls.gain * (opts?.gain ?? 1) * dist,
       t,
       LOOP_SMOOTH_TC_S,
     );
@@ -125,17 +125,17 @@ export class CuePlayer {
 
   // ---- internals ----
 
-  private distanceFactor(id: AudioCueId, opts: PlayOptions | undefined): number {
+  private distanceFactor(id: CueKey, opts: PlayOptions | undefined): number {
     if (opts?.distanceM === undefined) return 1;
-    const def = AUDIO_CUE_DEFS[id];
+    const def = cueDef(id);
     return distanceGain(opts.distanceM, AudioGraph.rangeOf(def.channel, def.maxDistanceM));
   }
 
-  private start(id: AudioCueId, params: CuePlayParams, opts: PlayOptions | undefined): number | null {
-    const def = AUDIO_CUE_DEFS[id];
+  private start(id: CueKey, params: CuePlayParams, opts: PlayOptions | undefined): number | null {
+    const def = cueDef(id);
     const dist = this.distanceFactor(id, opts);
     if (dist <= 0) return null;
-    const entry = this.store.get(id, variantOf(id, params));
+    const entry = this.store.get(id, variantForCue(id, params));
     if (entry === null) return null;
 
     let rank: number = def.priority;
@@ -179,7 +179,7 @@ export class CuePlayer {
       source.loopEnd = entry.buffer.duration;
     }
     source.playbackRate.value = this.controls.rate;
-    nodes.gain.gain.value = CUE_RECIPES[id].level * this.controls.gain * (opts?.gain ?? 1) * dist;
+    nodes.gain.gain.value = cueRecipe(id).level * this.controls.gain * (opts?.gain ?? 1) * dist;
     if (nodes.panner !== null && pan !== undefined) nodes.panner.pan.value = pan < -1 ? -1 : pan > 1 ? 1 : pan;
     source.connect(nodes.gain);
     source.onended = voice.onEnded;

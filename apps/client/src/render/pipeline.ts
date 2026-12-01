@@ -5,7 +5,7 @@
 //   [display stage]  ->  canvas
 //
 // `outputColorTransform` is off so the display stage runs display-referred (SMAA, sharpen; section 8.1 steps 8-10).
-// The two stages are the hooks of technical-artist (visuals/post): AO, TRAA, VFX composite, bloom and exposure go
+// The two stages are the hooks of art (visuals/post): AO, TRAA, VFX composite, bloom and exposure go
 // into `hdr`; SMAA and sharpen into `display`. The skeleton itself adds no look.
 //
 // The tone mapper and the output colour space are the RENDERER's (`renderer.toneMapping`, set from the quality

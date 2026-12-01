@@ -1,0 +1,434 @@
+﻿/* Build palette (Parts Catalog): whole-px sizes from tokens, no transform on text, hairline rings via box-shadow, focus ring
+   from tokens.css. Docks on the right edge (override --mc-build-dock-top / --mc-build-dock-bottom to move it). Selected
+   state always carries a check mark; the invalid status carries an icon and text, so no state is colour alone. */
+.dock {
+  position: absolute;
+  right: var(--mc-safe);
+  top: var(--mc-build-dock-top, var(--mc-safe));
+  bottom: var(--mc-build-dock-bottom, var(--mc-safe));
+  display: flex;
+  width: round(calc(320px * var(--mc-hud-scale)), var(--mc-px));
+  pointer-events: none;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-3);
+  width: 100%;
+  max-height: 100%;
+  padding: var(--mc-sp-4);
+  overflow-y: auto;
+  pointer-events: auto;
+  box-shadow:
+    var(--mc-e-2),
+    inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+}
+
+.dock[data-browsing="true"] .panel {
+  box-shadow:
+    var(--mc-e-2),
+    inset 0 0 0 calc(var(--mc-hairline) * 2) var(--mc-teal-hi);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--mc-sp-2);
+}
+
+.title {
+  flex: 1;
+  margin: 0;
+  font-family: var(--mc-font-display);
+  font-size: var(--mc-fs-value);
+  line-height: var(--mc-lh-value);
+  font-weight: 600;
+}
+
+.wallet {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mc-sp-1);
+  color: var(--mc-lumen-gold);
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.iconBtn {
+  display: inline-grid;
+  place-items: center;
+  width: var(--mc-hit);
+  height: var(--mc-hit);
+  color: var(--mc-text-1);
+  background: rgba(255, 255, 255, 0.06);
+  border: 0;
+  border-radius: var(--mc-r-md);
+  cursor: pointer;
+  transition: background-color var(--mc-dur-hover-in) var(--mc-ease-out);
+}
+
+.iconBtn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.iconBtn:active,
+.snapBtn:active,
+.segment:active,
+.shape:active {
+  transform: var(--mc-press-transform);
+  transition-duration: var(--mc-dur-press);
+}
+
+/* ---- category tabs ---- */
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--mc-sp-1);
+}
+
+.tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--mc-sp-0-5);
+  min-height: var(--mc-hit);
+  padding: var(--mc-sp-1);
+  color: var(--mc-text-2);
+  background: rgba(255, 255, 255, 0.04);
+  border: 0;
+  border-radius: var(--mc-r-md);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color var(--mc-dur-hover-in) var(--mc-ease-out),
+    color var(--mc-dur-hover-in) var(--mc-ease-out);
+}
+
+.tab:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.tab[aria-selected="true"] {
+  color: #04201d;
+  background: var(--mc-teal-hi);
+  box-shadow: none;
+}
+
+.tabText {
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* ---- shape list ---- */
+.shapes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-1);
+  max-height: round(calc(236px * var(--mc-hud-scale)), var(--mc-px));
+  overflow-y: auto;
+}
+
+.shape {
+  display: grid;
+  grid-template-columns: var(--mc-sp-5) 1fr auto;
+  align-items: center;
+  gap: var(--mc-sp-2);
+  min-height: var(--mc-hit);
+  padding: var(--mc-sp-1) var(--mc-sp-3);
+  color: var(--mc-text-1);
+  text-align: left;
+  background: rgba(255, 255, 255, 0.04);
+  border: 0;
+  border-radius: var(--mc-r-md);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--mc-dur-hover-in) var(--mc-ease-out);
+}
+
+.shape:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.shape[aria-checked="true"] {
+  box-shadow: inset 0 0 0 calc(var(--mc-hairline) * 2) var(--mc-teal-hi);
+  background: rgba(53, 224, 210, 0.12);
+}
+
+.shape[aria-disabled="true"] {
+  color: var(--mc-text-3);
+  cursor: not-allowed;
+}
+
+.shapeMark {
+  display: inline-grid;
+  place-items: center;
+  color: var(--mc-teal-hi);
+}
+
+.shape[aria-disabled="true"] .shapeMark {
+  color: var(--mc-text-3);
+}
+
+.shapeName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--mc-fs-body);
+  line-height: var(--mc-lh-body);
+}
+
+.shapePrice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mc-sp-1);
+  color: var(--mc-lumen-gold);
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.empty {
+  margin: 0;
+  padding: var(--mc-sp-4);
+  color: var(--mc-text-2);
+  text-align: center;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  border-radius: var(--mc-r-md);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+}
+
+/* ---- thickness + finish ---- */
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-1);
+}
+
+.heading {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  letter-spacing: var(--mc-caption-tracking);
+  text-transform: uppercase;
+  color: var(--mc-text-3);
+}
+
+.headingValue {
+  color: var(--mc-text-1);
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 600;
+}
+
+.segments {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: var(--mc-sp-1);
+}
+
+.segment {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--mc-sp-1);
+  min-height: var(--mc-hit);
+  color: var(--mc-text-1);
+  background: rgba(255, 255, 255, 0.04);
+  border: 0;
+  border-radius: var(--mc-r-pill);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.segment:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.segment[aria-checked="true"] {
+  color: #04201d;
+  background: var(--mc-teal-hi);
+  box-shadow: none;
+  font-weight: 600;
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: var(--mc-sp-1);
+}
+
+.swatch {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: var(--mc-hit);
+  padding: var(--mc-sp-1);
+  background: transparent;
+  border: 0;
+  border-radius: var(--mc-r-md);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+  cursor: pointer;
+}
+
+.swatch[aria-checked="true"] {
+  box-shadow: inset 0 0 0 calc(var(--mc-hairline) * 2) var(--mc-teal-hi);
+}
+
+.chip {
+  display: block;
+  width: 100%;
+  height: var(--mc-sp-6);
+  border-radius: var(--mc-r-sm);
+  background: var(--mc-ivory);
+  box-shadow: inset 0 0 0 var(--mc-hairline) rgba(0, 0, 0, 0.45);
+}
+
+/* Each finish also differs in texture, so the swatches are told apart by more than hue. */
+.swatch[data-finish="finish.brushed"] .chip {
+  background: repeating-linear-gradient(90deg, #c4c8cc 0 2px, #b2b6ba 2px 3px, #d3d6d9 3px 5px);
+}
+
+.swatch[data-finish="finish.tread"] .chip {
+  background:
+    repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.16) 0 2px, transparent 2px 6px),
+    repeating-linear-gradient(-45deg, rgba(0, 0, 0, 0.3) 0 2px, transparent 2px 6px), #4d535a;
+}
+
+.swatch[data-finish="finish.mesh"] .chip {
+  background:
+    radial-gradient(circle at 50% 50%, #0b0d10 0 1.6px, transparent 2px) 0 0 / 5px 5px,
+    #7c838a;
+}
+
+.swatch[data-finish="finish.glow"] .chip {
+  background:
+    linear-gradient(90deg, #35e0d2 0 2px, transparent 2px calc(100% - 2px), #35e0d2 calc(100% - 2px)),
+    linear-gradient(180deg, #35e0d2 0 2px, transparent 2px calc(100% - 2px), #35e0d2 calc(100% - 2px)), #eee8d8;
+  box-shadow:
+    inset 0 0 0 var(--mc-hairline) rgba(0, 0, 0, 0.45),
+    0 0 6px rgba(53, 224, 210, 0.55);
+}
+
+.swatch[data-finish="finish.chevron"] .chip {
+  background: repeating-linear-gradient(135deg, #f2b705 0 4px, #e4dccb 4px 7px, #2b2f34 7px 11px, #e4dccb 11px 14px);
+}
+.swatchCheck {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #04201d;
+  filter: drop-shadow(0 0 1px #ffffff);
+  pointer-events: none;
+}
+
+/* ---- rotate + snap ---- */
+.controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mc-sp-2);
+}
+
+.rotate {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mc-sp-1);
+}
+
+.yaw {
+  min-width: round(calc(48px * var(--mc-hud-scale)), var(--mc-px));
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.snapBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mc-sp-2);
+  min-height: var(--mc-hit);
+  padding: 0 var(--mc-sp-3);
+  color: var(--mc-text-1);
+  background: rgba(255, 255, 255, 0.06);
+  border: 0;
+  border-radius: var(--mc-r-pill);
+  font: inherit;
+  font-size: var(--mc-fs-caption);
+  cursor: pointer;
+}
+
+.snapBtn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* ---- status + hints ---- */
+.status {
+  display: flex;
+  align-items: center;
+  gap: var(--mc-sp-2);
+  margin: 0;
+  padding: var(--mc-sp-2) var(--mc-sp-3);
+  color: var(--mc-text-2);
+  border-radius: var(--mc-r-md);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+}
+
+.status[data-state="valid"] {
+  color: var(--mc-text-1);
+  /* Matches the cyan blueprint ghost (art-direction 7.3). */
+  box-shadow: inset 0 0 0 calc(var(--mc-hairline) * 2) #5ed3e8;
+}
+
+.status[data-state="invalid"] {
+  color: var(--mc-text-1);
+  /* Dashed outline (not colour alone) plus the ban icon and the reason text; amber like the invalid ghost. */
+  outline: calc(var(--mc-hairline) * 2) dashed var(--mc-dot-amber, #ffb02e);
+  outline-offset: calc(var(--mc-hairline) * -2);
+}
+
+.hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mc-sp-1) var(--mc-sp-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mc-sp-1);
+  color: var(--mc-text-3);
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+}
+
+.key {
+  display: inline-grid;
+  place-items: center;
+  min-width: var(--mc-sp-6);
+  height: var(--mc-sp-6);
+  padding: 0 var(--mc-sp-1);
+  border-radius: var(--mc-r-sm);
+  color: var(--mc-text-2);
+  font-family: var(--mc-font-mono);
+  font-size: var(--mc-fs-caption);
+  box-shadow: inset 0 0 0 var(--mc-hairline) currentcolor;
+}

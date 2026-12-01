@@ -193,6 +193,17 @@ export interface UiSuitState {
   readonly lampMode: UiLampMode;
   readonly hop: { readonly bursts: number; readonly max: number; readonly rechargePct: number } | null;
   readonly ballast: { readonly owned: boolean; readonly on: boolean } | null;
+  /**
+   * v1.2 (additive, optional; M4-07): suit power. `pct` 0..100 (integer), `warnLevel` -1 = fine, else the deepest
+   * `suitPower.warnPcts` index crossed, `brownout` at 0 % until it climbs back to the clear threshold, `charging` while
+   * it rises. Absent / null = no suit power in the data.
+   */
+  readonly power?: {
+    readonly pct: number;
+    readonly warnLevel: number;
+    readonly brownout: boolean;
+    readonly charging: boolean;
+  } | null;
   readonly day: {
     readonly isDay: boolean;
     /** Whole minutes until the next sunrise or sunset ("12 min to dusk"). */

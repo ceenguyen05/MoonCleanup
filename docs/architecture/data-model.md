@@ -344,6 +344,12 @@ The 365-day guest rule and the Contract storage rules below are shown in the Loc
 
 Compaction rewrites a Contract's chunk rows only while no room is live for it (lease free) and takes the lease for the duration, so it never races a room.
 
+### 5.2 Archive compaction and write refusal (M4-09, implemented)
+
+- **Real limit:** Neon Free is 0.5 GB (512 MiB) per project, not 1 GB. Thresholds are fractions of that limit (`packages/db/src/storage-policy.ts`): warn 70 % (about 358 MiB), **full 80 % (about 410 MiB, never above 800 MB)**, emergency 90 % (about 461 MiB, never above 900 MB). On a larger plan the 800/900 MB caps of section 4 apply.
+- **Daily job** (`apps/server/src/persistence/storage-maintenance.ts`; first request after boot, then every 24 h, hourly while full): measures `pg_database_size`, logs a `db_size` line, updates the storage guard, prunes room save archives and `ops_usage_daily` older than 400 days. Retention rule for archives: per Contract keep the newest **3** whatever their age, delete older ones after **60 days** (emergency: keep 1, any age), at most 100 per run. Live save rows (header slots A/B = the two latest checkpoints, and dust chunks) are never touched. No migration.
+- **Refusal at full/emergency:** new Contracts and solo checkpoint uploads answer 507 `STORAGE_FULL` (the client keeps its local checkpoint); room checkpoints reject with a typed `StorageFullError` before touching the database (chunks stay dirty, backoff retry, room keeps running); `/readyz` and `/status` report `storage`. Reads, leases, sign-in and solo play are unaffected. Before the first measurement the guard is open.
+
 ## 6. Save format and versioning
 
 | Item | Rule |

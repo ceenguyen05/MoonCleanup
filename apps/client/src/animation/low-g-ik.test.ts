@@ -286,6 +286,26 @@ describe("foot IK on the sphere", () => {
     ik.solve(f, root, flat, R, PLACEHOLDER_RIG, leg, 1 / 60);
     expect(ik.locked[0]).toBe(0);
   });
+  it("uphill stride: a swinging foot clears the slope; the slope stance eases in", () => {
+    const slope = (20 * Math.PI) / 180;
+    const f = new SphereFrame();
+    const root = v3(0, R, 0);
+    // Facing +x: uphill straight ahead.
+    f.update(root, v3(1, 0, 0));
+    const ik = new FootIk();
+    const leg = new LegInput();
+    standingLegs(leg);
+    leg.sole.set([-0.1, 0.02, 0.3], 0);
+    leg.plant[0] = 0;
+    ik.solve(f, root, slopeGround(slope), R, PLACEHOLDER_RIG, leg, 1 / 60);
+    const lean0 = ik.slopeLean[0]!;
+    for (let i = 0; i < 30; i++) ik.solve(f, root, slopeGround(slope), R, PLACEHOLDER_RIG, leg, 1 / 60);
+    expect(ik.groundH[0]).toBeGreaterThan(0.08);
+    expect(ik.soleTarget[1]!).toBeGreaterThanOrEqual(ik.groundH[0]! - 1e-6);
+    // First solve snaps, later ones stay finite and settle on the same stance.
+    expect(Number.isFinite(lean0)).toBe(true);
+    expect(Math.abs(ik.slopeLean[0]! - lean0)).toBeLessThan(0.05);
+  });
   it("air: weight ramps to 0 over 60 ms", () => {
     const f = new SphereFrame();
     const root = v3(0, R, 0);

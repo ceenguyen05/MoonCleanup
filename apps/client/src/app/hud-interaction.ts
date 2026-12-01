@@ -1,7 +1,7 @@
 // HUD interaction prompt writer and purchase port (composition-root glue, M1 integrator round 5).
 //
 // InteractionWriter: from the own avatar's position (gameplay's camera-rig feet, moon-centred metres) and the outpost
-// stations (the sim's sell points: Assay Counter and Receiving Gates, plus a Desk stand-in), writes `interaction.set`
+// stations (the sim's sell points: Assay Counter and Receiving Gates, plus the hall's shop counters), writes `interaction.set`
 // with the `prompt.*` ids of the UI catalog. Throttled to HUD_WRITE_HZ; it dispatches only when the nearest station in
 // reach changes, and it never allocates per frame (prompts are built once).
 //
@@ -17,9 +17,11 @@ import {
   type UiStore,
   type Unsubscribe,
 } from "@moon-cleanup/shared";
-import { HUD_WRITE_HZ } from "./hud-writer";
+import { HUD_WRITE_HZ } from "./hud-rate";
 
-export type StationKind = "assay_counter" | "receiving_gate" | "desk";
+/** Shop counters of the hall and the Vehicle Yard kiosk (game-data; structural, so this file does not import it). */
+export type CounterKind = "sweeper_rack" | "upgrade_bench" | "vehicle_bay" | "promotions_board" | "vehicle_yard";
+export type StationKind = "assay_counter" | "receiving_gate" | CounterKind;
 
 /** One interactable outpost service: unit direction from the Moon centre and its reach in metres. */
 export interface OutpostStation {
@@ -38,23 +40,24 @@ export interface SellPointLike {
   readonly z: number;
 }
 
-/**
- * Requisitions Desk stand-in: no outpost layout gives the Desk a position yet (sim purchases need no proximity), so it
- * sits this far from the Assay Counter, between the north and east Gates. Replace when the outpost layout lands.
- */
-export const DESK_STAND_IN_OFFSET_M = 6;
-/** Desk prompt reach (m); same as the Assay Counter pour reach until a feel spec number exists. */
-export const DESK_REACH_M = 2.5;
+/** A shop counter: unit direction of the customer's standing point and its reach in metres. */
+export interface CounterLike {
+  readonly kind: CounterKind;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly reachM: number;
+}
 
 /**
  * Stations from the sim's sell points: pours at the Assay Counter (`assayReachM`, sim ASSAY_POUR_REACH_M), the Dump
- * Plate of each Gate (`plateRadiusM`, sim DUMP_PLATE_RADIUS_M), and the Desk stand-in next to the first counter.
+ * Plate of each Gate (`plateRadiusM`, sim DUMP_PLATE_RADIUS_M), and the hall's shop counters.
  */
 export function outpostStations(
   points: readonly SellPointLike[],
-  moonRadiusM: number,
   assayReachM: number,
   plateRadiusM: number,
+  counters: readonly CounterLike[] = [],
 ): OutpostStation[] {
   const out: OutpostStation[] = points.map((p) => ({
     kind: p.kind,
@@ -63,23 +66,26 @@ export function outpostStations(
     z: p.z,
     reachM: p.kind === "assay_counter" ? assayReachM : plateRadiusM,
   }));
-  const counter = points.find((p) => p.kind === "assay_counter");
-  if (counter !== undefined) {
-    // Tangent offset toward +X / -Z (north-east of the counter), renormalised onto the unit sphere.
-    const d = DESK_STAND_IN_OFFSET_M / moonRadiusM / Math.SQRT2;
-    const x = counter.x + d;
-    const y = counter.y;
-    const z = counter.z - d;
-    const l = Math.hypot(x, y, z);
-    out.push({ kind: "desk", x: x / l, y: y / l, z: z / l, reachM: DESK_REACH_M });
-  }
+  for (const c of counters) out.push({ kind: c.kind, x: c.x, y: c.y, z: c.z, reachM: c.reachM });
   return out;
 }
+
+const shopPrompt = (labelId: string): UiInteractionPrompt => ({
+  actionId: "open_desk",
+  labelId,
+  hold: false,
+  holdMs: 0,
+  blockedReasonId: null,
+});
 
 const PROMPTS: Record<StationKind, UiInteractionPrompt> = {
   assay_counter: { actionId: "pour", labelId: "prompt.assay", hold: true, holdMs: 0, blockedReasonId: null },
   receiving_gate: { actionId: "pour", labelId: "prompt.pour", hold: false, holdMs: 0, blockedReasonId: null },
-  desk: { actionId: "open_desk", labelId: "prompt.open_desk", hold: false, holdMs: 0, blockedReasonId: null },
+  sweeper_rack: shopPrompt("prompt.open_sweepers"),
+  upgrade_bench: shopPrompt("prompt.open_upgrades"),
+  vehicle_bay: shopPrompt("prompt.open_vehicles"),
+  promotions_board: shopPrompt("prompt.open_promotions"),
+  vehicle_yard: shopPrompt("prompt.open_vehicle_yard"),
 };
 
 export interface InteractionWriterOptions {

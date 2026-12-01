@@ -5,7 +5,7 @@
 // CPU work on the main thread is sliced (SLICE_BUDGET_MS) and yields between chunks; inflate itself runs in the
 // browser's stream threads. Nothing here is called per frame.
 
-import { SAVE_FORMAT_VERSION } from "@moon-cleanup/shared";
+import { isReadableSaveFormatVersion, SAVE_FORMAT_VERSION } from "@moon-cleanup/shared";
 import { compress, decompress, hasCompressionStreams } from "./compress";
 import { crc32 } from "./crc32";
 import { readEnvelopeFacts, withGeneration, type EnvelopeFacts } from "./envelope";
@@ -145,7 +145,7 @@ export async function readLocalCopy(
     }
     let facts = readEnvelopeFacts(rawHeader);
     if (facts === null) return { ok: false, reason: "corrupt" };
-    if (facts.saveFormatVersion !== SAVE_FORMAT_VERSION) return { ok: false, reason: "unsupported" };
+    if (!isReadableSaveFormatVersion(facts.saveFormatVersion)) return { ok: false, reason: "unsupported" };
     let header = toBytes(rec.bytes);
     const override = options.generationOverride;
     if (override !== undefined || rec.codec === "raw") {
@@ -251,7 +251,7 @@ export async function assembleCopy(
   const facts = readEnvelopeFacts(rawHeader);
   if (facts === null) return { ok: false, reason: "corrupt" };
   if (facts.saveFormatVersion > SAVE_FORMAT_VERSION) return { ok: false, reason: "format_too_new" };
-  if (facts.saveFormatVersion !== SAVE_FORMAT_VERSION) return { ok: false, reason: "unsupported" };
+  if (!isReadableSaveFormatVersion(facts.saveFormatVersion)) return { ok: false, reason: "unsupported" };
   if (facts.generation !== generation) return { ok: false, reason: "corrupt" };
 
   const slicer = new Slicer(env);

@@ -532,5 +532,69 @@ export function runRepositorySuite(label: string, driver: SuiteDriver): void {
       expect(await h.repo.getMembership(input.id, uuidv7())).toBeNull();
       expect(await h.repo.getMembership(uuidv7(), holder.playerId)).toBeNull();
     });
+
+    it("renewal: archives the old Contract, copies active members, keeps the quota slot, and works once", async () => {
+      const h = await setup();
+      const holder = await guest(h, "Holder Six");
+      const mate = await guest(h, "Mate Six");
+      const old = contractInput(holder.playerId, { shiftType: "private", maxPlayers: 6, inviteCode: "RENW2345" });
+      await h.repo.createContract(old);
+      await h.repo.joinByInviteCode({ code: "RENW2345", playerId: mate.playerId, maxMembers: 6 });
+      const renewal = (code: string) => ({
+        oldContractId: old.id,
+        newContractId: uuidv7(),
+        seed: "42",
+        inviteCode: code,
+      });
+
+      // A taken code changes nothing: the old Contract is still renewable.
+      expect((await h.repo.renewContract(renewal("RENW2345"))).kind).toBe("invite_code_taken");
+      expect((await h.repo.getMembership(old.id, holder.playerId))?.contractStatus).toBe("active");
+
+      const first = renewal("RENW6789");
+      const res = await h.repo.renewContract(first);
+      expect(res.kind).toBe("renewed");
+      if (res.kind === "renewed") {
+        expect(res.contract).toMatchObject({ id: first.newContractId, name: "Moon One II", inviteCode: "RENW6789" });
+        expect(res.members).toEqual([
+          { playerId: holder.playerId, role: "holder" },
+          { playerId: mate.playerId, role: "staff" },
+        ]);
+      }
+      expect((await h.repo.getMembership(old.id, holder.playerId))?.contractStatus).toBe("fulfilled");
+      expect((await h.repo.listContracts(holder.playerId)).ownedCount).toBe(1);
+
+      // The archived Contract never makes another successor, whatever the code.
+      const again = renewal("RENWABCD");
+      expect((await h.repo.renewContract(again)).kind).toBe("not_found");
+      expect((await h.repo.renewContract(renewal("RENW6789"))).kind).toBe("not_found");
+      expect(await h.repo.getMembership(again.newContractId, holder.playerId)).toBeNull();
+      const list = await h.repo.listContracts(holder.playerId);
+      expect(list.ownedCount).toBe(1);
+      expect(list.contracts.map((c) => c.id).sort()).toEqual([old.id, first.newContractId].sort());
+      expect((await h.repo.listContracts(mate.playerId)).contracts).toHaveLength(2);
+
+      // The successor itself can be renewed (the chain goes on).
+      const second = await h.repo.renewContract({
+        oldContractId: first.newContractId,
+        newContractId: uuidv7(),
+        seed: "43",
+        inviteCode: "RENWEFGH",
+      });
+      expect(second.kind === "renewed" && second.contract.name).toBe("Moon One III");
+      expect((await h.repo.renewContract({ ...again, oldContractId: uuidv7() })).kind).toBe("not_found");
+    });
+
+    it("renewal: two concurrent calls make one successor", async () => {
+      const h = await setup();
+      const holder = await guest(h, "Holder Seven");
+      const old = contractInput(holder.playerId);
+      await h.repo.createContract(old);
+      const call = () =>
+        h.repo.renewContract({ oldContractId: old.id, newContractId: uuidv7(), seed: "7", inviteCode: null });
+      const kinds = (await Promise.all([call(), call()])).map((r) => r.kind).sort();
+      expect(kinds).toEqual(["not_found", "renewed"]);
+      expect((await h.repo.listContracts(holder.playerId)).contracts).toHaveLength(2);
+    });
   });
 }

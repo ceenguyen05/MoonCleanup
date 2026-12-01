@@ -37,8 +37,8 @@ NAMES = {
 }
 # sRGB hex per slot (art-direction 5.1 where a token exists); converted to linear when baked.
 HEX = {
-    IVORY: 0xE4DCCB, TEAL: 0x1C8C84, TEAL_DEEP: 0x0E5E5C, YELLOW: 0xF2B705, GRAPHITE: 0x2B2F34, STEEL: 0xC9CCCF,
-    SMOKE: 0x3A3F46, LENS: 0xFFF4CF, BRISTLE: 0x7A6650, BRISTLE_DARK: 0x4E4233, AMBER: 0xFFB02E,
+    IVORY: 0xFFF0D9, TEAL: 0x40C5BD, TEAL_DEEP: 0x216673, YELLOW: 0xFFAC55, GRAPHITE: 0x30384B, STEEL: 0xBCD3DA,
+    SMOKE: 0x324C62, LENS: 0xFFF4CF, BRISTLE: 0x3D7E87, BRISTLE_DARK: 0x284C63, AMBER: 0xFF784F,
 }
 DRUM_R = 0.2
 DRUM_FRONT = 0.78
@@ -75,14 +75,14 @@ def build(piece, lod):
     nu = (28, 14, 8)[lod]
     if piece == "chassis":
         # Body shell, skid plate, bumper, hopper, handle assembly.
-        ellip(b, (0.0, 0.37, 0.05), (0.45, 0.14, 0.56), IVORY, 4.0, 4.0, lod)
+        ellip(b, (0.0, 0.37, 0.05), (0.46, 0.155, 0.56), IVORY, 2.9, 2.6, lod)
         ellip(b, (0.0, 0.215, 0.05), (0.47, 0.06, 0.6), TEAL, 4.0, 3.0, lod)
         ellip(b, (0.0, 0.19, 0.6), (0.4, 0.045, 0.07), TEAL_DEEP, 3.0, 3.0, lod)  # front lip
         ellip(b, (0.0, 0.5, 0.2), (0.3, 0.035, 0.28), TEAL, 4.0, 3.0, lod)  # hood trim, behind the lamps
         # Hopper: smoked body, teal rim, ivory lid, steel clasp.
-        ellip(b, (0.0, 0.63, -0.14), (0.31, 0.14, 0.24), SMOKE, 3.0, 3.0, lod)
+        ellip(b, (0.0, 0.63, -0.14), (0.31, 0.16, 0.24), SMOKE, 2.5, 2.5, lod)
         ellip(b, (0.0, 0.5, -0.14), (0.35, 0.03, 0.28), TEAL, 4.0, 3.0, lod)
-        ellip(b, (0.0, 0.775, -0.14), (0.25, 0.03, 0.2), IVORY, 4.0, 3.0, lod)
+        ellip(b, (0.0, 0.775, -0.14), (0.25, 0.035, 0.2), TEAL, 2.9, 2.5, lod)
         if lod < 2:
             ellip(b, (0.0, 0.52, 0.12), (0.06, 0.02, 0.03), STEEL, 3.0, 3.0, lod)
         # Drum arms (teal) and end plates, steel axle through the drum.
@@ -107,14 +107,11 @@ def build(piece, lod):
         if lod == 0:
             for k in (-1, 1):
                 ellip(b, (k * 0.04, 1.318, -0.77), (0.016, 0.006, 0.016), TEAL, 2.0, 2.0, lod)
-            # Fasteners: a row of rivet heads on the shoulder of the shell.
-            for i in range(3):
-                for s in (-1, 1):
-                    ellip(b, (s * 0.4, 0.46, -0.28 + i * 0.17), (0.012, 0.01, 0.012), STEEL, 2.0, 2.0, lod)
     elif piece == "lamps":
         for s in (-1, 1):
             ellip(b, (s * 0.3, 0.42, 0.615), (0.065, 0.045, 0.03), LENS, 3.0, 3.0, lod)
     elif piece == "drum":
+        nu = (20, 14, 8)[lod]
         # Bristle bands with alternating tone (combed stripes), flat steel core, yellow hub caps.
         bands = 9 if lod == 0 else 5 if lod == 1 else 3
         span = 1.04
@@ -123,6 +120,15 @@ def build(piece, lod):
             x0 = -span / 2 + k * w + 0.004
             slot = BRISTLE if k % 2 == 0 else BRISTLE_DARK
             b.add_tube([P(x0, DRUM_R, DRUM_Z), P(x0 + w - 0.008, DRUM_R, DRUM_Z)], [DRUM_R, DRUM_R], slot, 0, nu, 1, 1.0, (False, False))
+        # Two combs wind around the roller. Their diagonals make intake rotation visible at driving distance.
+        steps = (24, 16, 10)[lod]
+        for phase in (0.0, math.pi):
+            comb = []
+            for j in range(steps + 1):
+                t = j / steps
+                angle = phase + t * math.tau * 1.1
+                comb.append(P((t - 0.5) * span, DRUM_R + 0.194 * math.cos(angle), DRUM_Z + 0.194 * math.sin(angle)))
+            b.add_tube(comb, [0.014] * len(comb), TEAL, 0, (6, 5, 4)[lod], 1, 1.0, (False, False))
         rod(b, (-0.6, DRUM_R, DRUM_Z), (0.6, DRUM_R, DRUM_Z), 0.05, STEEL, lod)
         for s in (-1, 1):
             b.add_tube(
@@ -137,6 +143,11 @@ def build(piece, lod):
                 [WHEEL_R * 0.9, WHEEL_R, WHEEL_R * 0.9], GRAPHITE, 0, nu, 1, 1.0, (False, False),
             )
             hub_x = x + s * 0.057
+            for j in range(3):
+                a = math.tau * j / 3
+                rod(b, (hub_x, WHEEL_R + 0.05 * math.cos(a), WHEEL_Z + 0.05 * math.sin(a)),
+                    (hub_x, WHEEL_R + 0.165 * math.cos(a), WHEEL_Z + 0.165 * math.sin(a)),
+                    0.018, TEAL, lod)
             b.add_tube([P(hub_x - s * 0.01, WHEEL_R, WHEEL_Z), P(hub_x + s * 0.01, WHEEL_R, WHEEL_Z)], [0.12, 0.12], STEEL, 0, nu, 1, 1.0, (False, False))
             b.add_tube([P(hub_x, WHEEL_R, WHEEL_Z), P(hub_x + s * 0.02, WHEEL_R, WHEEL_Z)], [0.045, 0.045], YELLOW, 0, (16, 10, 6)[lod], 1, 1.0, (False, False))
     return b

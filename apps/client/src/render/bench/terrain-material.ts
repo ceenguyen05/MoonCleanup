@@ -1,7 +1,7 @@
 // Worst-case terrain shader STUB of bench v0 (M0-W2-T02): a TSL node material with the full fetch and ALU count of the
 // dust layer shading (world-and-dust-simulation.md section 7.7) and the terrain line of rendering-pipeline.md section 7,
 // so the bench measures the cost of the real shader before it exists. It is a cost model, not the look: the look is
-// owned by technical-artist and replaces the colour logic at M0-W3-T07 (the swap point is `createTerrainStub`).
+// owned by art and replaces the colour logic at M0-W3-T07 (the swap point is `createTerrainStub`).
 //
 // What one fragment does (each fetch goes through `tap`, which counts it, so the number reported is the built one):
 //   3 detail layers, stochastic anti-tiling (2 taps each)                 6 fetches

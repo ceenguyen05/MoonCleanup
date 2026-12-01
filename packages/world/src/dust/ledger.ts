@@ -521,7 +521,7 @@ export class WorldDustLedger {
   private growPool(cap: number): void {
     // Only slots [0, slotHigh) have ever been handed out; everything behind them is rewritten in full when a slot is
     // taken. Copying just that prefix makes growing an empty or nearly empty pool cost the allocation alone (the
-    // restore job reserves once, before it installs; measured in docs/agent-reports/M1-restore-slices).
+    // restore job reserves once, before it installs).
     const used = this.slotHigh;
     const texels = new Uint8Array(cap * BYTES);
     texels.set(this.texels.subarray(0, used * BYTES));

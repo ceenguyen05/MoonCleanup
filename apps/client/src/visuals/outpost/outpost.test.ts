@@ -3,9 +3,32 @@ import { readFile } from "node:fs/promises";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import type { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
-import { BoxGeometry, Group, Mesh, MeshStandardMaterial, PerspectiveCamera, Texture } from "three/webgpu";
+import {
+  BoxGeometry,
+  Group,
+  LOD,
+  Mesh,
+  MeshLambertNodeMaterial,
+  MeshPhysicalMaterial,
+  MeshPhysicalNodeMaterial,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  Texture,
+} from "three/webgpu";
 import { borealStandInSellPoints } from "@moon-cleanup/sim";
-import { disposeOutpostKit, extractOutpostKit, OUTPOST_PIECES } from "./assets";
+import { QUALITY_PRESETS } from "@moon-cleanup/shared";
+import {
+  applyOutpostLook,
+  liteTunedMaterial,
+  lookTunedMaterial,
+  OUTPOST_LITE_KEY,
+  disposeOutpostKit,
+  extractOutpostKit,
+  HERO_PIECES,
+  OUTPOST_PIECES,
+  SERVICE_PIECES,
+  shareHeroMaterial,
+} from "./assets";
 import { OutpostView, outpostLayout } from "./view";
 
 function kitScene(): Group {
@@ -56,14 +79,34 @@ describe("Boreal authored hardware", () => {
     const gltf = await loader.setKTX2Loader(textureLoader as unknown as KTX2Loader).parseAsync(buffer, "");
     await Promise.all(decoded);
     expect(decoded).toHaveLength(4);
-    const kit = extractOutpostKit(gltf.scene);
+    const kit = extractOutpostKit(gltf.scene, HERO_PIECES);
     expect([...kit.values()].flat()).toHaveLength(12);
+    disposeOutpostKit(kit);
+  });
+  it("loads the texture-free service kit (part 2) and shares the hero material", async () => {
+    const manifest = JSON.parse(
+      await readFile(new URL("../../../public/assets/outpost/manifest.json", import.meta.url), "utf8"),
+    ) as { assets: { boreal_service_kit: { file: string } } };
+    const bytes = await readFile(
+      new URL(`../../../public/assets/outpost/${manifest.assets.boreal_service_kit.file}`, import.meta.url),
+    );
+    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const gltf = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).parseAsync(buffer, "");
+    const kit = extractOutpostKit(kitScene(), HERO_PIECES);
+    extractOutpostKit(gltf.scene, SERVICE_PIECES, kit);
+    shareHeroMaterial(kit);
+    const hero = (kit.get("assay_counter")![0] as Mesh).material;
+    for (const piece of SERVICE_PIECES)
+      kit.get(piece)![0]!.traverse((node) => {
+        if (node instanceof Mesh) expect(node.material).toBe(hero);
+      });
+    expect([...kit.values()].flat()).toHaveLength(18);
     disposeOutpostKit(kit);
   });
   it("places the four dump plates at the authoritative sale directions and gates 2.6m beyond them", () => {
     const points = borealStandInSellPoints(2000);
     const placements = outpostLayout(points, 2000);
-    expect(placements).toHaveLength(13);
+    expect(placements).toHaveLength(15);
     const plates = placements.filter((p) => p.piece === "dump_plate");
     const gates = placements.filter((p) => p.piece === "receiving_gate");
     points.slice(1).forEach((point, i) => {
@@ -106,13 +149,58 @@ describe("Boreal authored hardware", () => {
     const camera = new PerspectiveCamera();
     camera.position.set(0, 4, 150);
     camera.updateMatrixWorld();
-    view.update(camera);
     const counter = view.root.children[0]!;
+    const childUpdate = vi.spyOn(counter.children[0]!, "updateMatrixWorld");
+    view.update(camera);
+    expect(childUpdate).not.toHaveBeenCalled();
     expect(counter.children.map((child) => child.visible)).toEqual([false, false, true]);
     offset = 20;
     view.update(camera);
     expect(counter.position.x).toBe(-20);
+    expect(counter.position.y).toBeCloseTo(Math.sqrt(2000 ** 2 - 20 ** 2) - 2000, 6);
     view.dispose();
     expect(view.root.children).toHaveLength(0);
+  });
+  it("keeps a physical source's lobes and maps, and frees maps the copies do not carry", () => {
+    const clearcoatMap = new Texture();
+    const normalMap = new Texture();
+    const source = new MeshPhysicalMaterial({ clearcoat: 0.6, clearcoatMap, normalMap, map: new Texture() });
+    const tuned = lookTunedMaterial(source);
+    expect(tuned).toBeInstanceOf(MeshPhysicalNodeMaterial);
+    expect((tuned as MeshPhysicalNodeMaterial).clearcoat).toBeCloseTo(0.6);
+    expect((tuned as MeshPhysicalNodeMaterial).clearcoatMap).toBe(clearcoatMap);
+    const lite = liteTunedMaterial(source);
+    expect(lite).toBeInstanceOf(MeshLambertNodeMaterial);
+    expect(lite.map).toBe(source.map);
+    const root = new Mesh(new BoxGeometry(), source);
+    const orphan = new Texture();
+    source.lightMap = orphan; // not carried by either copy
+    const orphanDispose = vi.spyOn(orphan, "dispose");
+    const keptDispose = vi.spyOn(clearcoatMap, "dispose");
+    applyOutpostLook([root]);
+    expect(orphanDispose).toHaveBeenCalledTimes(1);
+    expect(keptDispose).not.toHaveBeenCalled();
+    const swapped = root.material as unknown as MeshPhysicalNodeMaterial;
+    expect(swapped.userData[OUTPOST_LITE_KEY]).toBeInstanceOf(MeshLambertNodeMaterial);
+  });
+  it("drops outpost shadow casting and swaps the lite twins on Low only", () => {
+    const kit = extractOutpostKit(kitScene());
+    applyOutpostLook([...kit.values()].flat());
+    const view = new OutpostView(kit, borealStandInSellPoints(2000), 2000, {
+      point: (src, so, out, o) => out.set(src.subarray(so, so + 3), o),
+      direction: (src, so, out, o) => out.set(src.subarray(so, so + 3), o),
+    });
+    const mesh = view.root.children[0]!.children[0] as Mesh;
+    const full = mesh.material;
+    view.applyQuality(QUALITY_PRESETS.low);
+    expect(mesh.castShadow).toBe(false);
+    expect(mesh.material).toBeInstanceOf(MeshLambertNodeMaterial);
+    expect((view.root.children[0] as LOD).levels[1]!.distance).toBeCloseTo(18 * 0.6);
+    view.applyQuality(QUALITY_PRESETS.high);
+    expect(mesh.castShadow).toBe(true);
+    expect(mesh.material).toBe(full);
+    expect((view.root.children[0] as LOD).levels[1]!.distance).toBeCloseTo(18);
+    view.dispose();
+    disposeOutpostKit(kit);
   });
 });

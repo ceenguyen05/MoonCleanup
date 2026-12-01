@@ -8,7 +8,11 @@
         "in": [{ "materialId": "material.regolith_dust", "kg": 1 }],
         "out": [{ "materialId": "material.glass_beads", "kg": 1 }]
       },
-      "grades": [{ "throughputKgph": 1800, "upgradeCostLm": 0, "powerKw": 12 }]
+      "grades": [
+        { "throughputKgph": 1800, "upgradeCostLm": 0, "powerKw": 12 },
+        { "throughputKgph": 3600, "upgradeCostLm": 22500, "powerKw": 21, "gateReviewId": "review.r2" },
+        { "throughputKgph": 6000, "upgradeCostLm": 60000, "powerKw": 32, "gateReviewId": "review.r4" }
+      ]
     },
     {
       "id": "piece.tile_sinterer",
@@ -20,7 +24,11 @@
         ],
         "out": [{ "materialId": "material.sinter_tiles", "kg": 2 }]
       },
-      "grades": [{ "throughputKgph": 2400, "upgradeCostLm": 0, "powerKw": 20 }]
+      "grades": [
+        { "throughputKgph": 2400, "upgradeCostLm": 0, "powerKw": 20 },
+        { "throughputKgph": 4800, "upgradeCostLm": 75000, "powerKw": 35, "gateReviewId": "review.r2" },
+        { "throughputKgph": 8000, "upgradeCostLm": 200000, "powerKw": 52, "gateReviewId": "review.r4" }
+      ]
     }
   ],
   "minPowerFrac": 0.1

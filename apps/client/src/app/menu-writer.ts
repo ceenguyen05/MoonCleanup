@@ -12,7 +12,7 @@
 // Requisition and Roost growth included), otherwise list prices with the Rebate estimate (`setPricing`). The sim stays
 // authoritative and answers through `purchase.completed` / `purchase.rejected`.
 
-import type { GameData } from "@moon-cleanup/game-data";
+import { PRODUCTION_TECH, type GameData } from "@moon-cleanup/game-data";
 import {
   MVP_SCOPE,
   type RoomHost,
@@ -34,7 +34,7 @@ import {
   PAD_NAV_UP,
 } from "../gameplay";
 import type { UiNavAction } from "../ui";
-import { HUD_WRITE_HZ } from "./hud-writer";
+import { HUD_WRITE_HZ } from "./hud-rate";
 
 export interface MenuCatalog {
   readonly tools: readonly { readonly id: string; readonly tier: number; readonly priceLm: number }[];
@@ -50,6 +50,12 @@ export interface MenuCatalog {
   }[];
   readonly hubId: string;
   readonly roostCap: number;
+  /** Robot items sold at the Desk (Roost + Sandpiper, Plover upgrade, Albatross, Nest): list price and sell cap. */
+  readonly robots?: readonly { readonly id: string; readonly priceLm: number; readonly cap: number }[];
+  /** Logistics pieces sold at the Desk (Glide Rail pieces, Puck Former, Field Gate): list price and sell cap. */
+  readonly logistics?: readonly { readonly id: string; readonly priceLm: number; readonly cap: number }[];
+  /** Production and power pieces sold at the Desk (Bead Kiln, Tile Sinterer, Remote Assay, power pieces, Power Pole). */
+  readonly production?: readonly { readonly id: string; readonly priceLm: number; readonly cap: number }[];
   /** Vehicles sold in the MVP with their upgrade lines (cost = vehicle price x level multiplier). */
   readonly vehicles?: readonly {
     readonly id: string;
@@ -58,8 +64,6 @@ export interface MenuCatalog {
   }[];
 }
 
-const CELL_NODE_PREFIX = "node.dust_cell_";
-
 /** Every Desk / Board item id the menus quote (tools, suit gear, board nodes). */
 export function catalogItemIds(cat: MenuCatalog): string[] {
   return [
@@ -67,36 +71,63 @@ export function catalogItemIds(cat: MenuCatalog): string[] {
     ...cat.gear.map((g) => g.id),
     ...cat.nodes.map((n) => n.id),
     ...(cat.vehicles ?? []).flatMap((v) => [v.id, ...v.lines.map((l) => l.id)]),
+    ...(cat.robots ?? []).map((r) => r.id),
+    ...(cat.logistics ?? []).map((l) => l.id),
+    ...(cat.production ?? []).map((l) => l.id),
   ];
 }
 
 export function menuCatalogFromGameData(data: GameData): MenuCatalog {
   const board = data["promotions-board"];
-  const offered = new Set<string>(MVP_SCOPE.boardNodeIds);
-  const gearCaps: Readonly<Record<string, number>> = MVP_SCOPE.suitGearMaxLevel;
   return {
     tools: data.tools.tools.map((t) => ({ id: t.id, tier: t.tier, priceLm: t.priceLm })),
     gear: data["suit-gear"].lines.flatMap((l) => {
-      const cap = Math.min(Math.floor(gearCaps[l.id] ?? 0), l.levels.length);
+      // v1.0 sale scope (sim `saleScopeV1`): every suit-gear level is sold.
+      const cap = l.levels.length;
       return cap > 0 ? [{ id: l.id, costsLm: l.levels.map((v) => v.costLm), cap }] : [];
     }),
-    nodes: board.nodes
-      .filter((n) => offered.has(n.id))
-      .map((n) => ({
-        id: n.id,
-        departmentId: n.departmentId,
-        costsLm: n.levels.map((v) => v.costLm),
-        max: n.id.startsWith(CELL_NODE_PREFIX)
-          ? Math.min(n.levels.length, MVP_SCOPE.dustCellMaxLevel)
-          : n.levels.length,
-        prereqs: (n.prereqs ?? []).map((p) =>
-          "anyOf" in p
-            ? p.anyOf.map((a) => ({ nodeId: a.nodeId, level: a.level }))
-            : [{ nodeId: p.nodeId, level: p.level }],
-        ),
-      })),
+    // v1.0 sale scope: every Promotions Board node and Dust Cell level.
+    nodes: board.nodes.map((n) => ({
+      id: n.id,
+      departmentId: n.departmentId,
+      costsLm: n.levels.map((v) => v.costLm),
+      max: n.levels.length,
+      prereqs: (n.prereqs ?? []).map((p) =>
+        "anyOf" in p
+          ? p.anyOf.map((a) => ({ nodeId: a.nodeId, level: a.level }))
+          : [{ nodeId: p.nodeId, level: p.level }],
+      ),
+    })),
     hubId: board.hubId,
     roostCap: MVP_SCOPE.roostCap,
+    robots: [
+      { id: "robot.sandpiper", priceLm: data.robots.roost.basePriceLm, cap: data.caps.caps.roost },
+      {
+        id: "robot.plover",
+        priceLm: data.robots.units.find((u) => u.id === "robot.plover")?.upgradePriceLm ?? 0,
+        cap: data.caps.caps.roost,
+      },
+      { id: "robot.albatross", priceLm: data.robots.albatross.basePriceLm, cap: data.caps.caps.albatross },
+      { id: "piece.nest", priceLm: data.robots.nest.priceLm, cap: data.caps.hardCaps.robots },
+    ],
+    logistics: [
+      ...data.logistics.pieces.map((p) => ({
+        id: p.id,
+        priceLm: p.priceLm,
+        cap: p.id === "piece.puck_former" ? 32 : 4096,
+      })),
+      { id: "piece.field_gate", priceLm: data.logistics.fieldGate.priceLm, cap: 16 },
+    ],
+    production: [
+      ...data.production.machines.map((m) => ({ id: m.id, priceLm: m.priceLm, cap: data.caps.caps.machines })),
+      {
+        id: PRODUCTION_TECH.remoteAssay.id,
+        priceLm: PRODUCTION_TECH.remoteAssay.priceLm,
+        cap: PRODUCTION_TECH.remoteAssay.maxOwned,
+      },
+      ...data.power.pieces.map((p) => ({ id: p.id, priceLm: p.priceLm, cap: 4096 })),
+      ...PRODUCTION_TECH.relays.map((r) => ({ id: r.id, priceLm: r.priceLm, cap: 4096 })),
+    ],
     vehicles: data.vehicles.vehicles
       .filter((v) => (MVP_SCOPE.vehicleIds as readonly string[]).includes(v.id))
       .map((v) => ({
@@ -198,6 +229,55 @@ export function deskItems(
     });
   }
   for (const v of cat.vehicles ?? []) pushVehicleRows(items, v, me?.vehicleIds ?? [], quote);
+  // Robots: repeatable purchases (a Roost at your feet, a Plover upgrade of the nearest Sandpiper Roost, an Albatross, a
+  // Nest). The sim quote is the price of the next one (negative = cannot buy now: cap reached / nothing to upgrade).
+  for (const r of cat.robots ?? []) {
+    const q = quote === null ? -1 : quote(r.id);
+    const count = s.robotCounts[r.id] ?? 0;
+    items.push({
+      itemId: r.id,
+      category: "other",
+      tier: 1,
+      levelOwned: Math.min(count, r.cap),
+      levelMax: r.cap,
+      listPriceLm: r.priceLm,
+      priceLm: q >= 0 ? q : r.priceLm,
+      standardIssue: false,
+      requires: [],
+    });
+  }
+  // Logistics: repeatable placements at your feet (rail pieces snap onto the nearest free rail output). The sim has no
+  // quote for them yet, so the list price shows; the purchase reply is authoritative.
+  for (const l of cat.logistics ?? []) {
+    const q = quote === null ? -1 : quote(l.id);
+    items.push({
+      itemId: l.id,
+      category: "other",
+      tier: 1,
+      levelOwned: 0,
+      levelMax: l.cap,
+      listPriceLm: l.priceLm,
+      priceLm: q >= 0 ? q : l.priceLm,
+      standardIssue: false,
+      requires: [],
+    });
+  }
+  // Production and power pieces: repeatable placements ahead of you (the machine cap and the Remote Assay limit are the
+  // sim's; its quote is negative once one is reached). List price until the quote arrives.
+  for (const l of cat.production ?? []) {
+    const q = quote === null ? -1 : quote(l.id);
+    items.push({
+      itemId: l.id,
+      category: "other",
+      tier: 1,
+      levelOwned: 0,
+      levelMax: l.cap,
+      listPriceLm: l.priceLm,
+      priceLm: q >= 0 ? q : l.priceLm,
+      standardIssue: false,
+      requires: [],
+    });
+  }
   return items;
 }
 
@@ -365,11 +445,16 @@ export class MenuWriter {
 
 /** The UI module as the bridge drives it. */
 export interface UiFrameTarget {
+  workPanelOpen?(): boolean;
   navigate(action: UiNavAction): boolean;
   setCompassHeading(headingDeg: number): void;
   /** Rebinding capture in progress: "pad" = route every pad press to `offerInput` instead of menu navigation. */
   capturing(): "key" | "pad" | null;
   offerInput(code: string): boolean;
+  /** Shelf the Requisitions Desk opens on (null = everything). */
+  setDeskFocus(focus: "tool" | "gear" | null): void;
+  /** `atYard` false at the HQ Vehicles counter: no Call out / Send home there (the sim only allows them at the yard). */
+  setMotorPoolOpen(open: boolean, atYard?: boolean): void;
 }
 
 /** The input state as the bridge reads it (gameplay `InputState`). */
@@ -413,11 +498,31 @@ export class UiFrameBridge {
 
   constructor(private readonly o: UiFrameBridgeOptions) {}
 
+  /** Opens the screen of the hall counter the player stands at (nothing at any other station). */
+  private openShop(station: string | null): void {
+    const { ui, store } = this.o;
+    switch (station) {
+      case "sweeper_rack":
+      case "upgrade_bench":
+        ui.setDeskFocus(station === "sweeper_rack" ? "tool" : "gear");
+        store.dispatch({ type: "menus.open", surface: "requisitions_desk" });
+        return;
+      case "promotions_board":
+        store.dispatch({ type: "menus.open", surface: "ops_console" });
+        return;
+      case "vehicle_bay":
+      case "vehicle_yard":
+        ui.setMotorPoolOpen(true, station === "vehicle_yard");
+        return;
+      default:
+    }
+  }
+
   pump(): void {
     const { input, ui, store } = this.o;
     // A modal (the save-conflict "Which copy?" prompt) suspends game input and takes pad navigation like a menu.
     const menus = store.getState().menus;
-    const menuOpen = menus.open !== null || menus.modal !== null;
+    const menuOpen = menus.open !== null || menus.modal !== null || ui.workPanelOpen?.() === true;
     input.setSuspended(menuOpen);
     let nav = input.takeNav();
     const presses = input.takeInteractPresses();
@@ -437,9 +542,7 @@ export class UiFrameBridge {
     if (nav !== 0 || presses !== 0) {
       if (menuOpen) {
         for (const [bit, action] of NAV_BITS) if ((nav & bit) !== 0) ui.navigate(action);
-      } else if (presses > 0 && this.o.station() === "desk") {
-        store.dispatch({ type: "menus.open", surface: "requisitions_desk" });
-      }
+      } else if (presses > 0) this.openShop(this.o.station());
     }
     // Heading: 0 = north, clockwise (yaw + toward east).
     const deg = (input.yawRad * 180) / Math.PI;

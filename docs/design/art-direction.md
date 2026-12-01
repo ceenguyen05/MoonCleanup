@@ -303,7 +303,7 @@ the rank column applies only if Cee pulls Tenure in. Rank and livery display nam
 
 ### 4.6 Motion feel
 
-1/6 g lope: longer stride hang (0.45–0.6 s airborne at a jog), soft knees on landing, slight arm counter-swing. Tools have weight: sweep anticipation of 80–120 ms, follow-through. The Desk Duster is cupped in the palm and wiped in small fussy circles (comedy). Idle: visor glance at the Earth, tapping the Dust Cell window. The animation sources are in §11.
+1/6 g lope: longer stride hang (0.45–0.6 s airborne at a jog), soft knees on landing, slight arm counter-swing. Tools have weight: sweep anticipation of 80–120 ms, follow-through. The Desk Duster is held in a loose fist like a small brush and wiped in small fussy circles (comedy). Idle: visor glance at the Earth, tapping the Dust Cell window. The animation sources are in §11.
 
 ---
 
@@ -351,10 +351,10 @@ Air-time callouts (Hang Time, Moonshot!, Lunar Loop, Corkscrew, Faceplant) are U
 
 | Tool | Look | Size cue |
 |---|---|---|
-| Desk Duster | Palm-held round puck brush (≈ 7 cm across), domed ivory back with a Brightside sticker, a ring of short graphite bristles underneath, **no handle**. Wiped in small circles. Deliberately unlike a toothbrush silhouette (§1.3) | Absurdly small in a gloved hand |
+| Desk Duster | Small **handled** desk brush (≈ 18 cm overall): short polished-wood handle, brass ferrule and crescent plate, a block of graphite bristle tufts (cleaning width 0.15 m, game data `tool.desk_duster.widthM`). Wiped in small fussy strokes. Reads as a desk brush, not a toothbrush (§1.3). Decision 2026-11-19: handled brush, superseding the earlier handle-less puck | Absurdly small in a gloved hand |
 | Crescent Squeegee | Stiff hand whisk, **scuffed orange grip** (naming bible: the only orange, kept small and worn) | Hand-held |
 | Bristle Broom | Full-length broom, brushed aluminum shaft, graphite bristles | Waist-to-ground |
-| Lane Broom | Wide flat head on a T-handle, yellow end caps | 1.2 m head |
+| Lane Broom | Wide flat head on a T-handle, yellow end caps | 0.75 m head (game data `tool.lane_broom.widthM` wins; was 1.2 m) |
 | Static Rake | Comb head with teal emitter tines, faint blue crackle | — |
 | Ion Curtain | ~1 m emitter bar, two teal nodes, shimmering field plane | — |
 | Assembly Gun | Chunky projector, ivory/teal, a cyan blueprint projection cone (a UI light, allowed like Flare Beacons) | Two-handed |

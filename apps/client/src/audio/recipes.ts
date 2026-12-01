@@ -3,7 +3,7 @@
 // "original, procedurally synthesised". `note` documents each cue's source for docs/design/audio-direction.md §8.
 // Recipes are pure (Float32Array out), deterministic and render lazily on first use (see buffer-store.ts).
 
-import { AUDIO_CUE_IDS, type AudioCueId, type DotContour } from "@moon-cleanup/shared";
+import type { AudioCueId, AudioCueIdCore, DotContour } from "@moon-cleanup/shared";
 import {
   MUSIC_RATE,
   SFX_RATE,
@@ -104,7 +104,7 @@ const CONTOURS: readonly DotContour[] = ["rise", "fall", "flat"];
 
 // ---- Recipes --------------------------------------------------------------------------------------------------------
 
-type RecipeTable = Record<AudioCueId, CueRecipe>;
+type RecipeTable = Record<AudioCueIdCore, CueRecipe>;
 
 function build(): RecipeTable {
   const t: Partial<RecipeTable> = {};
@@ -790,11 +790,6 @@ function normalizeLoop(out: Float32Array): Float32Array {
 }
 
 export const CUE_RECIPES: RecipeTable = build();
-
-/** Every cue id has a recipe (checked in tests too). */
-export function hasRecipe(id: AudioCueId): boolean {
-  return AUDIO_CUE_IDS.includes(id) && CUE_RECIPES[id] !== undefined;
-}
 
 // ---- Variant selection ---------------------------------------------------------------------------------------------------
 

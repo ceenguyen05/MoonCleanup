@@ -12,6 +12,8 @@ import {
   FRAME_MAX_BYTES,
   MESSAGE_CATALOG,
   STROKE_PLAYER_ACTOR_SLOT_MAX,
+  isOnlineIntentKind,
+  onlineRefusedEventOf,
   type Beacon,
   type ContractId,
   type ContractRole,
@@ -31,6 +33,7 @@ import {
   type Unsubscribe,
   type WireSimEvent,
 } from "@moon-cleanup/shared";
+import { OnlineBuilding, isOnlineBuildKind, type OnlineBuildingReadouts } from "../net/build-online";
 import type { OnlineRoom } from "./online-room";
 
 /** Frame buffers in the pool (the contract's "fixed pool"; same depth as the Solo host). */
@@ -43,6 +46,7 @@ export const REMOTE_RETRY_DEFAULT_MS = 2000;
 const FRAME_ID = MESSAGE_CATALOG.FRAME.id;
 const PURCHASE_ID = MESSAGE_CATALOG.PURCHASE.id;
 const SELECT_TOOL_ID = MESSAGE_CATALOG.SELECT_TOOL.id;
+const SET_TRACKED_ID = MESSAGE_CATALOG.SET_TRACKED.id;
 
 class PooledFrame implements RoomHostFrame {
   tick = 0;
@@ -90,6 +94,10 @@ export class RemoteRoomHostImpl implements RemoteRoomHost {
   private readonly eventListeners: ((event: RoomSimEvent) => void)[] = [];
   private readonly stateListeners: ((state: RoomHostState) => void)[] = [];
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Assembly Gun glue: Schema structures -> BLD_* read-outs, aim intents -> build_* control messages. */
+  private readonly building: OnlineBuilding;
+  /** Own roster slot from the last Schema state (-1 until known): filters the build refusal / refund events. */
+  private ownRosterSlot = -1;
 
   constructor(
     private readonly room: OnlineRoom,
@@ -99,17 +107,64 @@ export class RemoteRoomHostImpl implements RemoteRoomHost {
     this.contractId = ContractIdSchema.parse(contractId);
     this.shiftType = shiftType;
     this.simTickHz = room.config.tickHz;
+    this.building = new OnlineBuilding(room.feed.grid);
     for (let i = 0; i < REMOTE_FRAME_POOL; i++) this.pool.push(new PooledFrame());
     room.frameTap = (body) => this.emitFrame(body);
     room.statusListener = () => this.refresh();
     room.shiftStateTap = (state) => this.emitShift(state);
     room.simEventsTap = (events) => this.emitEvents(events);
+    room.intentRefusedTap = (payload) => this.emitIntentRefused(payload);
     this.refresh();
   }
 
   /** HUD read-outs (Near Parcels, outposts, Plot Card, Hop): ReadoutLink attaches these like the Solo cache. */
   get readouts(): OnlineRoom["readouts"] {
     return this.room.readouts;
+  }
+
+  /** Building read-outs (`bldStructs` / `bldSummary` / `bldPreview`) for the building presenter and controller. */
+  get buildingReadouts(): OnlineBuildingReadouts {
+    return this.building.readouts;
+  }
+
+  /** Own authoritative equipped tool (Schema), or -1 before the first state patch. */
+  get ownEquippedTool(): number {
+    return this.room.session.equippedTool;
+  }
+
+  /** Own roster slot from the last Schema state, or -1 until known (the app's `readoutSlot` reads it). */
+  get ownSlot(): number {
+    return this.ownRosterSlot;
+  }
+
+  // ---- Session API of the shine feed (app/shine-wiring.ts `SessionHost`): client-local online, see online-session-readouts.ts
+
+  /**
+   * Next Requisition tracking: the funding read-out is client-local (Schema wallet / Desk price); the choice is also sent
+   * as `set_tracked` so the server's sim tracks it for the own seat (`requisition.progress` events). A send drop is counted.
+   */
+  setTrackedRequisition(itemId: string | null): void {
+    this.room.readouts.session.setTracked(itemId);
+    if (!this.closedByUs && this.room.sendControl(SET_TRACKED_ID, { itemId })) this.stats.intentsSent++;
+    else this.stats.intentsDropped++;
+  }
+
+  /** Desk price of the tracked item (the feed pushes it each pump; idempotent). */
+  setRequisitionPrice(priceLm: number): void {
+    this.room.readouts.session.setPrice(priceLm);
+  }
+
+  /** Spot Check ping, answered from the dust mirror's plot states (`readouts.spot`). Returns its seq. */
+  requestSpotCheck(): number {
+    return this.room.readouts.session.requestSpot();
+  }
+
+  clearSpotCheck(): void {
+    this.room.readouts.session.clearSpot();
+  }
+
+  setSpotCheckRange(rangeM: number): void {
+    this.room.readouts.session.setSpotRange(rangeM);
   }
 
   /** Online read-outs are computed on demand on the main thread: nothing to request. */
@@ -142,13 +197,56 @@ export class RemoteRoomHostImpl implements RemoteRoomHost {
    * host is closed or the room is not joined.
    */
   sendIntent(intent: ControlIntent): void {
+    const kind = (intent as { readonly kind: string }).kind;
+    if (isOnlineBuildKind(kind)) {
+      const msg = this.closedByUs
+        ? null
+        : this.building.toMessage(intent as unknown as Readonly<Record<string, unknown>>);
+      // Preview updates and unresolved aims send nothing and are not counted as drops.
+      if (msg === null) return;
+      if (this.room.sendControl(msg.type, msg.payload)) this.stats.intentsSent++;
+      else this.stats.intentsDropped++;
+      return;
+    }
+    if (isOnlineIntentKind(kind)) {
+      // Vehicle / robot / travel / logistics / production / social / ending / Locker: one control message per kind (shared
+      // ONLINE_INTENT_ROUTES), payload = the intent minus `kind`. The server applies it and answers a refusal with
+      // `intent_refused`, re-created below as the Solo worker's `<family>.refused` notice event.
+      const { kind: _kind, ...payload } = intent as unknown as Record<string, unknown>;
+      void _kind;
+      if (!this.closedByUs && this.room.sendControl(kind, payload)) this.stats.intentsSent++;
+      else this.stats.intentsDropped++;
+      return;
+    }
     const sent =
       !this.closedByUs &&
       (intent.kind === "purchase"
         ? this.room.sendControl(PURCHASE_ID, { requestId: intent.requestId, itemId: intent.itemId })
-        : this.room.sendControl(SELECT_TOOL_ID, { slot: intent.slot }));
+        : intent.kind === "select_tool"
+          ? this.room.sendControl(SELECT_TOOL_ID, { slot: intent.slot })
+          : false); // an unrouted kind is counted as dropped
     if (sent) this.stats.intentsSent++;
     else this.stats.intentsDropped++;
+  }
+
+  /** Server `intent_refused` -> the Solo worker's `<family>.refused` notice event (same payload shape), to every listener. */
+  private emitIntentRefused(payload: unknown): void {
+    if (this.closedByUs || !isRec(payload)) return;
+    const kind = payload["kind"];
+    if (typeof kind !== "string" || !isOnlineIntentKind(kind)) return;
+    // Same event name as the Solo worker: room-side AND profile-side (cert / benefit) progression refusals are
+    // `progression.refused`, the rest `<family>.refused`.
+    const name = onlineRefusedEventOf(kind);
+    const event = {
+      name,
+      payload: {
+        tick: this.room.session.core.view.serverTick,
+        actorSlot: this.ownRosterSlot,
+        requestId: payload["requestId"],
+        code: payload["code"],
+      },
+    } as unknown as RoomSimEvent;
+    for (const l of [...this.eventListeners]) l(event);
   }
 
   onFrame(listener: (frame: RoomHostFrame) => void): Unsubscribe {
@@ -179,6 +277,7 @@ export class RemoteRoomHostImpl implements RemoteRoomHost {
       this.room.statusListener = null;
       this.room.shiftStateTap = null;
       this.room.simEventsTap = null;
+      this.room.intentRefusedTap = null;
       this.room.leave();
       this.room.dispose();
       this.refresh();
@@ -236,14 +335,31 @@ export class RemoteRoomHostImpl implements RemoteRoomHost {
    * (frame ticks, 10 Hz, and only when something changed); builds nothing while no one listens.
    */
   private emitShift(state: unknown): void {
-    if (this.closedByUs || this.shiftListeners.length === 0) return;
+    if (this.closedByUs) return;
+    this.building.noteState(state);
+    this.ownRosterSlot = this.findOwnSlot(state);
+    this.room.readouts.session.setOwnSlot(this.ownRosterSlot);
+    this.room.applyOwnModifiers();
+    if (this.shiftListeners.length === 0) return;
     const view = shiftStateViewOf(state, this.room.session.core.view.serverTick, this.contractId, this.shiftType);
     if (view === null) {
       this.stats.shiftStatesInvalid++;
       return;
     }
     this.stats.shiftStatesEmitted++;
+    this.room.applySharedUpgrades(view.sharedUpgrades);
     for (const l of [...this.shiftListeners]) l(view);
+  }
+
+  /** Own roster slot: the roster's `self` playerId looked up in the Schema players map; -1 when unknown. */
+  private findOwnSlot(state: unknown): number {
+    const self = this.room.session.roster().find((r) => r.self);
+    if (self === undefined || !isRec(state)) return this.ownRosterSlot;
+    let slot = this.ownRosterSlot;
+    eachValue(state["players"], 16, (p) => {
+      if (isRec(p) && p["playerId"] === self.playerId) slot = intIn(p["slot"], STROKE_PLAYER_ACTOR_SLOT_MAX, slot);
+    });
+    return slot;
   }
 
   /** One validated `sim_events` batch -> every event listener (the wire events are RoomSimEvents; no copy). */
@@ -253,7 +369,23 @@ export class RemoteRoomHostImpl implements RemoteRoomHost {
     if (this.eventListeners.length === 0) return;
     // A copy: a listener may unsubscribe while the batch is delivered (rare message, not per frame).
     const listeners = [...this.eventListeners];
-    for (const e of events) for (const l of listeners) l(e);
+    for (const e of events) {
+      for (const l of listeners) l(e);
+      // Own build refusals / refunds as the Solo host's local `building.*` events (the controller turns them into notices).
+      const p = e.payload as unknown as Readonly<Record<string, unknown>>;
+      if (this.ownRosterSlot < 0 || p["actorSlot"] !== this.ownRosterSlot) continue;
+      const name = e.name as string;
+      let local: RoomSimEvent | null = null;
+      if (name === "build.rejected") {
+        local = { name: "building.refused", payload: { tick: p["tick"], code: p["code"] } } as unknown as RoomSimEvent;
+      } else if (name === "structure.reclaimed") {
+        local = {
+          name: "building.removed",
+          payload: { tick: p["tick"], refundLm: p["refundLm"], revert: false },
+        } as unknown as RoomSimEvent;
+      }
+      if (local !== null) for (const l of listeners) l(local);
+    }
   }
 
   /** One raw FRAME body (type byte stripped by the SDK) -> a pooled RoomHostFrame for every listener. */

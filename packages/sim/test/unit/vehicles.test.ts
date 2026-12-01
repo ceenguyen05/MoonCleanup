@@ -84,19 +84,20 @@ const forward = (i: VehicleIntent): void => {
 };
 
 describe("vehicle tuning from game-data", () => {
-  test.each([1, 2])("Fast Tip level %i shortens unloading without reducing round-trip time", (level) => {
+  test.each([1, 2])("Fast Tip level %i shortens unloading and the round trip", (level) => {
     const kind = tuning.kinds[TRUNDLE]!;
     const levels = new Uint8Array(tuning.lines.length);
     const stats = new VehicleStats();
     levels[lineOf("vehicle_upgrade.fast_tip")] = level;
     resolveVehicleStats(tuning, kind, levels, stats);
     expect(stats.tipTicks).toBe(Math.round(2 * cfg.tickHz * (level === 1 ? 0.6 : 0.3)));
-    expect(stats.tripTimeMult).toBe(1);
+    // Fast Tip now also trims the round trip (vehicle-upgrades.json: vehicleTripTimeMult 0.6 / 0.3).
+    expect(stats.tripTimeMult).toBe(level === 1 ? 0.6 : 0.3);
 
     levels[AFTER] = 2;
     levels[LOCK] = 1;
     resolveVehicleStats(tuning, kind, levels, stats);
-    expect(stats.tripTimeMult).toBeCloseTo(0.88 * 0.97, 9);
+    expect(stats.tripTimeMult).toBeCloseTo(0.88 * 0.97 * (level === 1 ? 0.6 : 0.3), 9);
   });
 
   test("Trundle numbers come from vehicles.json", () => {

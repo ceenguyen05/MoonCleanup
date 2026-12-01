@@ -14,7 +14,7 @@ function gcNow(): void {
 }
 
 describe("readout sampler profile", () => {
-  it("prints cost, rate and allocation of ReadoutSampler.sample", () => {
+  it("prints cost, rate and allocation of ReadoutSampler.sample", { timeout: 60_000 }, () => {
     const sim = directSim();
     const s = new ReadoutSampler();
     s.request(1, true, ITEMS);

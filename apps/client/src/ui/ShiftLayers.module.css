@@ -1,0 +1,15 @@
+/* The shift layers (HUD, Dock panels, suit, travel, ...) mount early and stay hidden until the shift is ready. The shell has
+   no box of its own (display: contents), so every layer keeps its own fixed / absolute placement.
+   Hidden = each layer root is (all but) transparent yet still laid out AND painted. A fully transparent layer
+   (opacity: 0 / visibility: hidden) is skipped by the compositor, so its tiles, including the backdrop-filter glass, would
+   be rastered on the first live frames (a ~350 ms frame gap measured with stall-trace); 0.4 % alpha rounds to the same 8-bit
+   pixels, but keeps the layer drawn, so the raster happens during boot and the reveal is a plain opacity flip.
+   Interaction and the accessibility tree are removed by `inert` on the shell, not by CSS. */
+.shell {
+  display: contents;
+}
+
+.shell[data-live="false"] > * {
+  opacity: 0.004;
+  will-change: opacity;
+}

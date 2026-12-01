@@ -1,6 +1,6 @@
 # assets/audio
 
-**Owner role:** `audio-engineer`
+**Owner role:** `audio`
 
 ## What goes here
 

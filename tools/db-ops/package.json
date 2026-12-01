@@ -1,0 +1,25 @@
+{
+  "name": "@moon-cleanup/db-ops",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Operator scripts for the production database: retention plan (dry run by default), JSON export, dump validation.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "retention": "tsx src/retention-cli.ts",
+    "export": "tsx src/export-cli.ts",
+    "import-check": "tsx src/import-check-cli.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@moon-cleanup/db": "workspace:*",
+    "postgres": "4.1.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "tsx": "4.23.15"
+  }
+}

@@ -600,3 +600,17 @@ export class IcoPlotGrid implements PlotGrid {
 export function createPlotGrid(params: PlotGridParams): IcoPlotGrid {
   return new IcoPlotGrid(buildCentersAndLattice(params));
 }
+
+const sharedGrids = new WeakMap<PlotGridParams, IcoPlotGrid>();
+/**
+ * Same grid as `createPlotGrid`, built once per `params` object per thread (the grid is read-only after construction).
+ * Callers on one thread (dust view, online room, boot prewarm) share the ~225 ms build.
+ */
+export function sharedPlotGrid(params: PlotGridParams): IcoPlotGrid {
+  let g = sharedGrids.get(params);
+  if (g === undefined) {
+    g = createPlotGrid(params);
+    sharedGrids.set(params, g);
+  }
+  return g;
+}

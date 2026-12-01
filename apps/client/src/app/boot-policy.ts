@@ -26,3 +26,8 @@ export function wantsPlayerInput(search: string): boolean {
   if (params.get("play") === "1") return true;
   return planScene(search).scene === "dust" && params.get("bot") === "0";
 }
+
+/** True when the page is served from this machine (perf captures of a production build run there). */
+export function isLoopbackHost(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+}

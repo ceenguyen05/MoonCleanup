@@ -6,7 +6,10 @@
 //                              SMAA's three full-output-resolution passes
 //   traa=on|off                shorthand: `on` = aa=traa, `off` = SMAA on a TRAA preset (`aa=` wins when both are given)
 //   aainput=rgba8|half-float   format of the tone-mapped frame the spatial AA reads (default rgba8; half-float = the old path)
+//   smaascale=render|output    SMAA at the render scale with 8-bit targets (default) or three's output-size half-float path
 //   gtao=on|off                ambient occlusion (default: on exactly when the chain runs TRAA, as the presets do)
+//   aores=half|full            GTAO resolution relative to the render scale (default: the preset's)
+//   aosamples=<2..32>          GTAO samples per pixel (default: the preset's)
 //   shadowres=512|1024|2048|4096   edge of one cascade's shadow map
 //   cascades=0..4              number of sun cascades; 0 = no sun shadows at all
 //   shadowfilter=vogel5|pcf3|pcf5|tent4|hard   PCF kernel (default: see `SunRig`): three's 5-tap Vogel disk with per-pixel
@@ -56,8 +59,25 @@ export interface LookKnobs {
   readonly aa: LookAaMode | null;
   /** Intermediate the spatial AA (SMAA / FXAA) reads: 8-bit display-referred (default) or three's half-float default. */
   readonly aaInput: "rgba8" | "half-float";
+  /**
+   * Low FXAA chain layout (A/B, perf pass 2026-11-20, UHD 620 Low 0.75): `fused` (default) = FXAA + RCAS in the output
+   * pass (3.4 ms); `split` = FXAA at render scale into a second RGBA8 target, RCAS only in the output pass (same look,
+   * ~0.2 ms saved, within noise); `rcas` = no FXAA (-1.5 ms, visibly stair-stepped edges: not shipped). A fixed-tap
+   * 13-tap FXAA cost the same as three's FXAANode: the output pass is bound by texture taps at 1920x1080.
+   */
+  readonly aaFinal: "split" | "fused" | "rcas";
+  /**
+   * Where SMAA runs (perf pass 2026-11-24, UHD 620 Medium): `render` (default) = the tone-mapped RGBA8 frame, SMAA's three
+   * passes and their 8-bit targets at the render scale, upscaled by the output pass; `output` = three's default (half-float
+   * targets at the drawing-buffer size; about 10 ms GPU at 1920 x 1080 on the UHD 620). A/B only.
+   */
+  readonly smaaScale: "render" | "output";
   /** `null` = on exactly when the chain runs TRAA. */
   readonly gtao: boolean | null;
+  /** GTAO resolution relative to the render scale (`aores=half|full`); `null` = the preset's. */
+  readonly aoResolution: "half" | "full" | null;
+  /** GTAO samples per pixel (`aosamples=2..32`); `null` = the preset's. */
+  readonly aoSamples: number | null;
   readonly shadowRes: ShadowResPx | null;
   /** 0 = no sun shadows; `null` = the preset's count. */
   readonly cascades: number | null;
@@ -83,7 +103,11 @@ export interface LookKnobs {
 export const DEFAULT_LOOK_KNOBS: LookKnobs = {
   aa: null,
   aaInput: "rgba8",
+  aaFinal: "fused",
+  smaaScale: "render",
   gtao: null,
+  aoResolution: null,
+  aoSamples: null,
   shadowRes: null,
   cascades: null,
   shadowFilter: null,
@@ -129,6 +153,7 @@ export function parseLookKnobs(search: string): LookKnobs {
   const cascadesRaw = finite(params.get("cascades"));
   const cascades = cascadesRaw === null ? null : Math.min(4, Math.max(0, Math.round(cascadesRaw)));
   const pcfRaw = finite(params.get("pcf"));
+  const aoSamplesRaw = finite(params.get("aosamples"));
 
   const skyRaw = params.get("sky")?.trim().toLowerCase() ?? null;
   const skyAllOff = skyRaw === "off";
@@ -140,7 +165,11 @@ export function parseLookKnobs(search: string): LookKnobs {
   return {
     aa,
     aaInput: params.get("aainput")?.trim().toLowerCase() === "half-float" ? "half-float" : "rgba8",
+    aaFinal: oneOf(["split", "fused", "rcas"] as const, params.get("aafinal")) ?? "fused",
+    smaaScale: params.get("smaascale")?.trim().toLowerCase() === "output" ? "output" : "render",
     gtao: onOff(params.get("gtao")),
+    aoResolution: oneOf(["half", "full"] as const, params.get("aores")),
+    aoSamples: aoSamplesRaw === null ? null : Math.min(32, Math.max(2, Math.round(aoSamplesRaw))),
     shadowRes,
     cascades,
     shadowFilter: oneOf(SHADOW_FILTER_IDS, params.get("shadowfilter")),
@@ -208,7 +237,11 @@ export function describeLookKnobs(knobs: LookKnobs): string {
   const out: string[] = [];
   if (knobs.aa !== null) out.push(`aa=${knobs.aa}`);
   if (knobs.aaInput !== "rgba8") out.push(`aainput=${knobs.aaInput}`);
+  if (knobs.aaFinal !== "fused") out.push(`aafinal=${knobs.aaFinal}`);
+  if (knobs.smaaScale !== "render") out.push(`smaascale=${knobs.smaaScale}`);
   if (knobs.gtao !== null) out.push(`gtao=${knobs.gtao ? "on" : "off"}`);
+  if (knobs.aoResolution !== null) out.push(`aores=${knobs.aoResolution}`);
+  if (knobs.aoSamples !== null) out.push(`aosamples=${String(knobs.aoSamples)}`);
   if (knobs.shadowRes !== null) out.push(`shadowres=${String(knobs.shadowRes)}`);
   if (knobs.cascades !== null) out.push(`cascades=${String(knobs.cascades)}`);
   if (knobs.shadowFilter !== null) out.push(`shadowfilter=${knobs.shadowFilter}`);

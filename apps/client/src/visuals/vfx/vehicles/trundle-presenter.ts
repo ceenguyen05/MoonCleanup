@@ -5,11 +5,17 @@
 
 import { Matrix4, Vector3, type Object3D, type WebGPURenderer } from "three/webgpu";
 import { GrainLayer } from "../grains";
+import { SparkLayer } from "../sparks";
 import { DrumSpray } from "./drum-spray";
+import { TrundleFx } from "./trundle-fx";
+import { TrundleTail } from "./trundle-tail";
+import { WheelDust } from "./wheel-dust";
 import {
   TRUNDLE_DRUM_FRONT_M,
+  TRUNDLE_DRUM_LIFT_M,
   TRUNDLE_DRUM_RADIUS_M,
   TRUNDLE_WHEEL_RADIUS_M,
+  TRUNDLE_WHEEL_REAR_M,
   buildTrundle,
   disposeTrundle,
   type TrundleParts,
@@ -29,6 +35,13 @@ export class TrundlePoseOut {
   work01 = 0;
   /** Headlamps lit. */
   lights = false;
+  /** Hopper fill 0..1 (sim `vehicleMotion.load01`). */
+  hopper01 = 0;
+  /** The sim's own ground read (predicted state): probe slopes (rise per m along heading / sim right) and air state. */
+  simGround = false;
+  slopeF = 0;
+  slopeR = 0;
+  airborne = false;
 }
 
 export interface TrundlePoseSource {
@@ -98,6 +111,12 @@ export class TrundlePresenter {
   parts: TrundleParts;
   readonly grains = new GrainLayer({ capacity: 512, seed: 11 });
   readonly spray = new DrumSpray();
+  /** Drum sparks and hopper-vent cold gas (one small additive draw, hidden while nothing lives). */
+  readonly sparks = new SparkLayer({ capacity: 128, seed: 13 });
+  readonly fx = new TrundleFx();
+  /** Wheel-kick dust trail while rolling (any intake state). */
+  readonly wheelDust = new WheelDust();
+  readonly tail = new TrundleTail();
   private readonly pose = new TrundlePoseOut();
   private readonly src = new Float64Array(3);
   private readonly pos = new Float64Array(3);
@@ -109,7 +128,12 @@ export class TrundlePresenter {
   private readonly fwdV = new Vector3();
   private readonly posV = new Vector3();
   private readonly m = new Matrix4();
-  private spinRad = 0;
+  private drumRollRad = 0;
+  private wheelRollRad = 0;
+  /** Drum scoop lift (0 = lowered to the ground while working, 1 = raised clear) and the rest height of the pivot. */
+  private drumLift = 1;
+  private drumRestY = Number.NaN;
+  private drumFor: Object3D | null = null;
   private world: Object3D | null = null;
   private disposed = false;
   /** Load the authored GLB after attach (default). */
@@ -129,6 +153,8 @@ export class TrundlePresenter {
     this.world = world;
     world.add(this.parts.root);
     this.grains.attachTo(vfx);
+    this.sparks.attachTo(vfx);
+    this.tail.attachTo(this.parts.chassis);
     if (this.loadAuthored) void this.upgrade();
   }
 
@@ -154,6 +180,7 @@ export class TrundlePresenter {
     next.root.matrixWorldNeedsUpdate = true;
     next.root.visible = old.root.visible;
     this.world.add(next.root);
+    this.tail.attachTo(next.chassis);
     old.root.removeFromParent();
     disposeTrundle(old);
     this.parts = next;
@@ -165,7 +192,9 @@ export class TrundlePresenter {
     const root = this.parts.root;
     if (!this.source.read(p)) {
       root.visible = false;
+      this.tail.reset();
       this.spray.step(this.grains.pool, dt, 0, 0, 0, 0, 0, 0, 0, 0);
+      this.fx.reset();
     } else {
       this.src[0] = p.px;
       this.src[1] = p.py;
@@ -191,11 +220,24 @@ export class TrundlePresenter {
       root.matrixWorldNeedsUpdate = true;
       root.visible = true;
       // Rolling: drum and wheels turn with the ground speed (a forward roll turns +X rotation).
-      this.spinRad = (this.spinRad + (p.speed * dt) / TRUNDLE_DRUM_RADIUS_M) % (Math.PI * 2);
-      this.parts.drumPivot.rotation.x = this.spinRad;
-      const wheel = ((this.spinRad * TRUNDLE_DRUM_RADIUS_M) / TRUNDLE_WHEEL_RADIUS_M) % (Math.PI * 2);
-      this.parts.wheelPivot.rotation.x = wheel;
+      const travel = p.speed * dt;
+      this.drumRollRad = (this.drumRollRad + travel / TRUNDLE_DRUM_RADIUS_M) % (Math.PI * 2);
+      this.wheelRollRad = (this.wheelRollRad + travel / TRUNDLE_WHEEL_RADIUS_M) % (Math.PI * 2);
+      this.parts.drumPivot.rotation.x = this.drumRollRad;
+      this.parts.wheelPivot.rotation.x = this.wheelRollRad;
       this.parts.lamps.visible = p.lights;
+      // Scoop: the drum rides down onto the ground while the intake works and lifts clear when it does not (idle, full,
+      // boosting, parked), eased so the transition reads as a mechanism and not a pop.
+      const pivot = this.parts.drumPivot;
+      if (this.drumFor !== pivot) {
+        this.drumFor = pivot;
+        this.drumRestY = pivot.position.y;
+      }
+      const liftTarget = p.work01 > 0 ? 0 : 1;
+      this.drumLift +=
+        (liftTarget - this.drumLift) * (1 - Math.exp(-(liftTarget > this.drumLift ? 6 : 12) * (dt > 0.05 ? 0.05 : dt)));
+      pivot.position.y = this.drumRestY + this.drumLift * TRUNDLE_DRUM_LIFT_M;
+      this.tail.update(dt, p.lights, p.speed, p.hopper01);
       // Spray from the drum's front edge, thrown along the render-space heading.
       const fl = Math.hypot(this.fwdV.x, this.fwdV.z) || 1;
       this.spray.step(
@@ -210,7 +252,40 @@ export class TrundlePresenter {
         this.fwdV.z / fl,
         this.pos[1]!,
       );
+      // Wheel-kick dust: horizontal heading and right from the render basis, thrown from the rear axle.
+      this.wheelDust.step(
+        this.grains.pool,
+        dt,
+        p.speed,
+        this.pos[0]!,
+        this.pos[1]!,
+        this.pos[2]!,
+        this.fwdV.x / fl,
+        this.fwdV.z / fl,
+        this.right.x / (Math.hypot(this.right.x, this.right.z) || 1),
+        this.right.z / (Math.hypot(this.right.x, this.right.z) || 1),
+        TRUNDLE_WHEEL_REAR_M,
+        this.pos[1]!,
+      );
+      this.fx.step(
+        this.sparks.pool,
+        dt,
+        p.speed,
+        p.work01,
+        this.pos[0]!,
+        this.pos[1]!,
+        this.pos[2]!,
+        this.fwdV.x,
+        this.fwdV.y,
+        this.fwdV.z,
+        this.upV.x,
+        this.upV.y,
+        this.upV.z,
+        TRUNDLE_DRUM_FRONT_M,
+        this.pos[1]!,
+      );
     }
+    this.sparks.update(dt, renderer);
     const live = this.grains.pool.live() > 0;
     if (live) {
       this.grains.mesh.visible = true;
@@ -222,6 +297,8 @@ export class TrundlePresenter {
     this.disposed = true;
     this.parts.root.removeFromParent();
     disposeTrundle(this.parts);
+    this.tail.dispose();
     this.grains.dispose();
+    this.sparks.dispose();
   }
 }

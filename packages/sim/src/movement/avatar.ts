@@ -10,12 +10,20 @@
 // clockwise seen from above (toward east = north x up).
 
 import type { SimConfig } from "../config/sim-config";
-import { cosTurn, sinTurn } from "../math/trig";
-import { quantize } from "../math/quantize";
+import { sinTurnInto, TURN_UNITS } from "../math/trig";
+import { quantize, STATE_QUANTUM_SCALE } from "../math/quantize";
+import { resolveObstacles, SHELL_STATE, type SimObstacles } from "./obstacles";
 
 /** Ground height source: H above the reference sphere at a unit direction (packages/world GroundHeight). */
 export interface SimGround {
   heightAtXYZ(x: number, y: number, z: number): number;
+  /** Static obstacles on this ground (worksite boulders, tors, crates); absent / null: none. */
+  readonly obstacles?: SimObstacles | null;
+  /**
+   * false: authored sites (Survey Points) stay where they are authored instead of sliding to the highest / lowest ground
+   * nearby (the worksite relief is dressing around the authored beacons). Absent: true (the baked terrain).
+   */
+  readonly snapFeatures?: boolean;
 }
 
 /** Move state codes (index into shared MOVE_STATES). */
@@ -101,6 +109,26 @@ export class AvatarState {
   lastImpactMps = 0;
   /** Plot hint for point -> plot. */
   plotHint = 0;
+  // ---- Suit and Promotions Board modifiers (M2-W2). The room writes them; the defaults (1 / 0 = "use the config")
+  // leave the plain lunar M1 behaviour bit-identical. Never saved: derived each tick from gear, board and input. ----
+  /** Extra jump launch speed multiplier (Loft: sqrt of the apex multiplier). */
+  jumpMult = 1;
+  /** Hop burst speed multiplier (suit gear / board; Ballast blends its own on top). */
+  hopBurstMult = 1;
+  /** Integer ticks of grounded time that refill the Hop Pack (Second Wind); 0 = the config value. */
+  hopRechargeNeed = 0;
+  /** Ballast Soles switched on (Earth-feel); the blend below follows it. */
+  ballastOn = false;
+  /** Ballast blend, ticks 0 .. ballast.blendTicks (0 = lunar, full = Earth-feel). Part of the reconciled feel timers. */
+  ballastBlend = 0;
+
+  constructor() {
+    // Double field representation from the start (a Smi field that later holds a fraction regeneralises the map).
+    this.jumpMult = 0.5;
+    this.jumpMult = 1;
+    this.hopBurstMult = 0.5;
+    this.hopBurstMult = 1;
+  }
 }
 
 // Scratch (module-level, reused; the sim is single-threaded per instance).
@@ -114,6 +142,13 @@ const basis = new Float64Array(9); // n, forward, right
 const turnArgs = new Float64Array(8);
 /** Slope probe heights: east +k, east -k, north +k, north -k. */
 const probeH = new Float64Array(4);
+/** cos / sin of the camera yaw. */
+const yawCS = new Float64Array(2);
+/** End-of-tick quantisation operands (position, velocity, height above ground, facing). */
+const quant = new Float64Array(10);
+/** Obstacle gather query (position, reach) and push-out operands (see movement/obstacles.ts). */
+const obsIo = new Float64Array(4);
+const obsSt = new Float64Array(SHELL_STATE);
 
 /** Writes up n, heading-frame north N and east E at the avatar position into `out[0..8]`, updating the frame bit. */
 export function headingBasis(a: AvatarState, out: Float64Array): void {
@@ -237,19 +272,67 @@ function turnToward(a: AvatarState, args: Float64Array): void {
   a.fz = fz * c + pz * s * sign;
 }
 
+// Per-tick Ballast numbers (see stepAvatar); typed scratch so no double local is a branch phi.
+const BAL = new Float64Array(12);
+const B_FRAC = 0;
+const B_GRAV = 1;
+const B_JUMP = 2;
+const B_HOP = 3;
+const B_HOPMAX = 4;
+const B_DECEL = 5;
+const B_ACCEL = 6;
+const B_AIRBRAKE = 7;
+const B_AIRACCEL = 8;
+const B_RATE = 9;
+
 /** Advances one avatar by one fixed tick. Allocation-free. */
 export function stepAvatar(a: AvatarState, intent: MoveIntent, cfg: SimConfig, ground: SimGround): void {
   const F = cfg.feel;
   const dt = cfg.dt;
   const R = cfg.moonRadiusM;
-  const g = cfg.gravityMps2;
+  // Ballast Soles: integer blend ticks toward Earth-feel; gravity, jump and hop numbers follow the blend.
+  // Every double below goes through the BAL typed array (written in both branches): a double local reassigned across a
+  // branch (or picked by a ternary) is a phi that Maglev boxes into a fresh HeapNumber per actor-tick (alloc guard).
+  // With blend 0 the formulas reduce exactly to the plain lunar numbers (x * 1, x + 0).
+  const bt = cfg.ballast;
+  BAL[B_FRAC] = 0;
+  BAL[B_GRAV] = 1;
+  BAL[B_JUMP] = 1;
+  BAL[B_HOP] = 1;
+  BAL[B_HOPMAX] = F.hopMaxUpMps;
+  BAL[B_DECEL] = F.releaseMps2;
+  BAL[B_ACCEL] = 0;
+  BAL[B_AIRBRAKE] = F.airBrakeMps2;
+  BAL[B_AIRACCEL] = F.airAccelMps2;
+  if (bt !== null) {
+    if (a.ballastOn) {
+      if (a.ballastBlend < bt.blendTicks) a.ballastBlend++;
+    } else if (a.ballastBlend > 0) a.ballastBlend--;
+    if (a.ballastBlend > 0) {
+      BAL[B_FRAC] = a.ballastBlend / bt.blendTicks;
+      BAL[B_GRAV] = bt.gravityMult;
+      BAL[B_JUMP] = bt.jumpV0Mult;
+      BAL[B_HOP] = bt.hopBurstMult;
+      BAL[B_HOPMAX] = bt.hopMaxUpMps;
+      BAL[B_DECEL] = bt.groundDecelMps2;
+      BAL[B_ACCEL] = bt.groundAccelMps2;
+      BAL[B_AIRBRAKE] = bt.airBrakeMps2;
+      BAL[B_AIRACCEL] = bt.airAccelMps2;
+    }
+  } else if (a.ballastBlend !== 0) a.ballastBlend = 0;
+  const ballast = BAL[B_FRAC]! > 0;
+  const g = cfg.gravityMps2 * (1 + (BAL[B_GRAV]! - 1) * BAL[B_FRAC]!);
+  const jumpV0 = cfg.jumpV0Mps * a.jumpMult * (1 + (BAL[B_JUMP]! - 1) * BAL[B_FRAC]!);
   headingBasis(a, basis);
   const nx = basis[0]!;
   const ny = basis[1]!;
   const nz = basis[2]!;
   // Camera forward / right from yaw (deterministic table).
-  const cy = cosTurn(intent.yaw);
-  const sy = sinTurn(intent.yaw);
+  // Typed-array form (no float64 return through a call that may stay un-inlined); cosTurn(y) = sinTurn(y + 1/4 turn).
+  sinTurnInto(intent.yaw + TURN_UNITS / 4, yawCS, 0);
+  sinTurnInto(intent.yaw, yawCS, 1);
+  const cy = yawCS[0]!;
+  const sy = yawCS[1]!;
   const fwx = basis[3]! * cy + basis[6]! * sy;
   const fwy = basis[4]! * cy + basis[7]! * sy;
   const fwz = basis[5]! * cy + basis[8]! * sy;
@@ -297,7 +380,7 @@ export function stepAvatar(a: AvatarState, intent: MoveIntent, cfg: SimConfig, g
     // Hop recharge accumulates on the ground.
     if (a.hopCharges < a.hopMaxCharges) {
       a.hopRechargeTicks++;
-      if (a.hopRechargeTicks >= cfg.hopRechargeTicks) {
+      if (a.hopRechargeTicks >= (a.hopRechargeNeed > 0 ? a.hopRechargeNeed : cfg.hopRechargeTicks)) {
         a.hopCharges = a.hopMaxCharges;
         a.hopRechargeTicks = 0;
       }
@@ -362,12 +445,13 @@ export function stepAvatar(a: AvatarState, intent: MoveIntent, cfg: SimConfig, g
       }
       const tl = Math.sqrt(tx * tx + ty * ty + tz * tz);
       const vl = Math.sqrt(vtx * vtx + vty * vty + vtz * vtz);
-      let rate: number;
-      if (tl < 1e-9) rate = F.releaseMps2;
-      else if (vtx * tx + vty * ty + vtz * tz < 0) rate = F.reverseMps2;
-      else if (tl < vl) rate = F.releaseMps2;
-      else rate = vl < cfg.walkMps ? F.accelWalkMps2 : F.accelLopeMps2;
-      rate *= a.recoverAccelMult;
+      if (tl < 1e-9) BAL[B_RATE] = BAL[B_DECEL]!;
+      else if (vtx * tx + vty * ty + vtz * tz < 0) BAL[B_RATE] = F.reverseMps2;
+      else if (tl < vl) BAL[B_RATE] = BAL[B_DECEL]!;
+      else if (ballast) BAL[B_RATE] = BAL[B_ACCEL]!;
+      else if (vl < cfg.walkMps) BAL[B_RATE] = F.accelWalkMps2;
+      else BAL[B_RATE] = F.accelLopeMps2;
+      const rate = BAL[B_RATE]! * a.recoverAccelMult;
       const dx = tx - vtx;
       const dy = ty - vty;
       const dz = tz - vtz;
@@ -391,7 +475,7 @@ export function stepAvatar(a: AvatarState, intent: MoveIntent, cfg: SimConfig, g
       doJump(a, cfg);
       const hs = Math.sqrt(vtx * vtx + vty * vty + vtz * vtz);
       a.airSpeedCap = hs > cfg.walkMps ? hs : cfg.walkMps;
-      vnew = cfg.jumpV0Mps;
+      vnew = jumpV0;
     }
   } else {
     // Airborne.
@@ -400,13 +484,13 @@ export function stepAvatar(a: AvatarState, intent: MoveIntent, cfg: SimConfig, g
       doJump(a, cfg);
       const hs = Math.sqrt(vtx * vtx + vty * vty + vtz * vtz);
       a.airSpeedCap = hs > cfg.walkMps ? hs : cfg.walkMps;
-      vnew = cfg.jumpV0Mps;
+      vnew = jumpV0;
     } else {
       const hop = intent.hopPressed || (intent.jumpPressed && a.coyoteTicks === 0);
       if (hop && a.hopCharges > 0 && a.hopIntervalTicks === 0) {
         // Hop Pack burst with fall arrest.
         if (vnew < 0) vnew = 0;
-        const b = cfg.hopBurstMps;
+        const b = cfg.hopBurstMps * a.hopBurstMult * (1 + (BAL[B_HOP]! - 1) * BAL[B_FRAC]!);
         if (mag > 1e-6) {
           vnew += b * F.hopCos35;
           vtx += wx * b * F.hopSin35;
@@ -415,7 +499,8 @@ export function stepAvatar(a: AvatarState, intent: MoveIntent, cfg: SimConfig, g
         } else {
           vnew += b;
         }
-        if (vnew > F.hopMaxUpMps) vnew = F.hopMaxUpMps;
+        const maxUp = F.hopMaxUpMps + (BAL[B_HOPMAX]! - F.hopMaxUpMps) * BAL[B_FRAC]!;
+        if (vnew > maxUp) vnew = maxUp;
         const hl = Math.sqrt(vtx * vtx + vty * vty + vtz * vtz);
         if (hl > F.hopMaxHorizontalMps) {
           const s = F.hopMaxHorizontalMps / hl;
@@ -440,8 +525,9 @@ export function stepAvatar(a: AvatarState, intent: MoveIntent, cfg: SimConfig, g
     // Air control.
     if (wishFrac > 0) {
       const along = vtx * wx + vty * wy + vtz * wz;
-      const rate = along < 0 ? F.airBrakeMps2 : F.airAccelMps2;
-      const s = rate * dt * wishFrac;
+      if (along < 0) BAL[B_RATE] = BAL[B_AIRBRAKE]!;
+      else BAL[B_RATE] = BAL[B_AIRACCEL]!;
+      const s = BAL[B_RATE]! * dt * wishFrac;
       vtx += wx * s;
       vty += wy * s;
       vtz += wz * s;
@@ -485,6 +571,23 @@ export function stepAvatar(a: AvatarState, intent: MoveIntent, cfg: SimConfig, g
   let py = a.py;
   let pz = a.pz;
   const snapDist = intent.sweeping ? F.snapSweepM : intent.lope ? F.snapLopeM : F.snapWalkM;
+  // Static obstacles near the tick's path (gathered once; sub-steps of <= 0.15 m cannot tunnel a >= 0.45 m collider).
+  const obs = ground.obstacles;
+  const cand = obs === undefined || obs === null ? null : obs.candidates;
+  let nObs = 0;
+  // The enclosed home base (walls, doorways, roofs): only near it.
+  const shell = obs === undefined || obs === null || obs.shell === undefined ? null : obs.shell;
+  let inShell = false;
+  if (obs !== undefined && obs !== null) {
+    obsIo[0] = px;
+    obsIo[1] = py;
+    obsIo[2] = pz;
+    obsIo[3] = speed * dt + obs.avatarRadiusM + 0.25;
+    nObs = obs.gather(obsIo);
+    obsSt[6] = obs.avatarRadiusM;
+    obsSt[8] = F.capsuleHeightM;
+    if (shell !== null) inShell = shell.near(obsIo);
+  }
   for (let i = 0; i < n; i++) {
     let l = Math.sqrt(px * px + py * py + pz * pz);
     let ux = px / l;
@@ -501,10 +604,35 @@ export function stepAvatar(a: AvatarState, intent: MoveIntent, cfg: SimConfig, g
     const tbx = vx - vnb * ux;
     const tby = vy - vnb * uy;
     const tbz = vz - vnb * uz;
-    const tSpeed = Math.sqrt(tbx * tbx + tby * tby + tbz * tbz);
+    let tSpeed = Math.sqrt(tbx * tbx + tby * tby + tbz * tbz);
     px += vx * h;
     py += vy * h;
     pz += vz * h;
+    if (cand !== null && (nObs > 0 || inShell)) {
+      obsSt[0] = px;
+      obsSt[1] = py;
+      obsSt[2] = pz;
+      obsSt[3] = vx;
+      obsSt[4] = vy;
+      obsSt[5] = vz;
+      obsSt[7] = a.heightAboveGround;
+      let hits = inShell && shell !== null ? shell.resolveAvatar(obsSt) : 0;
+      if (nObs > 0) hits += resolveObstacles(obsSt, cand, nObs);
+      if (hits > 0) {
+        px = obsSt[0]!;
+        py = obsSt[1]!;
+        pz = obsSt[2]!;
+        vx = obsSt[3]!;
+        vy = obsSt[4]!;
+        vz = obsSt[5]!;
+        // The slide keeps only the tangential speed left after the push (never re-inflated by the re-split below).
+        const vb = vx * ux + vy * uy + vz * uz;
+        const sx = vx - vb * ux;
+        const sy2 = vy - vb * uy;
+        const sz = vz - vb * uz;
+        tSpeed = Math.sqrt(sx * sx + sy2 * sy2 + sz * sz);
+      }
+    }
     l = Math.sqrt(px * px + py * py + pz * pz);
     ux = px / l;
     uy = py / l;
@@ -559,17 +687,31 @@ export function stepAvatar(a: AvatarState, intent: MoveIntent, cfg: SimConfig, g
       a.heightAboveGround = above;
     }
   }
-  a.px = quantize(px);
-  a.py = quantize(py);
-  a.pz = quantize(pz);
-  a.vx = quantize(vx);
-  a.vy = quantize(vy);
-  a.vz = quantize(vz);
-  a.heightAboveGround = quantize(a.heightAboveGround);
+  // End-of-tick quantisation, bit-identical to `quantize` but written out here: whether V8 inlines `quantize` into
+  // this large function varies run to run, and a non-inlined call boxes its double argument and result (alloc guard).
+  const q = quant;
+  q[0] = px;
+  q[1] = py;
+  q[2] = pz;
+  q[3] = vx;
+  q[4] = vy;
+  q[5] = vz;
+  q[6] = a.heightAboveGround;
   const fl = Math.sqrt(a.fx * a.fx + a.fy * a.fy + a.fz * a.fz);
-  a.fx = quantize(a.fx / fl);
-  a.fy = quantize(a.fy / fl);
-  a.fz = quantize(a.fz / fl);
+  q[7] = a.fx / fl;
+  q[8] = a.fy / fl;
+  q[9] = a.fz / fl;
+  for (let i = 0; i < 10; i++) q[i] = Math.round(q[i]! * STATE_QUANTUM_SCALE) / STATE_QUANTUM_SCALE + 0;
+  a.px = q[0]!;
+  a.py = q[1]!;
+  a.pz = q[2]!;
+  a.vx = q[3]!;
+  a.vy = q[4]!;
+  a.vz = q[5]!;
+  a.heightAboveGround = q[6]!;
+  a.fx = q[7]!;
+  a.fy = q[8]!;
+  a.fz = q[9]!;
 }
 
 /** Jump state flags; the caller sets `airSpeedCap` (keeps doubles out of the call). */

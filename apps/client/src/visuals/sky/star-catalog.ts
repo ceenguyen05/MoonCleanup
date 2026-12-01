@@ -95,19 +95,31 @@ export function generateStars(seed = 20261117, bins: typeof MAGNITUDE_BINS = MAG
   return { count, dirs, mag, colour };
 }
 
-/** Limiting magnitude from the scripted exposure (rendering-pipeline section 6): 6.5 at night, about 2.5 at noon. */
+/**
+ * Limiting magnitude from the scripted exposure: 6.5 at night, about 4.3 at noon (airless sky look pass 2026-11-19: the
+ * Moon has no daytime sky glow, so a few hundred stars stay up by day, as in the reference; was 2.5 at noon). Floor 3.5.
+ */
 export function limitingMagnitude(ev100: number, presetCap = 6.5): number {
-  const m = 6.5 - (ev100 - 7.3) * (4 / 7);
-  return Math.min(presetCap, Math.max(2.0, Math.min(6.5, m)));
+  const m = 6.5 - (ev100 - 7.3) * (2.2 / 7);
+  return Math.min(presetCap, Math.max(3.5, Math.min(6.5, m)));
 }
 
-/** Peak scene-linear value of a star of magnitude `mag` (about 4x per two magnitudes, clamped below the bloom threshold). */
+/** Peak scene-linear value of a star of magnitude `mag` (about 3.5x per two magnitudes, clamped below the bloom threshold). */
 export function starPeak(mag: number): number {
-  return Math.min(2.6, 0.045 * Math.pow(10, -0.4 * (mag - 6.5) * 0.62));
+  return Math.min(2.6, 0.085 * Math.pow(10, -0.4 * (mag - 6.5) * 0.62));
 }
 
-/** Gaussian radius of the star disk in output pixels: 1.2 (faintest) to 2.0 (brightest). */
+/**
+ * Core radius of the star disk in pixels of the target it is drawn into: 0.9 (faintest) to 1.5 (brightest). Pinpoint on
+ * purpose (look pass 2026-11-19): on the Low preset the scene renders at about half the output resolution, so a 1.2 px
+ * radius used to upscale into a 5 px blob.
+ */
 export function starRadiusPx(mag: number): number {
   const t = Math.min(1, Math.max(0, (6.5 - mag) / 8));
-  return 1.2 + 0.8 * t;
+  return 0.9 + 0.6 * t;
+}
+
+/** Weight (0..1) of the faint, bloom-free halo of the brightest stars (0 for magnitude 2.5 and fainter). */
+export function starGlow(mag: number): number {
+  return Math.min(1, Math.max(0, (2.5 - mag) / 3));
 }

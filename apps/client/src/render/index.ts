@@ -1,4 +1,4 @@
-// Public surface of the render module (rendering-engineer). Other client folders import from "../render" only,
+// Public surface of the render module (rendering). Other client folders import from "../render" only,
 // and reach the running renderer through the service registry (`renderer`, `sceneRoots`, `quality`).
 // Hooks and usage: ./README.md.
 
@@ -114,9 +114,16 @@ export {
 export { clampScale, RenderScale } from "./render-scale";
 export {
   DYNRES_FLOOR_HINT_S,
+  DYNRES_FRAMERATE_TUNING,
+  DYNRES_PREFERENCES,
+  DYNRES_SHARP_TUNING,
   DYNRES_TUNING,
   DynamicResolution,
+  defaultDynresPreference,
   dynresTargetMs,
+  dynresTuningFor,
+  resolveDynresPreference,
+  type DynresPreference,
   type DynresRange,
   type DynresSignal,
   type DynresTuning,
@@ -155,6 +162,15 @@ export {
   type GpuClass,
   type GpuClassTable,
 } from "./tier";
+export {
+  chooseTerrainCube,
+  describeTerrainCube,
+  readTerrainCubeSignals,
+  TERRAIN_CUBE_SIZES,
+  type TerrainCubeChoice,
+  type TerrainCubeSignals,
+  type TerrainCubeSize,
+} from "./terrain-cube";
 export {
   BACKEND_OVERRIDES,
   parseRenderUrlOptions,

@@ -1,6 +1,15 @@
 // Lazy gameplay presentation: no network imports; tool work only from authoritative Solo telemetry (never speculated).
-import type { ClientModule, FrameInfo, ModuleContext, RoomHost, ViewportSize } from "@moon-cleanup/shared";
 import {
+  AVATAR_ACTION_STATES,
+  type ClientModule,
+  type FrameInfo,
+  type ModuleContext,
+  type RoomHost,
+  type ViewportSize,
+} from "@moon-cleanup/shared";
+import { VEHICLE_FEEL } from "@moon-cleanup/game-data";
+import {
+  ANIM_EVENT,
   AnimationModule,
   TOOL,
   strokeCurveIO,
@@ -10,6 +19,7 @@ import {
   type AvatarAnimInput,
 } from "../animation";
 import type { GameplayModule, RenderMapper } from "../gameplay";
+import type { AvatarAudioEmitter } from "./avatar-audio";
 
 /** Structural view of LocalRoomHostImpl.toolAnim (sim-host/tool-telemetry.ts); the app never imports sim-host internals. */
 export interface ToolAnimSnapshot {
@@ -40,6 +50,8 @@ import type { AnimationBinder } from "./online-launch";
 import type { ClientServices } from "./services";
 
 export const SOLO_AVATAR_SLOT = 15;
+/** Sim action state index the animator maps to the vehicle base state. */
+const ACT_SEATED = AVATAR_ACTION_STATES.indexOf("seated");
 /** Render time without a new telemetry serial after which tool work is treated as stale (sim ticks at 20 Hz). */
 export const STALE_TELEMETRY_S = 0.25;
 export const FLAT_AVATAR_GROUND: AnimGround = {
@@ -48,19 +60,80 @@ export const FLAT_AVATAR_GROUND: AnimGround = {
   },
 };
 
+/**
+ * View kicks of the own avatar's presentation events (radians; small, visual only, gated by the rig's reduced motion).
+ * A stroke reversal sways the view sideways with the swing, a tool contact taps it down, a hop nudges it up and a landing
+ * nods it down in proportion to the impact.
+ */
+export const CAMERA_KICK = {
+  turnYawRad: 0.0045,
+  turnPitchRad: 0.0015,
+  contactPitchRad: -0.004,
+  hopPitchRad: 0.012,
+  landBaseRad: 0.004,
+  landPerMpsRad: 0.0025,
+  landMaxRad: 0.024,
+  /** Impacts softer than this (m/s) do not nod the view. */
+  landMinMps: 1.5,
+} as const;
+
 /** Actual presented Solo feet plus predicted physical state. Nothing is inferred from key presses. */
 export class SoloAvatarFeed {
   private toolClass = 0;
   private prevJumped = false;
   private previousSeq = -1;
   private fresh = true;
+  /** Own footstep / jump / landing audio events (set by boot when audio is on); null = silent. */
+  audio: AvatarAudioEmitter | null = null;
+  /** The last provider call posed the walking own avatar (not seated, not absent): its animation events are the player's. */
+  onFoot = false;
+  private readonly audioSample = {
+    px: 0,
+    py: 0,
+    pz: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    grounded: true,
+    jumped: false,
+    impactMps: 0,
+  };
   readonly provider: AnimInputProvider = (slot, frame, input) => {
     if (slot !== SOLO_AVATAR_SLOT) return false;
     const p = this.gameplay.predictor;
+    if (this.host()?.kind === "local" && this.gameplay.drive.isActive) {
+      // M1-W8-T02: at the Trundle handle the custodian stays visible in the vehicle pose (sim "seated"): feet on the
+      // handle point behind the drive view's chassis, moving with it. Presentation only.
+      const v = this.gameplay.drive.vehiclePose;
+      const back = this.handleBackM;
+      input.pos[0] = v.px - v.fx * back;
+      input.pos[1] = v.py - v.fy * back;
+      input.pos[2] = v.pz - v.fz * back;
+      input.vel[0] = v.fx * v.speed;
+      input.vel[1] = v.fy * v.speed;
+      input.vel[2] = v.fz * v.speed;
+      input.facing[0] = v.fx;
+      input.facing[1] = v.fy;
+      input.facing[2] = v.fz;
+      input.grounded = true;
+      input.heightAboveGround = 0;
+      input.impactMps = 0;
+      input.jumped = false;
+      input.actionState = ACT_SEATED;
+      input.teleport = this.fresh;
+      this.fresh = false;
+      input.toolClass = this.toolClass;
+      this.stopWork(input);
+      this.audio?.reset();
+      this.onFoot = false;
+      return true;
+    }
     if (this.host()?.kind !== "local" || p === null || !p.ready || this.gameplay.drive.isActive) {
+      this.onFoot = false;
       this.fresh = true;
       this.lastSerial = -1;
       this.sinceSerialS = 0;
+      this.audio?.reset();
       return false;
     }
     const st = p.state;
@@ -80,9 +153,26 @@ export class SoloAvatarFeed {
     input.jumped = st.jumped && (seq !== this.previousSeq || !this.prevJumped);
     this.prevJumped = st.jumped;
     this.previousSeq = seq;
+    this.onFoot = true;
+    if (input.jumped) this.gameplay.kickCamera(CAMERA_KICK.hopPitchRad, 0);
     input.actionState = 0;
     input.teleport = this.fresh;
     this.fresh = false;
+    if (this.audio !== null) {
+      // Footsteps land on the animator's foot plants (drained by the module); the distance model is the fallback.
+      this.audio.animatedSteps = true;
+      const a = this.audioSample;
+      a.px = input.pos[0]!;
+      a.py = input.pos[1]!;
+      a.pz = input.pos[2]!;
+      a.vx = st.vx;
+      a.vy = st.vy;
+      a.vz = st.vz;
+      a.grounded = input.grounded;
+      a.jumped = input.jumped;
+      a.impactMps = input.impactMps;
+      this.audio.observe(a, frame.dt);
+    }
     // Tool work comes only from the authoritative telemetry of the concrete local host (never fabricated). Absent,
     // stale (other tool equipped) or inactive data shows the held tool only.
     const tele = (this.host() as unknown as { toolAnim?: ToolAnimSnapshot } | null)?.toolAnim;
@@ -180,6 +270,8 @@ export class SoloAvatarFeed {
     this.sinceSerialS = 0;
   }
 
+  /** Trundle handle offset behind the chassis (the sim's table). */
+  private readonly handleBackM = VEHICLE_FEEL["vehicle.trundle"]?.handleBackM ?? 0.9;
   private toolCode = -1;
   private lastSerial = -1;
   private sinceSerialS = 0;
@@ -270,6 +362,7 @@ export class SoloAvatarModule implements ClientModule<ClientServices> {
   private heightPx = 720;
   private offHost: (() => void) | null = null;
   private offShift: (() => void) | null = null;
+  private offWarmup: (() => void) | null = null;
   private disposed = false;
 
   constructor(
@@ -303,9 +396,38 @@ export class SoloAvatarModule implements ClientModule<ClientServices> {
     const roots = ctx.services.get("sceneRoots");
     this.camera = roots.camera;
     roots.world.add(this.view.root);
+    // Held-tool models join the pipeline warm-up (first-use compile hitch after Clock In, perf pass 2026-11-19).
+    const fpTool = this.view.fpTool;
+    const world = roots.world;
+    // The full-body custodian (third person, `V`) is spawned only when the host's animator binds, after the boot warm-up:
+    // a stand-in from the same cast draws every LOD level (and its shadow) during each warm-up instead (perf pass
+    // 2026-11-19: 317-617 ms gaps on the first `V`).
+    this.offWarmup = ctx.services.get("renderer").addWarmupSource((active) => {
+      fpTool.setWarmup(active);
+      this.setCustodianWarmup(active, world);
+    });
     const hosts = ctx.services.get("roomHost");
     this.bindHost(hosts.current);
     this.offHost = hosts.onChange((host) => this.bindHost(host));
+  }
+
+  private warmCustodian: ReturnType<BlockoutCast["spawn"]> | null = null;
+
+  private setCustodianWarmup(active: boolean, world: import("three/webgpu").Object3D): void {
+    if (active) {
+      if (this.warmCustodian !== null) return;
+      const stand = this.cast.spawn(0);
+      stand.lod.autoUpdate = false;
+      for (const level of stand.lod.levels) level.object.visible = true;
+      stand.object.traverse((child) => {
+        child.frustumCulled = false;
+      });
+      world.add(stand.object);
+      this.warmCustodian = stand;
+    } else if (this.warmCustodian !== null) {
+      this.warmCustodian.dispose();
+      this.warmCustodian = null;
+    }
   }
 
   private bindHost(host: RoomHost | null): void {
@@ -321,7 +443,10 @@ export class SoloAvatarModule implements ClientModule<ClientServices> {
 
   update(frame: FrameInfo): void {
     this.animation.update(frame);
-    this.view.hideLocal = this.gameplay.rig.mode === "first";
+    this.drainAnimEvents();
+    // At the Trundle the chase camera shows the custodian pushing (hidden again while the camera is near the helmet).
+    this.view.hideLocal = this.gameplay.rig.mode === "first" && this.gameplay.drive.camera.blend01 < 0.5;
+    this.view.fpTool.reducedMotion = this.gameplay.rig.settings.reducedMotion;
     this.view.update(frame.dt, this.camera, this.heightPx);
   }
 
@@ -329,9 +454,49 @@ export class SoloAvatarModule implements ClientModule<ClientServices> {
     this.heightPx = size.heightCssPx;
   }
 
+  /**
+   * Presentation events of the own walking avatar (pooled records, drained once per frame): foot plants -> footstep audio
+   * (+ the dust puff that follows the bus event), stroke reversal / tool contact / landing -> small camera kicks. Never
+   * touches the sim; the rig drops kicks under reduced motion.
+   */
+  private drainAnimEvents(): void {
+    const events = this.animation.events;
+    const n = events.length;
+    const feed = this.feed;
+    if (n === 0 || !feed.onFoot) return;
+    const gameplay = this.gameplay;
+    const k = CAMERA_KICK;
+    for (let i = 0; i < n; i++) {
+      const e = events.at(i);
+      if (e.slot !== SOLO_AVATAR_SLOT) continue;
+      switch (e.type) {
+        case ANIM_EVENT.footPlanted:
+          feed.audio?.step(e.value);
+          break;
+        case ANIM_EVENT.toolTurn:
+          gameplay.kickCamera(k.turnPitchRad, e.value * k.turnYawRad);
+          break;
+        case ANIM_EVENT.toolContact:
+          if (e.code === 1) gameplay.kickCamera(k.contactPitchRad, 0);
+          break;
+        case ANIM_EVENT.landed:
+          if (e.value >= k.landMinMps) {
+            const nod = k.landBaseRad + e.value * k.landPerMpsRad;
+            gameplay.kickCamera(-(nod > k.landMaxRad ? k.landMaxRad : nod), 0);
+          }
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
   dispose(): void {
     this.disposed = true;
     this.offHost?.();
+    this.offWarmup?.();
+    this.warmCustodian?.dispose();
+    this.warmCustodian = null;
     this.offShift?.();
     this.offHost = null;
     this.offShift = null;

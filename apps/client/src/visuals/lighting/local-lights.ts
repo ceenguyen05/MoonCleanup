@@ -28,6 +28,7 @@ import {
 } from "three/webgpu";
 import type { ShadowFilterId } from "../look-knobs";
 import { shadowFilterFor } from "./shadow-filter";
+import { markShadowLodCamera } from "./shadow-lod-guard";
 
 // three's light-node internals are not in @types/three; the graph is built once per material, never per frame.
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -120,6 +121,7 @@ export function markLampCasters(root: Object3D, skip?: (object: Object3D) => boo
 export function configureLampShadow(lamp: SpotLight, sizePx: number, filter: ShadowFilterId): void {
   lamp.shadow.mapSize.set(sizePx, sizePx);
   lamp.shadow.camera.layers.set(LAMP_CASTER_LAYER);
+  markShadowLodCamera(lamp.shadow.camera);
   const fn = shadowFilterFor(filter);
   if (fn !== null) (lamp.shadow as Loose).filterNode = fn;
 }

@@ -24,15 +24,15 @@ export interface SlotSpec {
 }
 
 export const SLOTS: readonly SlotSpec[] = [
-  { name: "suit", base: 0xe4dccb, roughness: 0.8, metalness: 0, player: 0, emissive: 0, lamp: 0 },
-  { name: "bellows", base: 0x1c8c84, roughness: 0.7, metalness: 0, player: 0, emissive: 0, lamp: 0 },
-  { name: "graphite", base: 0x2b2f34, roughness: 0.6, metalness: 0, player: 0, emissive: 0, lamp: 0 },
+  { name: "suit", base: 0xe7eff0, roughness: 0.8, metalness: 0, player: 0, emissive: 0, lamp: 0 },
+  { name: "bellows", base: 0x248f9e, roughness: 0.7, metalness: 0, player: 0, emissive: 0, lamp: 0 },
+  { name: "graphite", base: 0x293b59, roughness: 0.6, metalness: 0, player: 0, emissive: 0, lamp: 0 },
   { name: "steel", base: 0xc9cccf, roughness: 0.35, metalness: 1, player: 0, emissive: 0, lamp: 0 },
-  { name: "hazard", base: 0xf2b705, roughness: 0.45, metalness: 0, player: 0, emissive: 0, lamp: 0 },
+  { name: "hazard", base: 0xffaa4f, roughness: 0.45, metalness: 0, player: 0, emissive: 0, lamp: 0 },
   { name: "playerPlate", base: 0xffffff, roughness: 0.5, metalness: 0, player: 1, emissive: 0, lamp: 0 },
   { name: "playerGlow", base: 0xffffff, roughness: 0.4, metalness: 0, player: 1, emissive: 0.4, lamp: 0 },
-  // Smoked bronze visor: dark, glossy, partly metallic so the environment (lit ground, Earth) shows as a Fresnel rim.
-  { name: "visor", base: 0x4a3622, roughness: 0.08, metalness: 0.75, player: 0, emissive: 0, lamp: 0 },
+  // Blue laminated faceplate with a lightly metallic glaze.
+  { name: "visor", base: 0x22597e, roughness: 0.21, metalness: 0.46, player: 0, emissive: 0, lamp: 0 },
   { name: "lampLens", base: 0xfff1d6, roughness: 0.2, metalness: 0, player: 0, emissive: 6, lamp: 1 },
   { name: "sole", base: 0x1f2226, roughness: 0.9, metalness: 0, player: 0, emissive: 0, lamp: 0 },
   // Desk Duster v0 (naming bible T1: polished wood and brass, graphite bristles).
@@ -43,7 +43,7 @@ export const SLOTS: readonly SlotSpec[] = [
   // glyph atlas (art-direction 4.4). Rubber: squeegee blade. Orange grip: the scuffed Crescent Squeegee grip.
   { name: "glyph", base: 0xffffff, roughness: 0.5, metalness: 0, player: 1, emissive: 0, lamp: 0 },
   { name: "rubber", base: 0x16181a, roughness: 0.75, metalness: 0, player: 0, emissive: 0, lamp: 0 },
-  { name: "orangeGrip", base: 0xd9772e, roughness: 0.7, metalness: 0, player: 0, emissive: 0, lamp: 0 },
+  { name: "orangeGrip", base: 0xff835d, roughness: 0.7, metalness: 0, player: 0, emissive: 0, lamp: 0 },
 ];
 
 /** Numeral ink of the glyph slot (graphite, sRGB hex). */

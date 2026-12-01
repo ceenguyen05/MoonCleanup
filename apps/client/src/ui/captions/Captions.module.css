@@ -1,0 +1,50 @@
+/* Sound captions: whole-px sizes from tokens, no transform on text sizing, no blur over text. Opacity/transform only. */
+.strip {
+  --mc-caption-w: min(round(calc(480px * var(--mc-hud-scale)), var(--mc-px)), calc(100% - 2 * var(--mc-safe)));
+
+  position: absolute;
+  left: 50%;
+  bottom: round(calc(120px * var(--mc-hud-scale)), var(--mc-px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--mc-sp-1);
+  width: var(--mc-caption-w);
+  margin-left: calc(-0.5 * var(--mc-caption-w));
+  pointer-events: none;
+}
+
+.line {
+  margin: 0;
+  padding: var(--mc-sp-1) var(--mc-sp-3);
+  color: var(--mc-text-1);
+  background: var(--mc-glass-bg-strong);
+  border-radius: var(--mc-r-md);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+  font-size: var(--mc-fs-body);
+  line-height: var(--mc-lh-body);
+  text-align: center;
+  animation: caption-in var(--mc-dur-fade-in) ease-out both;
+}
+
+@keyframes caption-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+:global(#mc-ui[data-motion="reduced"]) .line {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .line {
+    animation: none;
+  }
+}

@@ -4,8 +4,24 @@
 
 /** Linear albedo of dusty ground and clean ground (art-direction 3.2 / D-02: about 4x). Single source for the game. */
 /** 0.085 in the spec; 0.0785 here compensates the dielectric specular lift (+4 codes on dark chips, measured M0-W3-T03b) so grime lands on its 119 target and the clean/grime ratio stays >= 1.5. */
-export const ALBEDO_GRIME = 0.0785;
-export const ALBEDO_CLEAN = 0.34;
+// Visual review 2026-11-19 (VT A1): swept lanes read only slightly lighter in the game (auto exposure lifts a mostly
+// dusty frame), so grime is darker and clean ground brighter than the M0 calibration (0.0785 / 0.34, ratio 4.3x -> 5.7x).
+// Round 3 (2026-11-19, fully-cleaned patch review): dust darker still and clean a touch brighter, so the patch keeps a
+// >= 2x luma ratio at a low sun too (0.07 / 0.40 -> 0.058 / 0.42, ratio 7.2x in albedo).
+// M4 fidelity (2026-11-20, measured on the fully-cleaned disc capture): the game showed 1.6x noon / 1.46x low sun in
+// display luma (AgX compresses a 7x albedo ratio to ~2.3 stops); 0.036 / 0.50 (13.9x) lands >= 2x at noon, and the
+// terrain's low-sun dust shadowing (LOW_SUN_DUST) carries it at a low sun. Exposure is scripted, so darker dust does not
+// lift the clean ground.
+// 2026-11-23 (visible dust): the palest dust drift measured 1.83x at noon and 1.73x at 12.5 degrees; 0.030 with the drift
+// mean (DUST_DRIFT) keeps every drift at 2x / 1.8x or better.
+export const ALBEDO_GRIME = 0.03;
+export const ALBEDO_CLEAN = 0.5;
+
+/**
+ * Low-sun dust micro-shadowing (Hapke-style roughness shadowing): rough fluffy dust darkens faster than Lambert as the
+ * sun drops, smooth swept ground does not. Grime albedo x mix(darken, 1, smoothstep(fromSin, toSin, N.L)).
+ */
+export const LOW_SUN_DUST = { darken: 0.46, fromSin: 0.12, toSin: 0.45 } as const;
 
 /** Calibration chart patches (VT-M0-06): linear albedo and expected display luma at the noon key, AgX on, +-8. */
 export const CHART_PATCHES = [
@@ -28,9 +44,9 @@ export function lumaNormalised(rgb: Rgb): Rgb {
   return [rgb[0] / l, rgb[1] / l, rgb[2] / l];
 }
 
-/** Dust is warm gray-brown (a* +1..+3, b* +4..+7); clean ground neutral with a hair of cool (art-direction 3.2). */
-export const GRIME_TINT: Rgb = lumaNormalised([1.1, 1.0, 0.84]);
-export const CLEAN_TINT: Rgb = lumaNormalised([0.985, 1.0, 1.025]);
+/** Mauve regolith and cool ivory swept lanes, normalised to preserve cleaning contrast. */
+export const GRIME_TINT: Rgb = lumaNormalised([1.12, 0.95, 1.16]);
+export const CLEAN_TINT: Rgb = lumaNormalised([0.83, 1.06, 1.2]);
 
 /** Roughness: dust 0.97; clean 0.82 after one pass down to 0.62 fully polished (art-direction 3.2). */
 export const ROUGHNESS_GRIME = 0.97;
@@ -55,8 +71,10 @@ export const DETAIL_TILE_M = { fine: 1.2, coarse: 4.3 } as const;
 export const DETAIL_AMPLITUDE_M = { fine: 0.008, coarse: 0.022 } as const;
 /** Distance (m) over which each detail scale fades to flat (both are cheap, so these are the Medium values). */
 export const DETAIL_FADE_M = { fine: [10, 26], coarse: [20, 70] } as const;
-/** Detail normals are softer on dust than on clean ground (art-direction 3.2 "soft, clumpy" vs "crisper grain"). */
-export const DETAIL_GAIN = { grime: 0.65, clean: 1.0 } as const;
+/** Detail normal gain per state. */
+// Round 3: swept ground is SMOOTH (REFERENCE_TARGET "bright smooth clean paths"); its full relief carried the detail
+// grain through as streaks at a low sun. Dust keeps the clumpy relief.
+export const DETAIL_GAIN = { grime: 0.75, clean: 0.4 } as const;
 
 /** Glint grains on clean ground: at most 4x the diffuse, never past 0.6 of the bloom threshold (art-direction 3.2). */
 export const SPARKLE = { cellM: 0.01, fadeNearM: 5, fadeFarM: 11, density: 0.006, boost: 3 } as const;
@@ -78,7 +96,20 @@ export const GRAZING_DETAIL_MIN = 0.08;
  */
 export const MACRO_CELL_M = { large: 43, medium: 9.5 } as const;
 export const MACRO_TONE = { large: 0.1, medium: 0.07 } as const;
+/**
+ * Dust drifts (2026-11-23): extra tone variation of unswept dust at the macro scales, and the close-up fluff (albedo breakup)
+ * on the game's dust ground.
+ */
+export const DUST_DRIFT = {
+  large: 0.16,
+  medium: 0.15,
+  /** Mean of the drift tone: under 1, so the palest drift still keeps its contrast to swept ground. */
+  mean: 0.88,
+  fluff: 0.6,
+  fluffFadeM: [12, 45],
+} as const;
 export const CLEAN_TINT_WARM: Rgb = lumaNormalised([0.364, 0.338, 0.303]);
 export const CLEAN_TINT_COOL: Rgb = lumaNormalised([0.312, 0.338, 0.376]);
-export const GRIME_TINT_WARM: Rgb = lumaNormalised([0.104, 0.083, 0.061]);
-export const GRIME_TINT_COOL: Rgb = lumaNormalised([0.082, 0.082, 0.093]);
+// Drifts range from muted rose to blue-violet at a common luminance.
+export const GRIME_TINT_WARM: Rgb = lumaNormalised([0.112, 0.083, 0.096]);
+export const GRIME_TINT_COOL: Rgb = lumaNormalised([0.086, 0.085, 0.124]);

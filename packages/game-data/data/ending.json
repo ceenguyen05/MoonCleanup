@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "sequence": {
+    "totalS": 60,
+    "skippableAfterFirstView": true,
+    "skipHoldS": 1,
+    "phases": [
+      { "id": "pullback", "startS": 0, "durationS": 20 },
+      { "id": "salute", "startS": 20, "durationS": 14 },
+      { "id": "letter", "startS": 34, "durationS": 16 },
+      { "id": "credits", "startS": 50, "durationS": 10 }
+    ],
+    "saluteRailshots": 12,
+    "saluteIntervalS": 1,
+    "letterMsPerLine": 120,
+    "statKeys": ["plotsPolished", "kgCleaned", "activeHours", "railshots", "membersCredited", "shinePolished"]
+  },
+  "rewards": {
+    "lockerItemId": "locker.fulfilled_laurels",
+    "achievementId": "achievement.contract_fulfilled"
+  },
+  "showcase": {
+    "featureId": "showcase_moon",
+    "freeBuild": true,
+    "photoMode": true,
+    "beaconRun": {
+      "minLegM": 120,
+      "maxLegM": 2500,
+      "parSpeedMps": 10,
+      "medalParMult": { "gold": 1, "silver": 1.25, "bronze": 1.6 },
+      "points": { "gold": 50, "silver": 30, "bronze": 15, "finish": 5 },
+      "trickPointsPerAirS": 10,
+      "maxTrickPointsPerRun": 200,
+      "cancelAfterOnFootS": 5
+    }
+  },
+  "renewalCarryOver": ["achievements", "locker", "tenure", "certifications", "benefits"],
+  "renewal": { "countdownS": 10, "requireFulfilled": true }
+}

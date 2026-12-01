@@ -39,5 +39,5 @@ export function formatElapsed(totalSeconds: number): string {
 /** The DOT tip for an elapsed time: rotates every 8 s through the pool. */
 export function dotTipAt(elapsedS: number): { readonly index: number; readonly text: string } {
   const index = Math.floor(Math.max(0, elapsedS) / WAKING_TIP_INTERVAL_S) % WAKING_DOT_TIPS.length;
-  return { index, text: WAKING_DOT_TIPS[index] ?? WAKING_DOT_TIPS[0] };
+  return { index, text: WAKING_DOT_TIPS[index] ?? WAKING_DOT_TIPS[0] ?? "" };
 }

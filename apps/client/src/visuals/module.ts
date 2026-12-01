@@ -23,6 +23,7 @@ import {
   sunTerminatorFraction,
 } from "./lighting/key-light";
 import { KEY_CASCADE_LAYER_BASE, SunRig } from "./lighting/sun-rig";
+import { setSunriseGlint } from "./lighting/sunrise-glint";
 import { farKernelFloorX, farKernelFloorY, nearKernelFloorX, nearKernelFloorY } from "./lighting/shadow-filter";
 import { CameraOnlyVelocity } from "./post/camera-velocity";
 import { createLookStages, LOOK_GRADE, NEUTRAL_GRADE, type LookGrade, type LookStageHandles } from "./post/look-stages";
@@ -31,13 +32,7 @@ import { SkyRig } from "./sky/sky-rig";
 import { limitingMagnitude } from "./sky/star-catalog";
 import { directionFromAzEl } from "./sky/sky-math";
 import { installLookHooks, type LookHookHost } from "./lookdev/hooks";
-import { S01Approach } from "./lookdev/s01-approach";
-import { S05ShadowLab } from "./lookdev/s05-shadow-lab";
-import { S06Night } from "./lookdev/s06-night";
-import { S02_SCENE_ID, S02Scene } from "./lookdev/s02-first-stroke";
 import type { LookdevScene, LookdevSceneOptions } from "./lookdev/s02-lookdev-kit";
-import { S03_SCENE_ID, S03Scene } from "./lookdev/s03-distance-ladder";
-import { TYPICAL_SCENE_ID, TypicalWorksite } from "./lookdev/typical-worksite";
 import { createLookState, type LookScene, type LookState, type SiteFrame } from "./lookdev/scene-base";
 import { createGroundBumpHandle } from "./lookdev/bump-handle";
 import { TerrainDustGround } from "./dust/terrain-dust";
@@ -47,6 +42,7 @@ import { DUST_SCENE_ID, DustWorksite, type DustFeedPort } from "./dust/dust-work
 import { applyTerrainSurface, createPlainTerrainMaterial, MOON_SCENE_ID, TerrainScene } from "../terrain";
 import { TerrainRegolithProvider } from "./materials/terrain-regolith-provider";
 import { GrainLayer } from "./vfx/grains";
+import { setSparkWarmup } from "./vfx/sparks";
 import { MomentFx, MomentsLayer, MomentsRig, type MomentsPort } from "./vfx/moments";
 
 /** Grain capacity of the moments (Railshot 500 + Stamp 64 + pour ticks, with room for overlaps). */
@@ -62,9 +58,9 @@ function toSiteFrame(v: Vector3, site: SiteFrame): void {
 export const LOOKDEV_SCENE_IDS = ["s01", "s02", "s03", "s05", "s06", "typical", "dust", "moon"] as const;
 
 /** Builds the S02 / S03 regolith look-dev scene of `id` (`null` for any other id). */
-export function createLookdevScene(id: string, options: LookdevSceneOptions): LookdevScene | null {
-  if (id === S02_SCENE_ID) return new S02Scene(options);
-  if (id === S03_SCENE_ID) return new S03Scene(options);
+export async function createLookdevScene(id: string, options: LookdevSceneOptions): Promise<LookdevScene | null> {
+  if (id === "s02") return new (await import("./lookdev/s02-first-stroke")).S02Scene(options);
+  if (id === "s03") return new (await import("./lookdev/s03-distance-ladder")).S03Scene(options);
   return null;
 }
 const FOREIGN_SCENES = new Set(["bench", "verify", "smoke"]);
@@ -160,7 +156,9 @@ export class VisualsModule implements ClientModule<RenderServices> {
     this.options = options;
   }
 
-  init(ctx: ModuleContext<RenderServices>): void {
+  private offSparkWarmup: (() => void) | null = null;
+
+  async init(ctx: ModuleContext<RenderServices>): Promise<void> {
     this.ctx = ctx;
     const search = this.options.search ?? (typeof location === "undefined" ? "" : location.search);
     const params = new URLSearchParams(search);
@@ -173,6 +171,8 @@ export class VisualsModule implements ClientModule<RenderServices> {
     const renderer = ctx.services.get("renderer");
     const roots = ctx.services.get("sceneRoots");
     const quality = ctx.services.get("quality");
+    // Idle spark layers (hop plumes, tool sparks) draw one instance during each pipeline warm-up (perf pass 2026-11-19).
+    this.offSparkWarmup = renderer.addWarmupSource(setSparkWarmup);
 
     this.rig = new SunRig(roots.scene);
     // `?handover=1`: terrain hands its far cascades to the horizon map at a low sun (experiment, off by default: the
@@ -183,10 +183,11 @@ export class VisualsModule implements ClientModule<RenderServices> {
     this.dayCycle = this.options.dayCycle ?? DEFAULT_DAY_CYCLE;
     this.params = params;
     const sceneCtx = { roots, params, state: this.state, quality: quality.current };
-    if (sceneParam === "s01") this.scene = new S01Approach(sceneCtx);
-    else if (sceneParam === "s05") this.scene = new S05ShadowLab(sceneCtx);
-    else if (sceneParam === "s06") this.scene = new S06Night(sceneCtx);
-    else if (sceneParam === TYPICAL_SCENE_ID) this.scene = new TypicalWorksite(sceneCtx);
+    if (sceneParam === "s01") this.scene = new (await import("./lookdev/s01-approach")).S01Approach(sceneCtx);
+    else if (sceneParam === "s05") this.scene = new (await import("./lookdev/s05-shadow-lab")).S05ShadowLab(sceneCtx);
+    else if (sceneParam === "s06") this.scene = new (await import("./lookdev/s06-night")).S06Night(sceneCtx);
+    else if (sceneParam === "typical")
+      this.scene = new (await import("./lookdev/typical-worksite")).TypicalWorksite(sceneCtx);
     else if (sceneParam === DUST_SCENE_ID)
       this.scene = this.dust = new DustWorksite(sceneCtx, this.options.dustFeed ?? null);
     // `?scene=moon` (M1-W2-T01): the CDLOD sphere terrain on the baked height cube, owned by the terrain module.
@@ -221,7 +222,7 @@ export class VisualsModule implements ClientModule<RenderServices> {
         };
       }
     } else {
-      this.lookdev = createLookdevScene(sceneParam, {
+      this.lookdev = await createLookdevScene(sceneParam, {
         roots,
         renderer,
         quality,
@@ -432,6 +433,8 @@ export class VisualsModule implements ClientModule<RenderServices> {
       earthFullness: state.earthFullness,
       siteUp: site?.up ?? null,
     });
+    // VT-M3-09: hardware glints, regolith grains and flying dust sparkle ramp in with the sky's sunrise envelope.
+    setSunriseGlint(sky.sunriseGlint01);
     const horizon = this.scene?.horizon;
     if (horizon !== undefined && horizon !== null) horizon.keyDirection.value.copy(this.keyDir);
     this.velocity.update(camera);
@@ -461,6 +464,8 @@ export class VisualsModule implements ClientModule<RenderServices> {
   }
 
   dispose(): void {
+    this.offSparkWarmup?.();
+    this.offSparkWarmup = null;
     this.removeHooks?.();
     this.removeHooks = null;
     for (const off of this.off.splice(0)) off();
@@ -499,9 +504,10 @@ export class VisualsModule implements ClientModule<RenderServices> {
     if (kit === null) return;
     const wasVisible = kit.grains.mesh.visible;
     if (kit.rig.update(dt)) {
+      const renderer = this.ctx?.services.get("renderer").renderer ?? null;
       kit.grains.mesh.visible = true;
-      kit.grains.update(dt, this.ctx?.services.get("renderer").renderer ?? null);
-      kit.layer.update(kit.rig.fx);
+      kit.grains.update(dt, renderer);
+      kit.layer.update(kit.rig.fx, renderer); // renderer: spark pixel size from the real screen height
     } else if (wasVisible) {
       kit.grains.mesh.visible = false;
       kit.layer.update(kit.rig.fx); // no live slot: hides the quads

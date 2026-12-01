@@ -26,10 +26,10 @@ import {
   type Texture,
 } from "three/webgpu";
 import { clamp, float, floor, ivec2, select, texture, textureLoad, vec2, vec4 } from "three/tsl";
-import type { PlotId } from "@moon-cleanup/shared";
+import { PlotState, type PlotId } from "@moon-cleanup/shared";
 import type { IcoPlotGrid } from "@moon-cleanup/world";
 import type { MaskTapSource, MaskTaps } from "../materials";
-import { FRAME_EDGE_MM, FRAME_HALF_MM, atlasHeight, atlasWidth } from "./replay-batch";
+import { CELLS, FRAME_EDGE_MM, FRAME_HALF_MM, atlasHeight, atlasWidth } from "./replay-batch";
 import type { DustTileAtlas } from "./tile-atlas";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- TSL node graphs are built untyped, as in the material
@@ -40,13 +40,67 @@ export const FLAT_LOOKUP_CELLS = 224;
 export const FLAT_LOOKUP_CELL_M = 1;
 /** Plots the table can hold (the covered square holds about 190). */
 export const FLAT_LOOKUP_MAX_PLOTS = 256;
+/**
+ * Neighbour-tap spacing (atlas texels) of `sourceLevel0` (the terrain's dust layer). The five taps also feed a plus-shaped
+ * low-pass of the dust amount: at 1.5 texels (with the bilinear footprint, about +-1 ledger cell) the 0.8 m ledger-zero
+ * clear blocks no longer show as staircase edges (visual review 2026-11-19).
+ */
+export const FLAT_LOOKUP_SMOOTH_STEP_TEXELS = 1.5;
+/**
+ * Neighbour-tap spacing (m) of `sourceSmooth` (the flat worksite): just under half a ledger cell on every tile size, so
+ * the 0.8 m clear blocks round off and the swept edge still sits where the tool went.
+ */
+export const FLAT_LOOKUP_SMOOTH_STEP_M = 0.36;
 /** Fetches the source adds per fragment: cell, 2 table rows, 5 atlas taps. */
 export const FLAT_LOOKUP_FETCHES = 8;
+
+/** Slot origin x in the plot table of a plot without a tile: untouched dust, or clean ground (no dust at all). */
+export const NO_TILE_DUST = -1;
+export const NO_TILE_CLEAN = -2;
+
+/** The tile of a world point (TSL variables): affine row 0 `m`, row 1 `t` (slot origin in z, w), tile texel `tile`. */
+export interface TerrainLookupLocation {
+  readonly m: TslNode;
+  readonly t: TslNode;
+  readonly tile: TslNode;
+}
+
+/**
+ * Split form of the lookup (terrain dust layer): `locate` costs the 3 table fetches once and keeps the result in
+ * variables, so taps in several branches share it; `sample` is one explicit level-0 atlas tap at a tile texel position,
+ * in the mask contract (r grime, g berm, b polish). Tile texel = `m` (texels per metre) x world (x, z) + `t.xy`.
+ */
+export interface TerrainLookupSource {
+  readonly textures: readonly Texture[];
+  /** Metres per atlas texel. */
+  readonly texelM: number;
+  /** Atlas texels per 0.8 m ledger cell (cell a spans tile texels [a, a + 1) x cellPx). */
+  readonly cellPx: number;
+  locate(xz: TslNode): TerrainLookupLocation;
+  sample(loc: TerrainLookupLocation, tile: TslNode): TslNode;
+}
+
+/** What the lookup reads of the ledger to shade plots that have no tile. */
+export interface LookupLedgerView {
+  readonly state: Uint8Array;
+  /** Remaining dust 0 .. 255 per plot. */
+  readonly frac?: Uint8Array;
+}
+
+/** A plot without a tile reads clean when it is Polished or Empty, or (far away) when most of its dust is gone. */
+export function noTileShade(ledger: LookupLedgerView, plot: number): number {
+  const st = ledger.state[plot]!;
+  if (st === PlotState.Polished || st === PlotState.Empty) return NO_TILE_CLEAN;
+  return ledger.frac !== undefined && ledger.frac[plot]! < 102 ? NO_TILE_CLEAN : NO_TILE_DUST;
+}
 
 /** One set of lookup tables (live or under construction). */
 class LookupTables {
   readonly plots = new Int32Array(FLAT_LOOKUP_MAX_PLOTS);
-  /** Row 0: a00, a01, a10, a11 (tile texels per metre). Row 1: tx, ty, slot origin x, y (atlas texels; x = -1: none). */
+  /**
+   * Row 0: a00, a01, a10, a11 (tile texels per metre). Row 1: tx, ty, slot origin x, y (atlas texels; x = NO_TILE_DUST /
+   * NO_TILE_CLEAN: no tile).
+   */
   readonly table = new Float32Array(FLAT_LOOKUP_MAX_PLOTS * 2 * 4);
   /** Plot-table index per cell (the bytes of `cellTexture`: low byte, high byte, 0, 255). */
   readonly cellBytes = new Uint8Array(FLAT_LOOKUP_CELLS * FLAT_LOOKUP_CELLS * 4);
@@ -78,6 +132,8 @@ export class DustFlatLookup {
   private spare: LookupTables | null = null;
   private building = false;
   private version = -1;
+  /** The live tables were swapped: upload the plot table whatever `sync` finds. */
+  private resync = true;
   private readonly dir = { x: 0, y: 0, z: 1 };
   private readonly loc = { u: 0, v: 0 };
 
@@ -86,6 +142,8 @@ export class DustFlatLookup {
     private readonly atlas: DustTileAtlas,
     atlasTexture: Texture,
     sitePlot: number,
+    /** Plot states for plots without a tile; absent: such plots show untouched dust. */
+    private readonly ledger: LookupLedgerView | null = null,
   ) {
     const cells = FLAT_LOOKUP_CELLS;
     const half = (cells * FLAT_LOOKUP_CELL_M) / 2;
@@ -115,7 +173,49 @@ export class DustFlatLookup {
     const cellTexture = this.cellTexture;
     const plotTexture = this.plotTexture;
     /** `level0`: explicit-LOD atlas taps (allowed in non-uniform control flow, e.g. inside a TSL `If`). */
-    const buildTaps = (xz: TslNode, level0: boolean): MaskTaps => {
+    /** `stepTexels`: spacing of the 4 neighbour taps in atlas texels (wider = smoother edge field and berm normal). */
+    // ---- split form for the terrain layer: locate once (3 fetches, kept in variables), then any number of taps -----
+    const atlasNodeSplit: TslNode = texture(atlasTexture);
+    const locate = (xz: TslNode): TerrainLookupLocation => {
+      const cellF: TslNode = xz.add(half).div(FLAT_LOOKUP_CELL_M);
+      const inside: TslNode = cellF.x
+        .greaterThanEqual(0)
+        .and(cellF.x.lessThan(cells))
+        .and(cellF.y.greaterThanEqual(0))
+        .and(cellF.y.lessThan(cells));
+      const cellI: TslNode = clamp(floor(cellF), 0, cells - 1);
+      const cell: TslNode = textureLoad(cellTexture, ivec2(cellI));
+      const index: TslNode = floor(cell.x.mul(255).add(0.5)).add(floor(cell.y.mul(255).add(0.5)).mul(256));
+      const m: TslNode = textureLoad(plotTexture, ivec2(vec2(index, 0))).toVar();
+      const t0: TslNode = textureLoad(plotTexture, ivec2(vec2(index, 1)));
+      // Outside the square the slot origin reads NO_TILE_DUST (untouched dust), as in `buildTaps`.
+      const t: TslNode = vec4(t0.x, t0.y, select(inside, t0.z, float(NO_TILE_DUST)), t0.w).toVar();
+      const tile: TslNode = vec2(m.x.mul(xz.x).add(m.y.mul(xz.y)), m.z.mul(xz.x).add(m.w.mul(xz.y)))
+        .add(t.xy)
+        .toVar();
+      return { m, t, tile };
+    };
+    const sampleAt = (loc: TerrainLookupLocation, at: TslNode): TslNode => {
+      const t: TslNode = loc.t;
+      const p: TslNode = clamp(at, 0.5, px - 0.5);
+      const uv: TslNode = vec2(t.z.add(p.x).div(atlasW), t.w.add(p.y).div(atlasH));
+      const a: TslNode = atlasNodeSplit.sample(uv).level(0);
+      const bare: TslNode = select(t.z.lessThan(-1.5), float(0), float(1));
+      return select(
+        t.z.greaterThanEqual(0),
+        vec4(a.x, a.w, float(1).sub(a.y), 1),
+        vec4(bare, 0, float(1).sub(bare), 1),
+      );
+    };
+    this.terrainSource = {
+      textures: [atlasTexture, cellTexture, plotTexture],
+      texelM: stepM,
+      cellPx: px / CELLS,
+      locate,
+      sample: sampleAt,
+    };
+
+    const buildTaps = (xz: TslNode, level0: boolean, stepTexels = 1): MaskTaps => {
       {
         const cellF: TslNode = xz.add(half).div(FLAT_LOOKUP_CELL_M);
         const inside: TslNode = cellF.x
@@ -130,6 +230,8 @@ export class DustFlatLookup {
         const t: TslNode = textureLoad(plotTexture, ivec2(vec2(index, 1)));
         const tile: TslNode = vec2(m.x.mul(xz.x).add(m.y.mul(xz.y)), m.z.mul(xz.x).add(m.w.mul(xz.y))).add(t.xy);
         const has: TslNode = inside.and(t.z.greaterThanEqual(0));
+        // No tile: untouched dust, or clean ground (table value below -1.5).
+        const bare: TslNode = select(inside.and(t.z.lessThan(-1.5)), float(0), float(1));
         const atlasNode: TslNode = texture(atlasTexture);
         const tap = (offset: TslNode | null): TslNode => {
           const p: TslNode = clamp(offset === null ? tile : tile.add(offset), 0.5, px - 0.5);
@@ -137,19 +239,19 @@ export class DustFlatLookup {
           // texture on WebGL2; measured, as for the texel fetches of the replay pass).
           const uv: TslNode = vec2(t.z.add(p.x).div(atlasW), t.w.add(p.y).div(atlasH));
           const a: TslNode = level0 ? atlasNode.sample(uv).level(0) : atlasNode.sample(uv);
-          // Atlas channels (R dust, G unpolish, A berm) -> mask contract (r grime, g berm, b polish). No tile: dust.
-          return select(has, vec4(a.x, a.w, float(1).sub(a.y), 1), vec4(1, 0, 0, 1));
+          // Atlas channels (R dust, G unpolish, A berm) -> mask contract (r grime, g berm, b polish).
+          return select(has, vec4(a.x, a.w, float(1).sub(a.y), 1), vec4(bare, 0, float(1).sub(bare), 1));
         };
-        // One atlas texel along world x and world z, in tile texels.
-        const stepX: TslNode = vec2(m.x, m.z).mul(stepM);
-        const stepZ: TslNode = vec2(m.y, m.w).mul(stepM);
+        // `stepTexels` atlas texels along world x and world z, in tile texels.
+        const stepX: TslNode = vec2(m.x, m.z).mul(stepM * stepTexels);
+        const stepZ: TslNode = vec2(m.y, m.w).mul(stepM * stepTexels);
         return {
           centre: tap(null),
           px: tap(stepX),
           nx: tap(stepX.negate()),
           pz: tap(stepZ),
           nz: tap(stepZ.negate()),
-          stepM,
+          stepM: stepM * stepTexels,
           fetches: FLAT_LOOKUP_FETCHES,
         };
       }
@@ -158,14 +260,25 @@ export class DustFlatLookup {
       textures: [atlasTexture, cellTexture, plotTexture],
       build: (xz: TslNode): MaskTaps => buildTaps(xz, false),
     };
+    this.sourceSmooth = {
+      textures: [atlasTexture, cellTexture, plotTexture],
+      build: (xz: TslNode): MaskTaps => buildTaps(xz, false, FLAT_LOOKUP_SMOOTH_STEP_M / stepM),
+    };
     this.sourceLevel0 = {
       textures: [atlasTexture, cellTexture, plotTexture],
-      build: (xz: TslNode): MaskTaps => buildTaps(xz, true),
+      build: (xz: TslNode): MaskTaps => buildTaps(xz, true, FLAT_LOOKUP_SMOOTH_STEP_TEXELS),
     };
   }
 
-  /** The same taps with explicit level-0 atlas samples (for use inside a branch, e.g. the terrain's dust layer). */
+  /**
+   * The same taps with explicit level-0 atlas samples (for use inside a branch, e.g. the terrain's dust layer); the
+   * neighbours sit FLAT_LOOKUP_SMOOTH_STEP_TEXELS apart.
+   */
   readonly sourceLevel0: MaskTapSource;
+  /** Split lookup for the terrain's distance-blended dust field (locate once, then explicit level-0 taps). */
+  readonly terrainSource: TerrainLookupSource;
+  /** `source` with the neighbours FLAT_LOOKUP_SMOOTH_STEP_M apart (the flat worksite's smooth swept edge). */
+  readonly sourceSmooth: MaskTapSource;
 
   /** Site plot of the live tables (world origin). */
   get sitePlot(): number {
@@ -175,6 +288,11 @@ export class DustFlatLookup {
   /** Plots in the live table. */
   get plotCount(): number {
     return this.live.count;
+  }
+
+  /** Plot of row `k` of the live table. */
+  plotAtIndex(k: number): number {
+    return this.live.plots[k]!;
   }
 
   /** A recentre is being built (`stepRecentre`) or waits for `commitRecentre`. */
@@ -220,6 +338,7 @@ export class DustFlatLookup {
     this.plotTexture.image.data = this.live.table;
     this.cellTexture.needsUpdate = true;
     this.version = -1;
+    this.resync = true;
     this.sync();
     return true;
   }
@@ -229,21 +348,50 @@ export class DustFlatLookup {
     this.building = false;
   }
 
-  /** Call once per frame after `atlas.frame()`: refreshes the slot origins when the slot table changed. */
+  /**
+   * Call once per frame after `atlas.frame()`: refreshes the slot origins when the slot table changed, and the shade of
+   * plots without a tile when the ledger says so. A loop over at most 256 plots; an upload only when a value changed.
+   */
   sync(): void {
     const atlas = this.atlas;
-    if (atlas.version === this.version) return;
+    const ledger = this.ledger;
+    if (ledger === null && atlas.version === this.version) return;
     this.version = atlas.version;
     const t = this.live;
     const table = t.table;
     const rowB = FLAT_LOOKUP_MAX_PLOTS * 4;
     const slotOfPlot = atlas.slotOfPlot;
+    let dirty = this.resync;
+    this.resync = false;
     for (let k = 0; k < t.count; k++) {
-      const slot = slotOfPlot[t.plots[k]!]!;
-      table[rowB + k * 4 + 2] = slot < 0 ? -1 : atlas.slotX(slot);
-      table[rowB + k * 4 + 3] = slot < 0 ? -1 : atlas.slotY(slot);
+      const plot = t.plots[k]!;
+      const slot = slotOfPlot[plot]!;
+      const x = slot >= 0 ? atlas.slotX(slot) : ledger === null ? NO_TILE_DUST : noTileShade(ledger, plot);
+      const y = slot >= 0 ? atlas.slotY(slot) : 0;
+      const o = rowB + k * 4 + 2;
+      if (table[o] === x && table[o + 1] === y) continue;
+      table[o] = x;
+      table[o + 1] = y;
+      dirty = true;
     }
-    this.plotTexture.needsUpdate = true;
+    if (dirty) this.plotTexture.needsUpdate = true;
+  }
+
+  /**
+   * Tile of `plot` in the live tables, for a surface that covers one plot: the affine world (x, z) -> tile texels and the
+   * slot origin into `out` (a00, a01, a10, a11, tx, ty, slot x, slot y). False when the plot has no tile here.
+   */
+  tileOf(plot: number, out: Float64Array): boolean {
+    const t = this.live;
+    const k = t.indexOf.get(plot);
+    if (k === undefined) return false;
+    const rowB = FLAT_LOOKUP_MAX_PLOTS * 4 + k * 4;
+    if (t.table[rowB + 2]! < 0) return false;
+    for (let i = 0; i < 4; i++) {
+      out[i] = t.table[k * 4 + i]!;
+      out[4 + i] = t.table[rowB + i]!;
+    }
+    return true;
   }
 
   /**

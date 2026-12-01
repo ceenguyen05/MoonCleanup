@@ -1,6 +1,6 @@
 // Initial camera facing (client-side only): the sim spawns the avatar facing frame north, which in real flat Solo looks away
 // from the outpost. Once the first pose and the station list are known, the live look yaw (not sim state, no hash impact)
-// is turned once toward the Assay Counter (the Desk when there is none). It runs only while the player has not looked
+// is turned once toward the Assay Counter (the Sweeper Rack when there is none). It runs only while the player has not looked
 // around yet (yaw still exactly 0) and never again after it fired.
 
 interface Dir {
@@ -25,40 +25,8 @@ export interface InitialFacingOptions {
   readonly setYaw: (yawRad: number) => void;
 }
 
-/**
- * Bearing (degrees, + toward east) of `d` from `p` in the SIM's heading frame (`headingBasis`): near the poles
- * (|y| > 0.8, where the spawn is) yaw 0 points along +X, not along +Y, so the HUD's `sphereBearingDeg` does not apply.
- * Both are unit vectors. Null when `d` is straight overhead.
- */
-export function simHeadingBearingDeg(p: Readonly<Dir>, d: Readonly<Dir>): number | null {
-  const polar = Math.abs(p.y) > 0.8;
-  let rx: number;
-  let ry: number;
-  let rz: number;
-  if (!polar) {
-    rx = -p.y * p.x;
-    ry = 1 - p.y * p.y;
-    rz = -p.y * p.z;
-  } else {
-    rx = 1 - p.x * p.x;
-    ry = -p.x * p.y;
-    rz = -p.x * p.z;
-  }
-  const rl = Math.hypot(rx, ry, rz);
-  if (rl < 1e-9) return null;
-  rx /= rl;
-  ry /= rl;
-  rz /= rl;
-  const ex = ry * p.z - rz * p.y;
-  const ey = rz * p.x - rx * p.z;
-  const ez = rx * p.y - ry * p.x;
-  const dot = d.x * p.x + d.y * p.y + d.z * p.z;
-  const tx = d.x - dot * p.x;
-  const ty = d.y - dot * p.y;
-  const tz = d.z - dot * p.z;
-  if (Math.hypot(tx, ty, tz) < 1e-9) return null;
-  return (Math.atan2(tx * ex + ty * ey + tz * ez, tx * rx + ty * ry + tz * rz) * 180) / Math.PI;
-}
+// Moved to sim-host/sim-bearing.ts (M4-18: sim-host/survey-readout.ts may not import app code); re-exported here.
+export { simHeadingBearingDeg } from "../sim-host/sim-bearing";
 
 export class InitialFacing {
   private done = false;
@@ -83,7 +51,7 @@ export class InitialFacing {
     p.z /= len;
     this.done = true;
     if (this.o.getYaw() !== 0) return; // the player already looked around
-    const target = stations.find((s) => s.kind === "assay_counter") ?? stations.find((s) => s.kind === "desk");
+    const target = stations.find((s) => s.kind === "assay_counter") ?? stations.find((s) => s.kind === "sweeper_rack");
     if (target === undefined) return;
     const deg = this.o.bearing(p, target);
     if (deg === null) return;

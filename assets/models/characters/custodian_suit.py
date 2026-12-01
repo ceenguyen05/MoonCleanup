@@ -54,8 +54,8 @@ BODY, THIGH_L, THIGH_R, SHIN_L, SHIN_R, UPPER_L, UPPER_R, FORE_L, FORE_R = range
 
 HEIGHT = 1.85
 HELMET_C = (0.0, 0.0, 1.655)
-HELMET_HALF = (0.18, 0.19, 0.20)  # 0.36 wide, 0.40 tall
-HELMET_E = (2.4, 2.3)
+HELMET_HALF = (0.213, 0.202, 0.20)  # 0.36 wide, 0.40 tall
+HELMET_E = (2.25, 2.15)
 HIP = (0.105, 0.0, 0.93)
 KNEE = (0.118, -0.015, 0.505)
 ANKLE = (0.12, 0.0, 0.17)
@@ -198,8 +198,8 @@ def build(lod):
         m = max(abs(s), abs(t))
         n = (abs(s) ** 4 + abs(t) ** 4) ** 0.25
         k = 0.0 if n == 0.0 else m / n
-        x = 0.111 * s * k * (1.0 - inset)
-        z = 1.678 + 0.09 * t * k * (1.0 - inset)
+        x = 0.181 * s * k * (1.0 - inset)
+        z = 1.661 + 0.109 * t * k * (1.0 - inset)
         return (x, helmet_front_y(x, z) - 0.009, z)
 
     b.add_patch(lambda u, v: visor_point(u, v), seg(16), seg(12), VISOR, (0.0, -1.0, 0.0), BODY)
@@ -208,20 +208,21 @@ def build(lod):
         steps = seg(36, 12)
         for i in range(steps + 1):
             a = 2.0 * math.pi * i / steps
-            p = visor_point(0.5 + 0.5 * math.cos(a), 0.5 + 0.5 * math.sin(a), -0.035)
+            p = visor_point(0.5 + 0.5 * math.cos(a) / max(abs(math.cos(a)), abs(math.sin(a))),
+                            0.5 + 0.5 * math.sin(a) / max(abs(math.cos(a)), abs(math.sin(a))), -0.035)
             rim.append((p[0], p[1] + 0.004, p[2]))
         b.add_tube(rim, [0.0095] * len(rim), GRAPHITE, BODY, nu=6 if detail else 4, cap_rings=1, caps=(False, False))
     if detail:
         # Sunshade brow: a soft ivory ridge above the visor.
         brow = []
         for i in range(13):
-            x = -0.12 + 0.24 * i / 12
-            z = 1.8 - 0.012 * (x / 0.12) ** 2
+            x = -0.155 + 0.31 * i / 12
+            z = 1.775 - 0.02 * (x / 0.155) ** 2
             brow.append((x, helmet_front_y(x, z) + 0.004, z))
         b.add_tube(brow, [0.013] * len(brow), SUIT, BODY, 8, 1, 0.6, (True, True))
         # Side comm pods (graphite discs with a steel cap).
         for side in (-1, 1):
-            x = side * 0.178
+            x = side * 0.211
             b.add_tube([(x, 0.0, 1.66), (x + side * 0.022, 0.0, 1.66)], [0.045, 0.04], GRAPHITE, BODY, seg(24), 1, 1.0, (False, True))
             b.add_tube([(x + side * 0.022, 0.0, 1.66), (x + side * 0.027, 0.0, 1.66)], [0.026, 0.022], STEEL, BODY, seg(16), 1, 1.0, (False, True))
     a, bb, c = HELMET_HALF
@@ -257,14 +258,14 @@ def build(lod):
             b.add_decal(glyph_point, 6 if detail else 2, 4 if detail else 2, GLYPH, (side * 1.0, 0.0, 0.0), BODY)
 
     # ================================================================== pack (bone spine)
-    b.add_superellipsoid((0.0, 0.245, 1.17), (0.19, 0.10, 0.25), GRAPHITE, BODY, 4.0, 4.0, seg(32), seg(12))
+    b.add_superellipsoid((0.0, 0.245, 1.17), (0.19, 0.10, 0.25), BELLOWS, BODY, 2.8, 2.5, seg(32), seg(12))
     if mid:
-        b.add_superellipsoid((0.0, 0.335, 1.2), (0.15, 0.018, 0.19), SUIT, BODY, 5.0, 5.0, seg(24), seg(6, 4))
-        b.add_superellipsoid((0.0, 0.355, 1.18), (0.017, 0.008, 0.15), PLAYER_GLOW, BODY, 4.0, 4.0, 8, seg(6, 4))
+        b.add_superellipsoid((0.0, 0.335, 1.2), (0.15, 0.024, 0.19), SUIT, BODY, 2.7, 2.6, seg(24), seg(6, 4))
+        b.add_superellipsoid((0.0, 0.36, 1.16), (0.043, 0.008, 0.1), PLAYER_GLOW, BODY, 4.0, 4.0, 8, seg(6, 4))
     if detail:
         # Vent slats on the lid, side carry handles, antenna stub.
         for z in (1.335, 1.305, 1.275):
-            b.add_superellipsoid((0.0, 0.355, z), (0.12, 0.006, 0.006), GRAPHITE, BODY, 6.0, 4.0, 12, 4)
+            b.add_superellipsoid((0.0, 0.36, z), (0.1, 0.006, 0.006), GRAPHITE, BODY, 6.0, 4.0, 12, 4)
         for side in (-1, 1) if fine else ():
             handle = [(side * 0.19, 0.2, 1.3), (side * 0.215, 0.24, 1.3), (side * 0.215, 0.24, 1.08), (side * 0.19, 0.2, 1.08)]
             b.add_tube(handle, [0.008] * 4, STEEL, BODY, 8, 1, 1.0, (False, False))

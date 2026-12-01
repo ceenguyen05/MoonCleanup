@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "generator": "@moon-cleanup/asset-pipeline assets:build",
+  "assets": {
+    "bead_kiln": {
+      "file": "bead_kiln.bd7f98176196.glb",
+      "class": "productionBeadKiln",
+      "bytes": 95540,
+      "sha256": "bd7f98176196283fd0f75e0a522c097d235d0b12ab1376fefb3424c33087aa56",
+      "source": "assets/models/production/bead_kiln.py",
+      "textureFormat": "none"
+    },
+    "cargo_kit": {
+      "file": "cargo_kit.11a8d9ce356c.glb",
+      "class": "productionCargoKit",
+      "bytes": 49808,
+      "sha256": "11a8d9ce356c35fe55efee3926f5d4f5051b380edf9de0978195166c2939270f",
+      "source": "assets/models/production/cargo_kit.py",
+      "textureFormat": "none"
+    },
+    "field_gate": {
+      "file": "field_gate.7c4e1f0cac45.glb",
+      "class": "productionFieldGate",
+      "bytes": 48308,
+      "sha256": "7c4e1f0cac45576fb8e914291befc529bd5154febbc9e89435d0dc93ac44a28a",
+      "source": "assets/models/production/field_gate.py",
+      "textureFormat": "none"
+    },
+    "glide_rail": {
+      "file": "glide_rail.ef46da557150.glb",
+      "class": "productionGlideRail",
+      "bytes": 82716,
+      "sha256": "ef46da5571505888dc2cf5adc4446913fdd48fdc297ddf48e1e535dfa77373d5",
+      "source": "assets/models/production/glide_rail.py",
+      "textureFormat": "none"
+    },
+    "heliostat": {
+      "file": "heliostat.616a463844ba.glb",
+      "class": "productionHeliostat",
+      "bytes": 62376,
+      "sha256": "616a463844bacd0f493bfa837419be223365d2375c89df19b40768bb585d4235",
+      "source": "assets/models/production/heliostat.py",
+      "textureFormat": "none"
+    },
+    "night_cell": {
+      "file": "night_cell.aa9f2fb68aa8.glb",
+      "class": "productionNightCell",
+      "bytes": 43360,
+      "sha256": "aa9f2fb68aa819f4a644fface49cd1a8de54a75f6d11c0661b5cf0db6313411c",
+      "source": "assets/models/production/night_cell.py",
+      "textureFormat": "none"
+    },
+    "power_pole": {
+      "file": "power_pole.7a4e36e355ba.glb",
+      "class": "productionPowerPole",
+      "bytes": 40588,
+      "sha256": "7a4e36e355ba246b6651a416e1e934e8af7cdca168108e801a0af04d4aa8e4fd",
+      "source": "assets/models/production/power_pole.py",
+      "textureFormat": "none"
+    },
+    "puck_former": {
+      "file": "puck_former.8b656dc0f574.glb",
+      "class": "productionPuckFormer",
+      "bytes": 61868,
+      "sha256": "8b656dc0f574749e3d12bbbb49377240a27a5dae8f4182368730d6ff35be5eef",
+      "source": "assets/models/production/puck_former.py",
+      "textureFormat": "none"
+    },
+    "remote_assay": {
+      "file": "remote_assay.32517a568daa.glb",
+      "class": "productionRemoteAssay",
+      "bytes": 36700,
+      "sha256": "32517a568daa57f7a2c876784399386b635bd6498e8b90cfbb4ea255c770f67c",
+      "source": "assets/models/production/remote_assay.py",
+      "textureFormat": "none"
+    },
+    "sun_fan": {
+      "file": "sun_fan.28479e4a238c.glb",
+      "class": "productionSunFan",
+      "bytes": 48620,
+      "sha256": "28479e4a238c28ad4f8021d7ce472d9206c4eab9d3ba4e103f7eb6d9b4486125",
+      "source": "assets/models/production/sun_fan.py",
+      "textureFormat": "none"
+    },
+    "sun_sprig": {
+      "file": "sun_sprig.f3c5c9a5f9ef.glb",
+      "class": "productionSunSprig",
+      "bytes": 35968,
+      "sha256": "f3c5c9a5f9efe9d44fafd240071a0f7838ebe4ef3f82a61fbb78c90a2cc30297",
+      "source": "assets/models/production/sun_sprig.py",
+      "textureFormat": "none"
+    },
+    "tile_sinterer": {
+      "file": "tile_sinterer.b3a07ec5f7df.glb",
+      "class": "productionTileSinterer",
+      "bytes": 55516,
+      "sha256": "b3a07ec5f7dfde6f883a069ddb6d383fb40443409f093256a8cf2189078c0d3c",
+      "source": "assets/models/production/tile_sinterer.py",
+      "textureFormat": "none"
+    }
+  }
+}

@@ -1,7 +1,7 @@
 // Near Parcels (HUD, compass): a UI-local typed external store, read with `useSyncExternalStore` selectors, written only
 // through its setters. It carries what the compass needs and the shared `compass` slice has no room for: how many Near
 // Parcels the Contract has, which are collected, the whole-degree bearing of each uncollected one, and the bearing of each
-// outpost. (A shared `compass.nearParcels` field would be the cleaner long-term home: ask contracts-architect.)
+// outpost. (A shared `compass.nearParcels` field would be the cleaner long-term home: ask contracts.)
 //
 // Data shape: `MoonRoomSim.nearParcelCount` / `nearParcel(k, out)` (unit direction into `out`, returns "collected"). The
 // setter reads the sim through a structural port, with one reused scratch vector and reused Int16 buffers, and replaces

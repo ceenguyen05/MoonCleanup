@@ -1,0 +1,94 @@
+/* Shared notice toast: whole-px sizes from tokens, no transform on text. Slots stack below the Travel toast row. */
+.dock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--mc-safe) + var(--mc-sp-16) + var(--mc-sp-12) + var(--mc-sp-12));
+  display: flex;
+  justify-content: center; /* full-width flex centring: no left: 50% / translate half-pixel on text */
+  pointer-events: none;
+}
+
+.dock[data-slot="1"] {
+  top: calc(var(--mc-safe) + var(--mc-sp-16) + var(--mc-sp-12) + var(--mc-sp-12) + var(--mc-sp-12));
+}
+
+.dock[data-slot="2"] {
+  top: calc(var(--mc-safe) + var(--mc-sp-16) + var(--mc-sp-12) + var(--mc-sp-12) + var(--mc-sp-12) + var(--mc-sp-12));
+}
+
+.dock[data-slot="3"] {
+  top: calc(
+    var(--mc-safe) + var(--mc-sp-16) + var(--mc-sp-12) + var(--mc-sp-12) + var(--mc-sp-12) + var(--mc-sp-12) +
+      var(--mc-sp-12)
+  );
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: var(--mc-sp-3);
+  min-height: var(--mc-hit);
+  padding: var(--mc-sp-2) var(--mc-sp-4) var(--mc-sp-2) var(--mc-sp-3);
+  color: var(--mc-text-1);
+  background: var(--mc-glass-bg-strong);
+  /* Half the hit height: a pill on one line, a rounded rect when a long notice wraps (text never meets the curve). */
+  border-radius: calc(var(--mc-hit) / 2);
+  box-shadow:
+    var(--mc-e-1),
+    inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+  font-weight: 500;
+  /* Size to content (no shrink) and wrap long notices at narrow widths. */
+  flex: none;
+  width: max-content;
+  max-width: min(var(--mc-toast-max, 560px), calc(100vw - 2 * var(--mc-safe)));
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.text {
+  min-width: 0;
+}
+
+.glyph,
+.count {
+  flex: none;
+}
+
+/* Coalesced duplicates: a small tabular count chip after the text. */
+.count {
+  padding: 0 var(--mc-sp-2);
+  border-radius: var(--mc-r-pill);
+  background: var(--mc-glass-bg);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.notice[data-reward="true"] {
+  box-shadow:
+    var(--mc-e-1),
+    inset 0 0 0 calc(var(--mc-hairline) * 2) var(--mc-lumen-gold);
+}
+
+.glyph {
+  display: inline-grid;
+  place-items: center;
+  width: var(--mc-sp-8);
+  height: var(--mc-sp-8);
+  border-radius: 50%;
+  color: #0c1014;
+}
+
+.ok .glyph {
+  background: var(--mc-ok);
+}
+
+.info .glyph {
+  background: var(--mc-info);
+}
+
+.warn .glyph {
+  background: var(--mc-warn);
+}

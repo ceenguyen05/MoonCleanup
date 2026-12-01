@@ -110,12 +110,15 @@ describe("MusicDirector layer gating", () => {
     });
     music.setSet("day");
     for (let i = 0; i < 400; i++) music.tick(i / 30); // pad renders in slices
-    expect(asked.sort()).toEqual(["day/melody", "day/pulse"]);
+    expect(asked).toEqual(expect.arrayContaining(["day/melody", "day/pulse"]));
     expect(music.currentSet).toBeNull();
     music.acceptLayer("day", "pulse", renderLayer("day", "pulse") ?? new Float32Array(0));
     music.tick(14);
     expect(music.currentSet).toBeNull();
     music.acceptLayer("day", "melody", renderLayer("day", "melody") ?? new Float32Array(0));
+    music.tick(14.5);
+    expect(music.currentSet).toBeNull(); // the convoy drive stem is gated too
+    music.acceptLayer("day", "drive", renderLayer("day", "drive") ?? new Float32Array(0));
     music.tick(15);
     expect(music.currentSet).toBe("day");
   });

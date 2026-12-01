@@ -5,4 +5,6 @@
 
 export * from "./catalog";
 export * from "./gameplay";
+export * from "./gameplay-v2";
+export * from "./gameplay-meta";
 export * from "./save";

@@ -1,6 +1,6 @@
 // Budget comparison: numbers copied from docs/architecture/performance-budgets.md sections 2 to 6 (that document is
 // the only pass/fail source; a change there is a change here). This module REPORTS pass/fail with margin and never
-// decides: performance-reviewer issues the verdict. A budget with no input is UNVERIFIED, never a silent pass.
+// decides: the perf review issues the verdict. A budget with no input is UNVERIFIED, never a silent pass.
 
 import type { CaptureResult, DownloadSizes, HardwareTierLetter, ServerReport } from "./schema";
 

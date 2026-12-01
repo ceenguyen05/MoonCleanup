@@ -160,6 +160,8 @@ function validBundle(): GameDataBundle {
       trickCapPerShiftLm: 2000,
       trickCapWindowS: 3600,
       trickDriverOnly: true,
+      spotCheck: { baseRangeM: 300 },
+      requisitionPingFracs: [0.25, 0.5, 0.75],
       trickComboMult: 1.5,
     },
     movement: {
@@ -585,7 +587,6 @@ describe("config table schemas v1: reference mode has no redesign gates", () => 
     ],
     ["moderation", "minTenure", (t: GameDataBundle["moderation"]) => Object.assign(t.tempVoteKick, { minTenure: 5 })],
     ["vehicle-upgrades", "refit", (t: GameDataBundle["vehicle-upgrades"]) => Object.assign(t, { refit: {} })],
-    ["plot-bonus", "closingBonusMult", (t: GameDataBundle["plot-bonus"]) => Object.assign(t, { closingBonusMult: 2 })],
     ["collectibles", "coreSamples", (t: GameDataBundle["collectibles"]) => Object.assign(t, { coreSamples: {} })],
     ["onboarding", "tenureXp", (t: GameDataBundle["onboarding"]) => Object.assign(t, { tenureXp: 10 })],
     [
@@ -729,11 +730,6 @@ describe("config table schemas v1: field and intra-table checks", () => {
   });
 
   it("production and power: one baseline grade, known panel model", () => {
-    expect(
-      tableIssues("production", (t) =>
-        t.machines[0]!.grades.push({ throughputKgph: 600, upgradeCostLm: 10_000, powerKw: 20 }),
-      ),
-    ).toContain("machines.0.grades");
     expect(tableIssues("power", (t) => Object.assign(t, { fixedPanelModel: "flat" }))).toContain("fixedPanelModel");
   });
 

@@ -144,7 +144,7 @@ describe("production custodian (M1-W4-T07)", () => {
     expect(cast.production).toBe(true);
     const c = cast.spawn(6);
     expect(c.shading.glyph).toBe(6);
-    expect(c.tools.size).toBe(4);
+    expect(c.tools.size).toBe(TOOL_ASSET_IDS.size);
     const visible = (): number[] => [...c.tools].filter(([, l]) => l.visible).map(([k]) => k);
     expect(visible()).toEqual([1]);
     c.setTool(3, true);

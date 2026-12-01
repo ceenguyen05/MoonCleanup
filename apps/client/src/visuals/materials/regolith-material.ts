@@ -28,6 +28,9 @@
 type TslNode = any;
 
 import {
+  Fn,
+  varying,
+  If,
   abs,
   cameraPosition,
   cameraViewMatrix,
@@ -38,7 +41,6 @@ import {
   float,
   floor,
   fract,
-  fwidth,
   length,
   max,
   min,
@@ -46,6 +48,7 @@ import {
   normalWorldGeometry,
   normalize,
   positionWorld,
+  select,
   sin,
   smoothstep,
   step,
@@ -71,6 +74,7 @@ import {
 } from "three/webgpu";
 import { SHADOW_FLAT_RECEIVER_KEY } from "../lighting/cascade-shadow-node";
 import { keyDirectionUniform } from "../lighting/key-direction";
+import { SUNRISE_GLINT_GAIN, sunriseGlintUniform } from "../lighting/sunrise-glint";
 import { DETAIL_GRAD_RANGE, generateDetailTile } from "./detail-texture";
 import {
   ALBEDO_CLEAN,
@@ -83,12 +87,14 @@ import {
   DETAIL_FADE_M,
   DETAIL_GAIN,
   DETAIL_TILE_M,
+  DUST_DRIFT,
   DUST_LAYER_DEPTH_M,
   GRAZING_DETAIL_MIN,
   GRAZING_DETAIL_SIN,
   GRIME_TINT,
   GRIME_TINT_COOL,
   GRIME_TINT_WARM,
+  LOW_SUN_DUST,
   MACRO_CELL_M,
   MACRO_TONE,
   ROUGHNESS_CLEAN,
@@ -101,7 +107,34 @@ import {
   THIN_SLOPE,
   type Rgb,
 } from "./regolith-constants";
+import { distantEdgeHalf, graffitiShading, presenceHalfWidth } from "./graffiti-readability";
+import { RegolithLightingModel } from "./regolith-lighting";
 import type { MaskWorldRect } from "./stroke-mask";
+
+/** Smooth-edge option: field level of the edge, its half-width floor, centre weight, lip spans and darkening. */
+const SMOOTH_EDGE = {
+  level: 0.5,
+  half: 0.045,
+  centre: 0.36,
+  ridgeSpan: 0.45,
+  ridgeDarken: 0.34,
+  contactSpan: 0.16,
+  contactDarken: 0.14,
+  /**
+   * Thickness just past the edge and the field level of the full layer: the swept edge is a step to a visible layer, not a
+   * slow blend, and a half-removed lane still reads lighter than untouched dust.
+   */
+  thinBase: 0.6,
+  fullAt: 0.8,
+  /** How far the detail relief moves the edge (field units): a frayed, fluffy border instead of a ruled line. */
+  fray: 0.7,
+  /** Darkening at full stroke berm (mask g). */
+  bermDarken: 0.18,
+  /** Heaped lip just outside the edge (normal only): height (m), field level of its peak and of its outer foot. */
+  lipM: 0.022,
+  lipPeak: 0.62,
+  lipOuter: 0.95,
+} as const;
 
 /** Key under which a receiver publishes its far-occluder visibility node for the CSM node (visuals/lighting/sun-rig.ts). */
 const HORIZON_VISIBILITY_KEY = "mcHorizonVisibility";
@@ -133,6 +166,18 @@ export interface RegolithMaterialOptions {
   readonly maskSize: readonly [number, number];
   /** Supplies the five mask taps (centre + 4 neighbours) instead of `mask`; `mask` is then only counted, not sampled. */
   readonly maskSource?: MaskTapSource;
+  /**
+   * Cheaper ground for Low (perf pass 2026-11-19, UHD 620): each detail scale takes ONE tap instead of two stochastic
+   * taps with a noise selector (`?rego=nodetail` measured the detail block at about 6.5 ms of a 32 ms GPU frame).
+   */
+  readonly lite?: boolean;
+  /**
+   * Smooth swept edge (visual review 2026-11-19): presence and thickness read a plus-shaped low-pass of the five mask
+   * taps, with the edge mid-way up it (SMOOTH_EDGE_LEVEL) instead of at its outer fringe, so blocky mask cells (the dust
+   * atlas's 0.8 m ledger-zero clears) round off into a smooth edge, plus a darker dust ridge / contact shade at the edge.
+   * Off (default): the calibrated M0 presence rule.
+   */
+  readonly smoothEdge?: boolean;
   /** Packed detail tile; default: the procedural tile (generated once per material). */
   readonly detail?: Texture;
   /** 0 = the look; 1 remaining dust, 2 berm, 3 polish, 4 relief height, 5 slope length, 6 thickness t, 7 normal. */
@@ -148,6 +193,8 @@ export interface RegolithMaterialOptions {
    * contain the term (calibration scenes). Fixed when the material is built.
    */
   readonly macroVariation?: number;
+  /** Planet-anchored metre coordinates for a moving ground patch. */
+  readonly macroCoordinates?: TslNode;
 }
 
 export interface RegolithUniforms {
@@ -257,6 +304,11 @@ export function createRegolithMaterial(options: RegolithMaterialOptions): Regoli
   material.userData[SHADOW_FLAT_RECEIVER_KEY] = true;
   if (options.envNode != null) material.envNode = options.envNode as never;
   if (options.horizonVisibility != null) material.userData[HORIZON_VISIBILITY_KEY] = options.horizonVisibility;
+  // Cheaper lighting (regolith-lighting.ts; perf pass 2026-11-20) wherever no environment feeds the material: the same
+  // rough-dielectric look without the DFG LUT fetch and multi-scatter set-up. `?rego=physical`: three's model (A/B).
+  const regoLightKnob = new URLSearchParams(globalThis.location?.search ?? "").get("rego") ?? "";
+  if (options.envNode == null && regoLightKnob !== "physical")
+    material.setupLightingModel = () => new RegolithLightingModel();
 
   const build = (): void => {
     const xz: TslNode = positionWorld.xz;
@@ -287,10 +339,23 @@ export function createRegolithMaterial(options: RegolithMaterialOptions): Regoli
     const cappedMaskSlope: TslNode = maskSlope.mul(min(float(1), float(1.6).div(maskSlopeLen)));
 
     // ---- Detail at two scales, 2 stochastic taps each ------------------------------------------------------------
-    const detailAt = (tileM: number, seed: number): TslNode => {
+    const detailAt = (tileM: number, seed: number, fadeEndM: number): TslNode => {
       const uv: TslNode = xz.div(tileM);
       const gx: TslNode = dFdx(uv);
       const gy: TslNode = dFdy(uv);
+      if (options.lite === true) {
+        // One tap at a fixed per-scale offset: the two scales' different periods hide most of the repeat. Past the
+        // scale's fade end (its weight is 0 there) the tap is skipped: most ground pixels are far (perf pass 2026-11-19).
+        // The gradients stay outside the branch (WGSL derivative uniformity); `grad` sampling is legal inside it.
+        fetchCount += 1;
+        return Fn(() => {
+          const v = vec4(0.5, 0.5, 0.5, 0.5).toVar();
+          If(toCamera.lessThan(fadeEndM), () => {
+            v.assign(detailBase.sample(uv.add(vec2(seed * 0.37, seed * 0.61))).grad(gx, gy));
+          });
+          return v;
+        })();
+      }
       // Low-frequency selector: each region of the world uses a different pair of tile offsets (no visible repeat).
       const k = valueNoise(uv.mul(0.11).add(seed));
       const l = k.mul(8);
@@ -304,8 +369,13 @@ export function createRegolithMaterial(options: RegolithMaterialOptions): Regoli
       const w = smoothstep(0.2, 0.8, f.sub(a.r.sub(b.r).mul(0.1)));
       return mix(a, b, w);
     };
-    const fine: TslNode = detailAt(DETAIL_TILE_M.fine, 3.7);
-    const coarse: TslNode = detailAt(DETAIL_TILE_M.coarse, 11.3);
+    // `?rego=nodetail` (cost A/B only): the detail taps become a flat constant.
+    const regoKnob = new URLSearchParams(globalThis.location?.search ?? "").get("rego") ?? "";
+    const flatDetail: TslNode = vec4(0.5, 0.5, 0.5, 0.5);
+    const fine: TslNode =
+      regoKnob === "nodetail" ? flatDetail : detailAt(DETAIL_TILE_M.fine, 3.7, DETAIL_FADE_M.fine[1]);
+    const coarse: TslNode =
+      regoKnob === "nodetail" ? flatDetail : detailAt(DETAIL_TILE_M.coarse, 11.3, DETAIL_FADE_M.coarse[1]);
 
     // Grazing-angle fade (M0-W3-T03b): where the pixel footprint on the ground is very elongated (view almost parallel to the
     // ground) the anisotropic filter cannot keep up and the packed gradients smear into radial streaks; fade detail out there.
@@ -325,10 +395,61 @@ export function createRegolithMaterial(options: RegolithMaterialOptions): Regoli
     const footprint: TslNode = max(length(dFdx(xz)), length(dFdy(xz)));
     const subPixel: TslNode = smoothstep(0.006, 0.03, footprint);
     const hEff: TslNode = mix(relief, float(0.5), subPixel);
-    const tau: TslNode = hEff.mul(TAU_RELIEF).add(TAU_BASE);
-    const w: TslNode = max(fwidth(remaining), 0.012);
-    const presence: TslNode = smoothstep(tau.sub(w), tau.add(w), remaining);
-    const thickness: TslNode = presence.mul(remaining.mul(THIN_SLOPE).add(THIN_BASE));
+    let presence: TslNode;
+    let thicknessRaw: TslNode;
+    let edgeLip: TslNode = float(1);
+    let lipSlope: TslNode = vec2(0, 0);
+    if (options.smoothEdge === true) {
+      const se = SMOOTH_EDGE;
+      const field: TslNode = remaining.mul(se.centre).add(
+        tapPx.r
+          .add(tapNx.r)
+          .add(tapPz.r)
+          .add(tapNz.r)
+          .mul((1 - se.centre) / 4),
+      );
+      // The relief frays the edge where the field crosses it (zero on full dust and on clean ground).
+      const frayed: TslNode = field.add(
+        relief
+          .sub(0.5)
+          .mul(fadeCoarse)
+          .mul(field.mul(float(1).sub(field)).mul(se.fray * 4)),
+      );
+      const half: TslNode = presenceHalfWidth(frayed, distantEdgeHalf(se.half, toCamera));
+      presence = smoothstep(half.negate().add(se.level), half.add(se.level), frayed);
+      thicknessRaw = presence.mul(
+        smoothstep(se.level, se.fullAt, frayed)
+          .mul(1 - se.thinBase)
+          .add(se.thinBase),
+      );
+      // Heaped lip: H(field) rises from the edge to its peak and falls off outside; chain rule on the field gradient, so it
+      // has a sunlit and a shaded face that follow the sun. ALU only.
+      const gx: TslNode = tapPx.r.sub(tapNx.r).div(tapStepM.x.mul(2));
+      const gz: TslNode = tapPz.r.sub(tapNz.r).div(tapStepM.y.mul(2));
+      const dHdr: TslNode = select(
+        field.lessThan(se.lipPeak),
+        select(field.greaterThan(se.level), float(se.lipM / (se.lipPeak - se.level)), float(0)),
+        select(field.lessThan(se.lipOuter), float(-se.lipM / (se.lipOuter - se.lipPeak)), float(0)),
+      );
+      lipSlope = vec2(gx, gz).mul(dHdr);
+      const ridge: TslNode = presence.mul(float(1).sub(smoothstep(se.level, se.level + se.ridgeSpan, field)));
+      const contact: TslNode = float(1)
+        .sub(presence)
+        .mul(smoothstep(se.level - se.contactSpan, se.level, field));
+      // The edge field sits higher (0.5): what is still dust right at the edge reads as the heaped lip.
+      const atEdge: TslNode = smoothstep(0.003, 0.01, maskSlopeLen);
+      edgeLip = float(1)
+        .sub(ridge.mul(se.ridgeDarken).add(contact.mul(se.contactDarken)).mul(atEdge))
+        .sub(min(berm.mul(2), 1).mul(se.bermDarken));
+    } else {
+      const tau: TslNode = hEff.mul(TAU_RELIEF).add(TAU_BASE);
+      const w: TslNode = presenceHalfWidth(remaining, 0.012);
+      presence = smoothstep(tau.sub(w), tau.add(w), remaining);
+      thicknessRaw = presence.mul(remaining.mul(THIN_SLOPE).add(THIN_BASE));
+    }
+    // Shift-graffiti readability (VT-M3-10): distance-faded edge sharpening and luma step across cleaned strokes.
+    const graffiti = graffitiShading(thicknessRaw, toCamera);
+    const thickness: TslNode = graffiti.thickness;
 
     // ---- Normal: one surface-gradient perturbation of the geometric normal ----------------------------------------
     const detailGainNow: TslNode = detailGain.mul(mix(float(DETAIL_GAIN.clean), float(DETAIL_GAIN.grime), thickness));
@@ -349,7 +470,9 @@ export function createRegolithMaterial(options: RegolithMaterialOptions): Regoli
       clamp(sunOnGround.div(GRAZING_DETAIL_SIN), GRAZING_DETAIL_MIN, 1),
       grazingFade,
     );
-    const slope: TslNode = cappedMaskSlope.add(slopeFine.add(slopeCoarse).mul(detailGainNow.mul(grazingGain)));
+    const slope: TslNode = cappedMaskSlope
+      .add(lipSlope)
+      .add(slopeFine.add(slopeCoarse).mul(detailGainNow.mul(grazingGain)));
     const surfaceGradient: TslNode = vec3(slope.x, 0, slope.y);
     const geometric: TslNode = normalWorldGeometry;
     const tangentGradient: TslNode = surfaceGradient.sub(geometric.mul(dot(geometric, surfaceGradient)));
@@ -368,40 +491,74 @@ export function createRegolithMaterial(options: RegolithMaterialOptions): Regoli
     let cleanTint: TslNode = toVec3(CLEAN_TINT);
     let grimeTint: TslNode = toVec3(GRIME_TINT);
     let macroTone: TslNode = float(1);
+    let dustDrift: TslNode = float(1);
     if (macroAmount > 0) {
-      const large: TslNode = valueNoise(xz.div(MACRO_CELL_M.large).add(7.3));
-      const medium: TslNode = valueNoise(xz.div(MACRO_CELL_M.medium).add(31.1));
+      const coords = options.macroCoordinates ?? xz;
+      const broad = valueNoise(coords.div(MACRO_CELL_M.large).add(7.3));
+      const local = valueNoise(coords.div(MACRO_CELL_M.medium).add(31.1));
+      const large: TslNode = options.macroCoordinates ? varying(broad) : broad;
+      const medium: TslNode = options.macroCoordinates ? varying(local) : local;
       macroTone = float(1)
         .add(large.sub(0.5).mul(2 * MACRO_TONE.large * macroAmount))
         .add(medium.sub(0.5).mul(2 * MACRO_TONE.medium * macroAmount));
+      // Untouched dust lies in drifts: a stronger tone variation than the ground under it, so a dusty plain is not one flat
+      // brown and a swept path stands out against it.
+      dustDrift = float(DUST_DRIFT.mean)
+        .add(large.sub(0.5).mul(2 * DUST_DRIFT.large * macroAmount))
+        .add(medium.sub(0.5).mul(2 * DUST_DRIFT.medium * macroAmount));
       const hue: TslNode = smoothstep(0.3, 0.7, large.mul(0.6).add(medium.mul(0.4)));
       const drift: TslNode = mix(float(0.5), hue, macroAmount);
       cleanTint = mix(toVec3(CLEAN_TINT_WARM), toVec3(CLEAN_TINT_COOL), drift);
       grimeTint = mix(toVec3(GRIME_TINT_WARM), toVec3(GRIME_TINT_COOL), drift);
     }
+    // Swept ground is smooth: with `smoothEdge` (the game's dust scene) only a trace of the grain's albedo carries through.
+    const cleanGrain = options.smoothEdge === true ? 0.35 : 1;
     const cleanAlbedo: TslNode = cleanTint
       .mul(ALBEDO_CLEAN)
       .mul(macro.mul(macroTone))
-      .mul(float(1).add(breakup.mul(albedoVariation.mul(0.1))))
-      .mul(mix(float(1), cavity, albedoVariation));
+      .mul(float(1).add(breakup.mul(albedoVariation.mul(0.1 * cleanGrain))))
+      .mul(mix(float(1), cavity, albedoVariation.mul(cleanGrain)));
+    // Low-sun dust micro-shadowing (LOW_SUN_DUST, M4 fidelity): dust darkens as the sun drops, swept ground does not.
+    const lowSunDust: TslNode = mix(
+      float(LOW_SUN_DUST.darken),
+      float(1),
+      smoothstep(LOW_SUN_DUST.fromSin, LOW_SUN_DUST.toSin, sunOnGround),
+    );
+    // Fluff (the game's dust ground): clumps of the coarse relief show as tone, lighter crests and darker hollows.
+    const fluff: TslNode =
+      options.smoothEdge === true
+        ? float(1).add(
+            relief
+              .sub(0.5)
+              .mul(DUST_DRIFT.fluff)
+              .mul(float(1).sub(smoothstep(DUST_DRIFT.fluffFadeM[0], DUST_DRIFT.fluffFadeM[1], toCamera)))
+              .mul(grazeFade),
+          )
+        : float(1);
     const grimeAlbedo: TslNode = grimeTint
-      .mul(ALBEDO_GRIME)
-      .mul(macro.mul(macroTone))
+      .mul(lowSunDust.mul(ALBEDO_GRIME))
+      .mul(macro.mul(macroTone).mul(dustDrift))
       .mul(float(1).add(breakup.mul(albedoVariation.mul(0.2))))
+      .mul(fluff)
       .mul(mix(float(1), cavity, albedoVariation));
 
     // Glint grains on world cells of clean ground: round, stable under TAA, fade out with distance.
     const cell: TslNode = xz.div(SPARKLE.cellM);
     const cellId: TslNode = floor(cell);
     const inCell: TslNode = fract(cell).sub(0.5);
-    const grain: TslNode = step(float(1).sub(SPARKLE.density), hash12(cellId)).mul(
+    // Sunrise glint (VT-M3-09): more, brighter grains at a low sun (shared uniform, no extra fetch).
+    const sunriseG: TslNode = sunriseGlintUniform;
+    const density: TslNode = float(SPARKLE.density).mul(float(1).add(sunriseG.mul(SUNRISE_GLINT_GAIN.regolithDensity)));
+    const grain: TslNode = step(float(1).sub(density), hash12(cellId)).mul(
       float(1).sub(smoothstep(0.28, 0.4, length(inCell))),
     );
     const sparkleFade: TslNode = float(1).sub(smoothstep(SPARKLE.fadeNearM, SPARKLE.fadeFarM, toCamera));
     const glint: TslNode = grain.mul(sparkleFade).mul(float(1).sub(thickness)).mul(sparkleOn);
-    const glintBoost: TslNode = float(1).add(glint.mul(SPARKLE.boost));
+    const glintBoost: TslNode = float(1).add(
+      glint.mul(float(SPARKLE.boost).mul(float(1).add(sunriseG.mul(SUNRISE_GLINT_GAIN.regolithBoost)))),
+    );
 
-    const albedo: TslNode = mix(cleanAlbedo.mul(glintBoost), grimeAlbedo, thickness);
+    const albedo: TslNode = mix(cleanAlbedo.mul(glintBoost), grimeAlbedo, thickness).mul(graffiti.albedo).mul(edgeLip);
     const roughness: TslNode = mix(
       mix(float(ROUGHNESS_CLEAN), float(ROUGHNESS_POLISHED), polish),
       float(ROUGHNESS_GRIME),

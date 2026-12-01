@@ -34,6 +34,8 @@ export const SOLO_PREDICTION_MAX_REPLAY = 16;
 export const SOLO_PREDICTION_HISTORY = 64;
 /** Render offset half-life after a correction (ms), same as online. */
 export const SOLO_CORRECTION_HALF_LIFE_MS = 80;
+/** Bit position of the Lope button (branch-free Lope Training pick). */
+const LOPE_SHIFT = 31 - Math.clz32(INPUT_BUTTON_MASK.lope);
 
 /** What reconcile reads from a FRAME's Self block (protocol `SelfState` satisfies it). */
 export interface SelfLike {
@@ -127,6 +129,12 @@ export class SoloPredictor implements AvatarPoseSource {
   private toolCode = 0;
   private seated = false;
   private started = false;
+  /** Suit brownout speed (x1, or x brownoutSpeedMult while the worker's own-slot `suit.warning` brownout is in force). */
+  private suitSpeedMult = 1;
+  /** Board ground speed (stepActor `mods.moveSpeedMult`: Cadence, Second Wind); x1 without those nodes. */
+  private moveSpeedMult = 1;
+  /** [x1, x Lope Training] indexed by the Lope button bit (stepActor `mLope`, Lope only). */
+  private readonly lopePick = new Float64Array([1, 1]);
   private stepMs = 0;
   private lastDecayMs = 0;
   private readonly tickMs: number;
@@ -158,9 +166,31 @@ export class SoloPredictor implements AvatarPoseSource {
     this.toolCode = toolCode;
   }
 
+  /**
+   * Suit brownout speed multiplier (MoonRoomSim.stepActor `brownoutPick`), from the worker's own-slot `suit.warning`
+   * events (module.ts). Applies to the next predicted step, every replay and the speculative blend, like the online
+   * predictor's `setSuitSpeedMult`.
+   */
+  setSuitSpeedMult(mult: number): void {
+    this.suitSpeedMult = mult;
+  }
+
+  /** Board ground speed multiplier (`boardMoveSpeedMult` of the shift's `sharedUpgrades`), stepActor `mods.moveSpeedMult`. */
+  setMoveSpeedMult(mult: number): void {
+    this.moveSpeedMult = mult;
+  }
+
+  /** Lope Training multiplier of the own member (`member.modifiers_changed` `lopeSpeedMult`); applies while Loping. */
+  setLopeSpeedMult(mult: number): void {
+    this.lopePick[1] = mult;
+  }
+
   /** Forget everything (host changed or rebooted); the next Self restarts prediction. */
   reset(): void {
     this.started = false;
+    this.suitSpeedMult = 1;
+    this.moveSpeedMult = 1;
+    this.lopePick[1] = 1;
     this.histSeq.fill(-1);
     this.offset.fill(0);
   }
@@ -316,6 +346,11 @@ export class SoloPredictor implements AvatarPoseSource {
     mi.sweeping = sweeping || detailing;
     mi.faceAim = sweeping || detailing;
     let speedMult = detailing ? cfg.toolFeel.detailingSpeedMult : laneLocked ? tool!.laneLockBonus : 1;
+    // Same factors in the same order as stepActor (float products are order-sensitive): board move speed, suit
+    // brownout, then Lope Training picked branch-free by the Lope bit. Each is x1 (exact) when it does not apply.
+    speedMult *= this.moveSpeedMult;
+    speedMult *= this.suitSpeedMult;
+    speedMult *= this.lopePick[(b >>> LOPE_SHIFT) & 1]!;
     // Steep rule, same as stepActor: sweeping (not Detailing) on ground steeper than world.steepSlopeDeg runs at the
     // tool's Steep multiplier; the probe is skipped when the multiplier is 1 (Sure Footing / Charge).
     if (sweeping && tool!.steepSweepMult !== 1) {

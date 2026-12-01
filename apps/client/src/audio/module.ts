@@ -18,10 +18,19 @@ import {
   type Unsubscribe,
 } from "@moon-cleanup/shared";
 import { BufferStore, type CueRenderRemote, type RenderReply, type RenderRequest } from "./buffer-store";
+import { CAPTION_TEXT } from "./captions";
+import { pushCaption } from "../ui/captions";
 import { Ducker } from "./ducking";
+import type { CueKey } from "./cue-registry";
 import { EventRouter, type AudioActions } from "./event-router";
+import type { MachineLoopState, RobotLoopState, WorldLoopSource } from "./world-loops";
+import type { AudioPlacement } from "@moon-cleanup/shared";
 import { AudioGraph, GROUND_MUFFLE_HZ, PANEL_MUFFLE_HZ, type VolumeSettings } from "./graph";
 import { MusicDirector } from "./music";
+import { MoodController } from "./music-mood";
+import { setActiveMusicApi, type MusicApi, type RadioApi, type RadioNowPlaying } from "./music-api";
+import { RadioPlayer } from "./radio";
+import { RADIO_TRACKS, type MusicMood, type RadioTrackId } from "@moon-cleanup/shared";
 import { CuePlayer, type CuePlayParams, type LoopHandle, type PlayOptions } from "./player";
 import { VoiceManager } from "./voice-manager";
 import type { AContext } from "./webaudio-types";
@@ -53,17 +62,7 @@ export interface AudioModuleOptions {
 }
 
 /** Cues that get a caption when captions are on (audio-direction §9). */
-export const CAPTION_CUES: ReadonlySet<AudioCueId> = new Set<AudioCueId>([
-  "cell.near_full",
-  "cell.full",
-  "railshot.charge",
-  "railshot.away",
-  "robot.alert",
-  "robot.plot_done",
-  "plot.stamp",
-  "dot.bloop",
-  "ui.reject",
-]);
+export const CAPTION_CUES: ReadonlySet<AudioCueId> = new Set<AudioCueId>(Object.keys(CAPTION_TEXT) as AudioCueId[]);
 
 const TICK_S = 1 / 30;
 const HOLD_SURFACES: ReadonlySet<string> = new Set(["requisitions_desk", "ops_console"]);
@@ -77,6 +76,16 @@ export class AudioModule<S extends ServiceTypes = ServiceTypes> implements Clien
   private manager: VoiceManager | null = null;
   private player: CuePlayer | null = null;
   private music: MusicDirector | null = null;
+  private mood: MoodController | null = null;
+  private radio: RadioPlayer | null = null;
+  private pendingVehicle = false;
+  private wantRadio = false;
+  private radioSelect: RadioTrackId | null = null;
+  private radioVolume = 0.9;
+  private readonly moodListeners = new Set<(m: MusicMood) => void>();
+  private readonly radioListeners = new Set<() => void>();
+  /** Music and Brightside FM control surface for the UI (also reachable through `getMusicApi()`). */
+  readonly musicApi: MusicApi = this.makeMusicApi();
   private readonly router: EventRouter;
   private readonly ducker: Ducker;
   private unsubs: Unsubscribe[] = [];
@@ -105,6 +114,7 @@ export class AudioModule<S extends ServiceTypes = ServiceTypes> implements Clien
   // ---- ClientModule ----
 
   init(ctx: ModuleContext<S>): void {
+    setActiveMusicApi(this.musicApi);
     this.unsubs.push(
       ctx.events.on("render.backendSelected", (e) => {
         this.tier = e.tier;
@@ -153,11 +163,19 @@ export class AudioModule<S extends ServiceTypes = ServiceTypes> implements Clien
     this.acc = 0;
     this.router.tick(this.timeS, dt);
     this.music?.tick(this.timeS);
+    this.mood?.tick(this.timeS);
+    this.radio?.tick(this.timeS);
     this.ducker.apply(this.timeS);
   }
 
   dispose(): void {
     this.disposed = true;
+    setActiveMusicApi(null);
+    this.radio?.dispose();
+    this.radio = null;
+    this.mood = null;
+    this.moodListeners.clear();
+    this.radioListeners.clear();
     for (const u of this.unsubs) u();
     this.unsubs = [];
     this.router.dispose();
@@ -180,8 +198,63 @@ export class AudioModule<S extends ServiceTypes = ServiceTypes> implements Clien
   // ---- Public surface (UI-driven cues, accessibility settings, debug) ----
 
   /** Plays a cue by id. Debug/audition entry; in the game, UI and gameplay emit `audio.cue` instead. */
-  play(id: AudioCueId, params: CuePlayParams = {}, opts?: PlayOptions): boolean {
+  play(id: CueKey, params: CuePlayParams = {}, opts?: PlayOptions): boolean {
     return this.running ? (this.player?.play(id, params, opts) ?? false) : false;
+  }
+
+  // Hooks for gameplay/visual code with no event yet (the integrator calls these; all play the listener's own sound).
+  hopBurst(): void {
+    this.router.hopBurst();
+  }
+  hopLand(impact01: number): void {
+    this.router.hopLand(impact01);
+  }
+  ballast(on: boolean): void {
+    this.router.ballast(on);
+  }
+  visor(on: boolean): void {
+    this.router.visor(on);
+  }
+  surveyScanTick(progress01: number): void {
+    this.router.surveyScanTick(progress01);
+  }
+  promotionPurchased(): void {
+    this.router.promotionPurchased();
+  }
+  vehicleHorn(kindId: string): void {
+    this.router.vehicleHorn(kindId);
+  }
+  hopperUnload(): void {
+    this.router.hopperUnload();
+  }
+
+  // Wave 4-8 hooks (robots, logistics, building). Loop sets take the nearest sources every few frames; the rest is culled.
+  robotLoopSet(states: ArrayLike<RobotLoopState>, count?: number): void {
+    this.router.robotLoopSet(states, count);
+  }
+  machineLoopSet(machines: ArrayLike<MachineLoopState>, count?: number): void {
+    this.router.machineLoopSet(machines, count);
+  }
+  worldLoopSet(sources: ArrayLike<WorldLoopSource>, count?: number, group?: "robot" | "machine"): void {
+    this.router.worldLoopSet(sources, count, group);
+  }
+  robotCue(kind: "hop" | "land" | "deposit" | "plot_start", placement?: AudioPlacement): void {
+    this.router.robotCue(kind, placement);
+  }
+  machineCue(kind: "assay_scan" | "puck_press" | "sinter_stamp" | "railshot_launch", placement?: AudioPlacement): void {
+    this.router.machineCue(kind, placement);
+  }
+  buildGhost(valid: boolean): void {
+    this.router.buildGhost(valid);
+  }
+  assemblyBeam(on: boolean, progress01?: number): void {
+    this.router.assemblyBeam(on, progress01);
+  }
+  buildFinish(): void {
+    this.router.buildFinish();
+  }
+  gantryStep(speed01?: number): void {
+    this.router.gantryStep(speed01);
   }
 
   setMono(mono: boolean): void {
@@ -267,11 +340,15 @@ export class AudioModule<S extends ServiceTypes = ServiceTypes> implements Clien
     isAlive: (h) => this.player?.isAlive(h) ?? false,
     setAirborne: (a) => this.graph?.setAirborne(a),
     setMusicPhase: (phase) => {
-      const set = phase === "day" ? "day" : phase === "night" ? "night" : "bridge";
       this.pendingPhase = phase;
-      this.music?.setSet(set);
+      this.mood?.setPhase(phase, this.timeS);
     },
-    musicActivity: (nowS) => this.music?.noteActivity(nowS),
+    musicActivity: (nowS) => this.mood?.noteActivity(nowS),
+    musicVehicle: (on) => {
+      this.pendingVehicle = on;
+      this.mood?.setVehicle(on, this.timeS);
+    },
+    musicReview: (durationS) => this.mood?.noteReview(this.timeS, durationS),
     musicMelody: (on) => this.music?.setMelody(on),
     duckPulse: (reason, durationS) => this.ducker.pulse(reason, this.timeS, durationS),
     setDuckFlag: (reason, on) => this.ducker.setFlag(reason, on),
@@ -292,15 +369,38 @@ export class AudioModule<S extends ServiceTypes = ServiceTypes> implements Clien
     this.manager = new VoiceManager(cap);
     const player = new CuePlayer(ctx, graph, this.store, this.manager, () => this.options.env.nowMs());
     const onCaption = this.options.onCaption;
-    if (onCaption !== undefined) {
-      player.onStart = (id) => {
-        if (this.captionsOn && CAPTION_CUES.has(id)) onCaption(id);
-      };
-    }
+    // The caption strip (ui/captions) is fed directly; its own Settings toggle gates it (`pushCaption` is a no-op while off).
+    player.onStart = (id) => {
+      if (!CAPTION_CUES.has(id as AudioCueId)) return;
+      pushCaption(id as AudioCueId);
+      if (onCaption !== undefined && this.captionsOn) onCaption(id as AudioCueId);
+    };
     this.player = player;
-    const music = new MusicDirector(ctx, graph.input("music", "music"), (set, layer) => store.requestLayer(set, layer));
+    const music = new MusicDirector(
+      ctx,
+      graph.input("music", "music"),
+      (set, layer) => store.requestLayer(set, layer),
+      (set) => store.requestPad(set),
+      () => store.offThread,
+    );
     store.onLayer = (set, layer, pcm) => music.acceptLayer(set, layer, pcm);
+    store.onPad = (set, pcm) => music.acceptPad(set, pcm);
     this.music = music;
+    const mood = new MoodController(music);
+    mood.onMood = (m) => {
+      for (const l of this.moodListeners) l(m);
+    };
+    mood.setPhase(this.pendingPhase, this.timeS);
+    mood.setVehicle(this.pendingVehicle, this.timeS);
+    this.mood = mood;
+    const radio = new RadioPlayer(ctx, graph.input("music", "music"), music);
+    radio.setVolume(this.radioVolume);
+    radio.subscribe(() => {
+      for (const l of this.radioListeners) l();
+    });
+    this.radio = radio;
+    if (this.radioSelect !== null) radio.select(this.radioSelect);
+    else if (this.wantRadio) radio.setOn(true);
     graph.setMono(this.mono);
     if (this.volume !== null) graph.setVolumes(this.volume);
     ctx.onstatechange = () => {
@@ -321,9 +421,57 @@ export class AudioModule<S extends ServiceTypes = ServiceTypes> implements Clien
     this.removeGesture = null;
     this.graph.fadeMaster(1, 0.05);
     this.router.startBeds();
-    const phase = this.pendingPhase;
-    this.music?.setSet(phase === "night" ? "night" : phase === "day" || phase === null ? "day" : "bridge");
+    this.mood?.resync(this.timeS);
     this.scheduleWarm();
+  }
+
+  private makeMusicApi(): MusicApi {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias -- object-literal getters need the module instance
+    const mod = this;
+    const radio: RadioApi = {
+      tracks: RADIO_TRACKS,
+      get isOn(): boolean {
+        return mod.radio?.isOn ?? mod.wantRadio;
+      },
+      setOn(on: boolean): void {
+        mod.wantRadio = on;
+        if (mod.radio !== null) mod.radio.setOn(on);
+        else for (const l of mod.radioListeners) l();
+      },
+      toggle(): void {
+        this.setOn(!this.isOn);
+      },
+      select(id: RadioTrackId): void {
+        mod.radioSelect = id;
+        mod.wantRadio = true;
+        if (mod.radio !== null) mod.radio.select(id);
+      },
+      next(): void {
+        mod.radio?.next();
+      },
+      prev(): void {
+        mod.radio?.prev();
+      },
+      nowPlaying(): RadioNowPlaying | null {
+        return mod.radio?.nowPlaying() ?? null;
+      },
+      setVolume(v01: number): void {
+        mod.radioVolume = Math.max(0, Math.min(1, v01));
+        mod.radio?.setVolume(mod.radioVolume);
+      },
+      subscribe(listener: () => void): () => void {
+        mod.radioListeners.add(listener);
+        return () => void mod.radioListeners.delete(listener);
+      },
+    };
+    return {
+      radio,
+      mood: () => mod.mood?.current ?? "calm",
+      onMood: (listener) => {
+        mod.moodListeners.add(listener);
+        return () => void mod.moodListeners.delete(listener);
+      },
+    };
   }
 
   private scheduleWarm(): void {

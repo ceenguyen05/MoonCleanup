@@ -5,7 +5,7 @@
 //
 // RoomHost: the one surface the client gameplay path talks to, whether the authoritative RoomSim runs in the Solo Web
 // Worker (LocalRoomHost) or on the server (RemoteRoomHost). Specification: ADR-0031; docs/architecture/netcode.md
-// section 19; module-boundaries.md sections 3 and 4. Contract proposal: docs/agent-reports/M0-adr-0031-local-first.md.
+// section 19; module-boundaries.md sections 3 and 4.
 //
 // Rules:
 // - No DOM, Worker, MessagePort, WebSocket or Colyseus type appears here. The worker message envelopes stay private to
@@ -26,7 +26,18 @@
 import { z } from "zod";
 import type { ContractId } from "../ids";
 import { ContractIdSchema } from "../ids";
-import type { ControlIntent, RoomSimEvent, ShiftStateView, ShiftType, SimInputCommand } from "../sim";
+import type { MetaEndingIntent, SocialIntent } from "../sim";
+import type {
+  ControlIntent,
+  ControlIntentV2Added,
+  CustomProgressionIntent,
+  TravelIntent,
+  VehicleRequestIntent,
+  RoomSimEvent,
+  ShiftStateView,
+  ShiftType,
+  SimInputCommand,
+} from "../sim";
 import type { Unsubscribe } from "../events";
 import type { Tick } from "../units";
 
@@ -110,7 +121,16 @@ interface RoomHostBase {
   /** Queues the local player's input for the next step. Copies into a pooled buffer; never allocates, never throws. */
   sendInput(cmd: SimInputCommand): void;
   /** Queues a control intent (purchase, build, tool select). Rare; may allocate. The outcome arrives as an event. */
-  sendIntent(intent: ControlIntent): void;
+  sendIntent(
+    intent:
+      | ControlIntent
+      | ControlIntentV2Added
+      | TravelIntent
+      | VehicleRequestIntent
+      | CustomProgressionIntent
+      | MetaEndingIntent
+      | SocialIntent,
+  ): void;
   /** Frames at the host's cadence: every sim tick when local, snapshot rate (10 Hz) plus own-avatar when remote. */
   onFrame(listener: (frame: RoomHostFrame) => void): Unsubscribe;
   /** Low-rate shared state (wallet, upgrades, roster, beacons): plain readonly data, delivered only on change. */

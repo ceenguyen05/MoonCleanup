@@ -143,13 +143,58 @@ describe("control intents", () => {
       PurchasePayloadSchema.safeParse({ requestId: REQUEST, itemId: "node.broad_strokes", quantity: 1 }).success,
     ).toBe(true);
     expect(SelectToolPayloadSchema.safeParse({ slot: 0 }).success).toBe(true);
-    expect(CONTROL_INTENT_KINDS).toEqual(["purchase", "select_tool"]);
+    expect(CONTROL_INTENT_KINDS).toEqual([
+      "purchase",
+      "select_tool",
+      "logistics_place",
+      "logistics_set",
+      "build_place",
+      "build_shift",
+      "build_reclaim",
+      "build_finish",
+      "build_revert",
+    ]);
+  });
+
+  it("parse build intents with W8 defaults", () => {
+    const place = ControlIntentSchema.parse({
+      kind: "build_place",
+      requestId: REQUEST,
+      pieceId: "piece.deck_square_4m_t025",
+      plotId: 7,
+      local: [100, -100],
+      rot: 3,
+    });
+    expect(place).toMatchObject({ finish: 0, snap: true, mirror: false });
+    expect(
+      ControlIntentSchema.safeParse({ kind: "build_finish", requestId: REQUEST, structureId: 5, finish: 8 }).success,
+    ).toBe(false);
+    expect(
+      ControlIntentSchema.safeParse({ kind: "build_finish", requestId: REQUEST, structureId: 5, finish: 2, tint: 35 })
+        .success,
+    ).toBe(true);
+    expect(ControlIntentSchema.safeParse({ kind: "build_revert", requestId: REQUEST, authorSlot: 2 }).success).toBe(
+      true,
+    );
+    expect(ControlIntentSchema.safeParse({ kind: "build_revert", requestId: REQUEST, authorSlot: 32 }).success).toBe(
+      false,
+    );
   });
 
   it("have compatible static types", () => {
     const parsed = ControlIntentSchema.parse({ kind: "select_tool", slot: 1 });
-    expectTypeOf(parsed.kind).toEqualTypeOf<"purchase" | "select_tool">();
-    expectTypeOf<ControlIntent["kind"]>().toEqualTypeOf<"purchase" | "select_tool">();
+    type Kinds =
+      | "purchase"
+      | "select_tool"
+      | "logistics_place"
+      | "logistics_set"
+      | "build_place"
+      | "build_shift"
+      | "build_reclaim"
+      | "build_finish"
+      | "build_revert";
+    expectTypeOf(parsed.kind).toEqualTypeOf<Kinds>();
+    expectTypeOf<ControlIntent["kind"]>().toEqualTypeOf<Kinds>();
     expectTypeOf<IntentResult>().toExtend<{ ok: boolean } | null>();
   });
 });

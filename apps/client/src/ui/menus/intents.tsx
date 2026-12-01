@@ -6,6 +6,9 @@ import { createContext, useContext } from "react";
 import { QUALITY_PRESET_IDS, type QualityPresetId } from "@moon-cleanup/shared";
 
 export const QUALITY_PRESETS = QUALITY_PRESET_IDS;
+/** Same values as the render module's `DynresPreference` (the UI does not import render). */
+export const DYNRES_PREFERENCE_CHOICES = ["sharpness", "framerate"] as const;
+export type DynresPreferenceChoice = (typeof DYNRES_PREFERENCE_CHOICES)[number];
 export type QualityPreset = QualityPresetId;
 
 export interface UiIntentPort {
@@ -18,6 +21,15 @@ export interface UiIntentPort {
    * answers with `quality.changed`, which the UI mirrors (clamped to what the backend offers).
    */
   readonly setQualityPreset: (preset: QualityPreset) => void;
+  readonly fullResolution?: { readonly get: () => boolean; readonly set: (on: boolean) => void };
+  /**
+   * Settings > Graphics: "Prefer: Sharpness / Frame rate" (how adaptive resolution trades pixels for fps). `get` returns
+   * the effective value (the player's choice, else the preset's default, which follows preset changes). Absent: hidden.
+   */
+  readonly dynresPreference?: {
+    readonly get: () => DynresPreferenceChoice;
+    readonly set: (preference: DynresPreferenceChoice) => void;
+  };
   /**
    * Settings: the rebinding screen opened (`true`) or closed (`false`), so the input layer can pause gameplay bindings
    * while the player is remapping. The screen itself is drawn by the UI over `UiModuleOptions.controls`.
@@ -25,6 +37,13 @@ export interface UiIntentPort {
   readonly openControls: (open?: boolean) => void;
   /** Settings > Controls: Plot Card activation, tap-to-toggle or hold-to-show. Wire to input + persistence. */
   readonly setPlotCardMode: (mode: PlotCardActivation) => void;
+  /**
+   * Requisitions Desk "Track" button: track `itemId` as the Next Requisition (`null` stops tracking). Wire to
+   * `LocalRoomHost.setTrackedRequisition`. Absent: the Desk shows no Track button.
+   */
+  readonly trackRequisition?: (itemId: string | null) => void;
+  /** Settings: Earth-feel Comfort (accessibility). Absent: the toggle is hidden. */
+  readonly comfort?: { readonly get: () => boolean; readonly set: (on: boolean) => void };
 }
 
 /** Same values as the input layer's `PlotCardMode` (the UI does not import gameplay). */

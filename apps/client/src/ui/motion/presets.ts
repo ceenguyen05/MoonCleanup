@@ -22,8 +22,8 @@ export interface SpringSpec {
 export const SPRINGS = {
   /** ~150 ms: press, release, toggles, slot selection. */
   snap: { type: "spring", stiffness: 600, damping: 38, mass: 1 },
-  /** ~250 ms: panel open, list items, tabs. */
-  ui: { type: "spring", stiffness: 380, damping: 32, mass: 1 },
+  /** ~180 ms ease-out feel, no overshoot (near-critical): panel open, list items, tabs. */
+  ui: { type: "spring", stiffness: 720, damping: 52, mass: 1 },
   /** ~400 ms: large panels and overlays. */
   soft: { type: "spring", stiffness: 220, damping: 26, mass: 1 },
   /** ~350 ms with ~12 % overshoot: rewards, stamps, toasts. */

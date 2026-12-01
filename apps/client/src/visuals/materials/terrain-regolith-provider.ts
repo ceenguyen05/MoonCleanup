@@ -17,7 +17,15 @@ import {
   type TerrainRegolithOptions,
 } from "./terrain-regolith";
 
-const COST_SPLITS: readonly RegolithCostSplit[] = ["noclose", "nofar", "nobranch", "gradfar", "oldsel", "localvary"];
+const COST_SPLITS: readonly RegolithCostSplit[] = [
+  "noclose",
+  "nofar",
+  "nobranch",
+  "gradfar",
+  "oldsel",
+  "localvary",
+  "nomottle",
+];
 
 /** Parses `&rgcost=a,b` into the known cost splits (unknown names are ignored). */
 export function parseCostSplits(raw: string | null): readonly RegolithCostSplit[] {

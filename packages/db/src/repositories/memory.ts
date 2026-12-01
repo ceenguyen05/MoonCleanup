@@ -4,10 +4,14 @@
 // atomic, which stands in for the transactions and row locks of postgres.ts.
 
 import { decideRotation, type TokenRowView } from "./rotation.ts";
+import { nextRenewalName } from "./renewal-name.ts";
 import { pickOlderSlot, pickOlderVersion } from "./save-rules.ts";
 import {
   REFRESH_RETENTION_DAYS,
   TOUCH_INTERVAL_S,
+  type AddMemberResult,
+  type RenewContractInput,
+  type RenewContractResult,
   type ContractRoleName,
   type ContractView,
   type CommitSoloCheckpointInput,
@@ -19,6 +23,7 @@ import {
   type HexDigest,
   type JoinByCodeResult,
   type ListMembersResult,
+  type SetMemberRoleResult,
   type MembershipView,
   type MemberView,
   type MoonRepository,
@@ -63,6 +68,7 @@ interface ProfileRec {
   lifetimePlotsPolished: number;
   cosmeticsOwned: string[];
   equippedCosmetics: Record<string, string>;
+  meta?: Record<string, unknown>;
   version: number;
 }
 interface IdentityRec {
@@ -135,6 +141,7 @@ export function createMemoryRepository(options: MemoryRepositoryOptions = {}): M
     lifetimePlotsPolished: p.lifetimePlotsPolished,
     cosmeticsOwned: [...p.cosmeticsOwned],
     equippedCosmetics: { ...p.equippedCosmetics },
+    ...(p.meta === undefined ? {} : { meta: structuredClone(p.meta) }),
     version: p.version,
   });
 
@@ -217,7 +224,8 @@ export function createMemoryRepository(options: MemoryRepositoryOptions = {}): M
 
   const ownedCount = (playerId: string): number => {
     let n = 0;
-    for (const c of contracts.values()) if (c.ownerPlayerId === playerId && c.status !== "deleted") n += 1;
+    for (const c of contracts.values())
+      if (c.ownerPlayerId === playerId && c.status !== "deleted" && c.status !== "fulfilled") n += 1;
     return n;
   };
 
@@ -326,6 +334,13 @@ export function createMemoryRepository(options: MemoryRepositoryOptions = {}): M
       if (patch.equippedCosmetics !== undefined) p.equippedCosmetics = { ...patch.equippedCosmetics };
       p.version += 1;
       return Promise.resolve({ kind: "updated", profile: toProfile(p) });
+    },
+
+    patchProfileMeta(playerId, patch) {
+      const p = profiles.get(playerId);
+      if (p === undefined) return Promise.resolve(false);
+      p.meta = { ...(p.meta ?? {}), ...structuredClone(patch) };
+      return Promise.resolve(true);
     },
 
     touchPlayer(playerId) {
@@ -515,6 +530,80 @@ export function createMemoryRepository(options: MemoryRepositoryOptions = {}): M
           status: m.status,
         }));
       return Promise.resolve({ kind: "ok", members: list });
+    },
+
+    setMemberRole(input): Promise<SetMemberRoleResult> {
+      const m = findMember(input.contractId, input.playerId);
+      const c = contracts.get(input.contractId);
+      if (m === undefined || c === undefined || c.status === "deleted") return Promise.resolve({ kind: "not_found" });
+      if (m.status !== "active" || (m.role !== "staff" && m.role !== "supervisor")) {
+        return Promise.resolve({ kind: "not_changeable" });
+      }
+      if (m.role === input.role) return Promise.resolve({ kind: "unchanged" });
+      m.role = input.role;
+      return Promise.resolve({ kind: "updated" });
+    },
+
+    markContractFulfilled(contractId): Promise<boolean> {
+      const c = contracts.get(contractId);
+      if (c === undefined || c.status === "deleted") return Promise.resolve(false);
+      c.status = "fulfilled";
+      return Promise.resolve(true);
+    },
+
+    addMemberToContract(contractId, playerId, role): Promise<AddMemberResult> {
+      const c = contracts.get(contractId);
+      if (c === undefined || c.status === "deleted" || !players.has(playerId))
+        return Promise.resolve({ kind: "not_found" });
+      if (findMember(contractId, playerId) !== undefined) return Promise.resolve({ kind: "existing" });
+      members.push({ contractId, playerId, role, status: "active", lastSeenAt: clock(), seq: (memberSeq += 1) });
+      return Promise.resolve({ kind: "added" });
+    },
+
+    renewContract(input: RenewContractInput): Promise<RenewContractResult> {
+      const old = contracts.get(input.oldContractId);
+      // Same rule as postgres.ts: anything but `active` was already renewed (or deleted).
+      if (old === undefined || old.status !== "active") return Promise.resolve({ kind: "not_found" });
+      const code = old.shiftType === "solo" ? null : input.inviteCode;
+      if (code !== null && contractByCode.has(code)) return Promise.resolve({ kind: "invite_code_taken" });
+      const now = clock();
+      const rec: ContractRec = {
+        id: input.newContractId,
+        ownerPlayerId: old.ownerPlayerId,
+        name: nextRenewalName(old.name),
+        shiftType: old.shiftType,
+        maxPlayers: old.maxPlayers,
+        status: "active",
+        gridM: old.gridM,
+        plotCount: old.plotCount,
+        seed: input.seed,
+        inviteCode: code,
+        shinePolished: 0,
+        walletLumens: 0,
+        playtimeS: 0,
+        lastPlayedAt: now,
+        createdAt: now,
+        storedBytes: 0,
+      };
+      old.status = "fulfilled";
+      contracts.set(rec.id, rec);
+      if (code !== null) contractByCode.set(code, rec.id);
+      const moved: { playerId: string; role: ContractRoleName }[] = [];
+      const oldMembers = members
+        .filter((m) => m.contractId === old.id && m.status === "active")
+        .sort((a, b) => Number(b.role === "holder") - Number(a.role === "holder") || a.seq - b.seq);
+      for (const m of oldMembers) {
+        members.push({
+          contractId: rec.id,
+          playerId: m.playerId,
+          role: m.role,
+          status: "active",
+          lastSeenAt: now,
+          seq: (memberSeq += 1),
+        });
+        moved.push({ playerId: m.playerId, role: m.role });
+      }
+      return Promise.resolve({ kind: "renewed", contract: view(rec, "holder"), members: moved });
     },
 
     // ---- saves (same rules as postgres.ts) -----------------------------------------------------------------------

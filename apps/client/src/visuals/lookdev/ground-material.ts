@@ -40,9 +40,6 @@ import { keyDirectionUniform } from "../lighting/key-direction";
 import { HORIZON_VISIBILITY_KEY } from "../lighting/sun-rig";
 import { GRAZING_DETAIL_MIN, GRAZING_DETAIL_SIN } from "../materials/regolith-constants";
 
-/** Mean linear albedo of the two states (art-direction 3.2; luminance 0.085 and 0.34). */
-export const GRIME_ALBEDO = [0.098, 0.083, 0.068] as const;
-export const CLEAN_ALBEDO = [0.33, 0.34, 0.352] as const;
 /** Hue variants (same luminance as the means): grime warm umber / dark slate, clean warm sand-grey / cool lavender-grey. */
 const GRIME_WARM = [0.104, 0.083, 0.061] as const;
 const GRIME_COOL = [0.082, 0.082, 0.093] as const;

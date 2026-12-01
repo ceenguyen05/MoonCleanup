@@ -97,10 +97,13 @@ describe("star catalogue", () => {
       expect(stars.mag[i]).toBeLessThanOrEqual(6.55);
     }
   });
-  it("follows the limiting-magnitude model and the 1.2 px radius floor", () => {
+  it("follows the airless limiting-magnitude model and the pinpoint radius range", () => {
     expect(limitingMagnitude(EV100.nightNear)).toBeCloseTo(6.5, 6);
-    expect(limitingMagnitude(EV100.noon)).toBeCloseTo(2.5, 1);
-    expect(starRadiusPx(6.5)).toBeGreaterThanOrEqual(1.2);
+    // Airless sky (look pass 2026-11-19): a few hundred stars stay up at noon.
+    expect(limitingMagnitude(EV100.noon)).toBeGreaterThan(4);
+    expect(limitingMagnitude(EV100.noon)).toBeLessThan(4.6);
+    expect(starRadiusPx(6.5)).toBeGreaterThanOrEqual(0.9);
+    expect(starRadiusPx(-1.5)).toBeLessThanOrEqual(1.5);
   });
 });
 

@@ -2,15 +2,267 @@
   "schema": 1,
   "generator": "@moon-cleanup/asset-pipeline assets:build",
   "assets": {
+    "albatross": {
+      "file": "albatross.cf44ed5956a2.glb",
+      "class": "robotAlbatross",
+      "bytes": 98984,
+      "sha256": "cf44ed5956a262ce23367aa772778a3afb9f84ac2ffa974345186f45afd2ffe4",
+      "source": "assets/models/robots/albatross.py",
+      "textureFormat": "none"
+    },
+    "assembly_gun": {
+      "file": "assembly_gun.bd0764329407.glb",
+      "class": "handTool",
+      "bytes": 50480,
+      "sha256": "bd0764329407707e0729296ec7f756fcfe8b48ea4a7303cca7b90972f3a4d897",
+      "source": "assets/models/tools/assembly_gun.py",
+      "textureFormat": "none"
+    },
+    "bale_chute": {
+      "file": "bale_chute.907890abf921.glb",
+      "class": "robotBaleChute",
+      "bytes": 62820,
+      "sha256": "907890abf921a842797951fd25d41b3d95cc3595cc3d32e92bd160dbb59e965b",
+      "source": "assets/models/robots/bale_chute.py",
+      "textureFormat": "none"
+    },
+    "bead_kiln": {
+      "file": "bead_kiln.bd7f98176196.glb",
+      "class": "productionBeadKiln",
+      "bytes": 95540,
+      "sha256": "bd7f98176196283fd0f75e0a522c097d235d0b12ab1376fefb3424c33087aa56",
+      "source": "assets/models/production/bead_kiln.py",
+      "textureFormat": "none"
+    },
+    "behemoth": {
+      "file": "behemoth.9ef1a480d0aa.glb",
+      "class": "vehicleBehemoth",
+      "bytes": 259916,
+      "sha256": "9ef1a480d0aa17f77db4539566c02c5a9b9b9cfcebe8a4100c95229bef328014",
+      "source": "assets/models/vehicles/behemoth.py",
+      "textureFormat": "none"
+    },
     "boreal_hab_module": {
-      "file": "boreal_hab_module.18cb4367927f.glb",
+      "file": "boreal_hab_module.f657586766da.glb",
       "class": "outpostModule",
-      "bytes": 1153876,
-      "sha256": "18cb4367927fb2353392f6b9303dc010ec5ccced60393da8cf117bd02c89280b",
+      "bytes": 1153704,
+      "sha256": "f657586766da59f0bb64c2a570a4e6f8032dd9a13694c0864f72d104d9bf7399",
       "source": "assets/models/outpost/boreal_hab_module.py",
       "textureFormat": "ktx2",
       "placeholder": true,
       "replaceBy": "M1-W6 (Boreal outpost kit, art-direction 13.5)"
+    },
+    "boreal_hero_kit": {
+      "file": "boreal_hero_kit.31244c0d6397.glb",
+      "class": "outpostHeroKit",
+      "bytes": 1244676,
+      "sha256": "31244c0d63971258d98a1c418f27d86dda0fc1b742f7b5e6ec3c328f6d46f4df",
+      "source": "assets/models/outpost/boreal_hero_kit.py",
+      "textureFormat": "ktx2"
+    },
+    "boreal_railshot": {
+      "file": "boreal_railshot.e42d837aab35.glb",
+      "class": "outpostRailshot",
+      "bytes": 601924,
+      "sha256": "e42d837aab355cf33f359fde0e30b6e8dbe792c52cc06d3df7a3e16cf624a90e",
+      "source": "assets/models/outpost/boreal_railshot.py",
+      "textureFormat": "none"
+    },
+    "bristle_broom": {
+      "file": "bristle_broom.fe35cccec0c2.glb",
+      "class": "handTool",
+      "bytes": 40868,
+      "sha256": "fe35cccec0c2765c92a2df593c6c6542869700842c3d72875a1b0e573565f281",
+      "source": "assets/models/tools/bristle_broom.py",
+      "textureFormat": "none"
+    },
+    "building_decks": {
+      "file": "building_decks.c719dd2ee361.glb",
+      "class": "buildDecks",
+      "bytes": 52472,
+      "sha256": "c719dd2ee361666b620bf90c1ea20d01737a83d0273ef059c178c42d350a892b",
+      "source": "assets/models/building/decks.py",
+      "textureFormat": "none"
+    },
+    "building_gantries": {
+      "file": "building_gantries.7645ba5c81cc.glb",
+      "class": "buildGantries",
+      "bytes": 304484,
+      "sha256": "7645ba5c81ccce757521499ec7ab862940dc55302b5dd40479041d6fb0e9b83f",
+      "source": "assets/models/building/gantries.py",
+      "textureFormat": "none"
+    },
+    "building_panels": {
+      "file": "building_panels.b4676ad66d0d.glb",
+      "class": "buildPanels",
+      "bytes": 117600,
+      "sha256": "b4676ad66d0d8ba8411dd7033b2435c8c5792280aeddd91704c067a29482525b",
+      "source": "assets/models/building/panels.py",
+      "textureFormat": "none"
+    },
+    "building_rails": {
+      "file": "building_rails.42911c17eb13.glb",
+      "class": "buildRails",
+      "bytes": 120384,
+      "sha256": "42911c17eb1361840a2d544410ff3bb38e437d1570cb3fc16094744680ce471b",
+      "source": "assets/models/building/rails.py",
+      "textureFormat": "none"
+    },
+    "bulldust": {
+      "file": "bulldust.c4046715fe94.glb",
+      "class": "vehicleBulldust",
+      "bytes": 196844,
+      "sha256": "c4046715fe9455b8fe470f0e27ec98171e5632da59e6d6a65380e83e19c94148",
+      "source": "assets/models/vehicles/bulldust.py",
+      "textureFormat": "none"
+    },
+    "cargo_kit": {
+      "file": "cargo_kit.11a8d9ce356c.glb",
+      "class": "productionCargoKit",
+      "bytes": 49808,
+      "sha256": "11a8d9ce356c35fe55efee3926f5d4f5051b380edf9de0978195166c2939270f",
+      "source": "assets/models/production/cargo_kit.py",
+      "textureFormat": "none"
+    },
+    "carryall": {
+      "file": "carryall.1c42922acda8.glb",
+      "class": "vehicleCarryall",
+      "bytes": 188560,
+      "sha256": "1c42922acda8537b852e56447fd71453a6529c6c00836c98bfff87880464ce4a",
+      "source": "assets/models/vehicles/carryall.py",
+      "textureFormat": "none"
+    },
+    "crescent_squeegee": {
+      "file": "crescent_squeegee.7aa78837c0c8.glb",
+      "class": "handTool",
+      "bytes": 43956,
+      "sha256": "7aa78837c0c8b7d6dc7bd35e662dc770aae89c74c5eb491cc5492bba54661df0",
+      "source": "assets/models/tools/crescent_squeegee.py",
+      "textureFormat": "none"
+    },
+    "custodian_blockout": {
+      "file": "custodian_blockout.bccd6394ce40.glb",
+      "class": "custodianBlockout",
+      "bytes": 136828,
+      "sha256": "bccd6394ce40f3735b2f9498d6f5d38f5d60860eeda7832e1d32924e190205f6",
+      "source": "assets/models/characters/blockout/custodian_blockout.py",
+      "textureFormat": "none",
+      "placeholder": true,
+      "replaceBy": "M1-W4-T07 (production custodian suit, art-direction 13.5)"
+    },
+    "custodian_suit": {
+      "file": "custodian_suit.d87dd2dcac2b.glb",
+      "class": "custodian",
+      "bytes": 404564,
+      "sha256": "d87dd2dcac2b69bd5005d31df69697a37a222bc98dac546fc8ee556ad90f8568",
+      "source": "assets/models/characters/custodian_suit.py",
+      "textureFormat": "ktx2"
+    },
+    "desk_duster": {
+      "file": "desk_duster.3da4d2191776.glb",
+      "class": "handTool",
+      "bytes": 44004,
+      "sha256": "3da4d21917763d8decb837bc231dc25ed08f18174651c100493f54d4135e20b2",
+      "source": "assets/models/tools/desk_duster.py",
+      "textureFormat": "none"
+    },
+    "desk_duster_v0": {
+      "file": "desk_duster_v0.76cc1f1c6b11.glb",
+      "class": "handTool",
+      "bytes": 20452,
+      "sha256": "76cc1f1c6b11c5e29c004cde1ce139a9d5c50cbcae2f244da4d755599d4b1ace",
+      "source": "assets/models/tools/blockout/desk_duster_v0.py",
+      "textureFormat": "none",
+      "placeholder": true,
+      "replaceBy": "M1-W4-T07 (production T1-T4 hand tools, art-direction 13.5)"
+    },
+    "field_gate": {
+      "file": "field_gate.7c4e1f0cac45.glb",
+      "class": "productionFieldGate",
+      "bytes": 48308,
+      "sha256": "7c4e1f0cac45576fb8e914291befc529bd5154febbc9e89435d0dc93ac44a28a",
+      "source": "assets/models/production/field_gate.py",
+      "textureFormat": "none"
+    },
+    "glide_rail": {
+      "file": "glide_rail.ef46da557150.glb",
+      "class": "productionGlideRail",
+      "bytes": 82716,
+      "sha256": "ef46da5571505888dc2cf5adc4446913fdd48fdc297ddf48e1e535dfa77373d5",
+      "source": "assets/models/production/glide_rail.py",
+      "textureFormat": "none"
+    },
+    "heliostat": {
+      "file": "heliostat.616a463844ba.glb",
+      "class": "productionHeliostat",
+      "bytes": 62376,
+      "sha256": "616a463844bacd0f493bfa837419be223365d2375c89df19b40768bb585d4235",
+      "source": "assets/models/production/heliostat.py",
+      "textureFormat": "none"
+    },
+    "ion_curtain": {
+      "file": "ion_curtain.24aa01c13eb7.glb",
+      "class": "handTool",
+      "bytes": 48288,
+      "sha256": "24aa01c13eb7c15f8309e0e0c38d8f930a18047ed5ce77d1be1358f13ed6720d",
+      "source": "assets/models/tools/ion_curtain.py",
+      "textureFormat": "none"
+    },
+    "lane_broom": {
+      "file": "lane_broom.f9000e6a28d3.glb",
+      "class": "handTool",
+      "bytes": 47592,
+      "sha256": "f9000e6a28d316c1e75cdb7338375571e6d106ab8a7607b9e00b994df8f185e7",
+      "source": "assets/models/tools/lane_broom.py",
+      "textureFormat": "none"
+    },
+    "nest": {
+      "file": "nest.049a1da7c696.glb",
+      "class": "robotNest",
+      "bytes": 121096,
+      "sha256": "049a1da7c696de6ba8272876a9fcc39714aa35f0ccc6c3edc785326ebeecf44d",
+      "source": "assets/models/robots/nest.py",
+      "textureFormat": "none"
+    },
+    "night_cell": {
+      "file": "night_cell.aa9f2fb68aa8.glb",
+      "class": "productionNightCell",
+      "bytes": 43360,
+      "sha256": "aa9f2fb68aa819f4a644fface49cd1a8de54a75f6d11c0661b5cf0db6313411c",
+      "source": "assets/models/production/night_cell.py",
+      "textureFormat": "none"
+    },
+    "plover": {
+      "file": "plover.e1832ef51970.glb",
+      "class": "robotPlover",
+      "bytes": 78944,
+      "sha256": "e1832ef51970f007f4882bd5be1f3d641ef022bd7d3b855d48fbbb14ff9d6770",
+      "source": "assets/models/robots/plover.py",
+      "textureFormat": "none"
+    },
+    "power_pole": {
+      "file": "power_pole.7a4e36e355ba.glb",
+      "class": "productionPowerPole",
+      "bytes": 40588,
+      "sha256": "7a4e36e355ba246b6651a416e1e934e8af7cdca168108e801a0af04d4aa8e4fd",
+      "source": "assets/models/production/power_pole.py",
+      "textureFormat": "none"
+    },
+    "puck_former": {
+      "file": "puck_former.8b656dc0f574.glb",
+      "class": "productionPuckFormer",
+      "bytes": 61868,
+      "sha256": "8b656dc0f574749e3d12bbbb49377240a27a5dae8f4182368730d6ff35be5eef",
+      "source": "assets/models/production/puck_former.py",
+      "textureFormat": "none"
+    },
+    "remote_assay": {
+      "file": "remote_assay.32517a568daa.glb",
+      "class": "productionRemoteAssay",
+      "bytes": 36700,
+      "sha256": "32517a568daa57f7a2c876784399386b635bd6498e8b90cfbb4ea255c770f67c",
+      "source": "assets/models/production/remote_assay.py",
+      "textureFormat": "none"
     },
     "rock_boulder_a": {
       "file": "rock_boulder_a.8f9c955a76af.glb",
@@ -21,6 +273,70 @@
       "textureFormat": "ktx2",
       "placeholder": true,
       "replaceBy": "M1-W7 (rocks final, art-direction 13.5)"
+    },
+    "roost": {
+      "file": "roost.eb3ffb875bcf.glb",
+      "class": "robotRoost",
+      "bytes": 93908,
+      "sha256": "eb3ffb875bcf7972213822787f1bd72ad4a786eaa35e7a8644a02871bbb690b3",
+      "source": "assets/models/robots/roost.py",
+      "textureFormat": "none"
+    },
+    "sandpiper": {
+      "file": "sandpiper.f577e5d64bfd.glb",
+      "class": "robotSandpiper",
+      "bytes": 73560,
+      "sha256": "f577e5d64bfd61f755856df8440f5f0a63da68f2f9d707444c6351569aeb1010",
+      "source": "assets/models/robots/sandpiper.py",
+      "textureFormat": "none"
+    },
+    "skiff": {
+      "file": "skiff.76bec7f6fcdd.glb",
+      "class": "vehicleSkiff",
+      "bytes": 76360,
+      "sha256": "76bec7f6fcdda8934ec6df9480719c6703d5f80feef05a4534333cda1a5608d8",
+      "source": "assets/models/vehicles/skiff.py",
+      "textureFormat": "none"
+    },
+    "static_rake": {
+      "file": "static_rake.8731e2a1b26e.glb",
+      "class": "handTool",
+      "bytes": 51440,
+      "sha256": "8731e2a1b26ecd5026a983ab9c87c4524795111940957d7c90fd307361c3ca7f",
+      "source": "assets/models/tools/static_rake.py",
+      "textureFormat": "none"
+    },
+    "sun_fan": {
+      "file": "sun_fan.28479e4a238c.glb",
+      "class": "productionSunFan",
+      "bytes": 48620,
+      "sha256": "28479e4a238c28ad4f8021d7ce472d9206c4eab9d3ba4e103f7eb6d9b4486125",
+      "source": "assets/models/production/sun_fan.py",
+      "textureFormat": "none"
+    },
+    "sun_sprig": {
+      "file": "sun_sprig.f3c5c9a5f9ef.glb",
+      "class": "productionSunSprig",
+      "bytes": 35968,
+      "sha256": "f3c5c9a5f9efe9d44fafd240071a0f7838ebe4ef3f82a61fbb78c90a2cc30297",
+      "source": "assets/models/production/sun_sprig.py",
+      "textureFormat": "none"
+    },
+    "tile_sinterer": {
+      "file": "tile_sinterer.b3a07ec5f7df.glb",
+      "class": "productionTileSinterer",
+      "bytes": 55516,
+      "sha256": "b3a07ec5f7dfde6f883a069ddb6d383fb40443409f093256a8cf2189078c0d3c",
+      "source": "assets/models/production/tile_sinterer.py",
+      "textureFormat": "none"
+    },
+    "trundle": {
+      "file": "trundle.37d6cdb27fd9.glb",
+      "class": "vehicle",
+      "bytes": 133776,
+      "sha256": "37d6cdb27fd9dbaf45b55083c624022012cda9b906ddd9e4f2fdf1d6b9be770c",
+      "source": "assets/models/vehicles/trundle.py",
+      "textureFormat": "none"
     }
   }
 }

@@ -13,6 +13,7 @@ import { fadeTransition } from "../motion/presets";
 import { STRINGS } from "../strings";
 import { useReducedMotion, useSpring, useUiSelector } from "../ui-context";
 import {
+  doneTag,
   inductionCount,
   inductionCountLabel,
   inductionView,
@@ -20,7 +21,9 @@ import {
   stepFraction,
   stepProgressText,
   stepText,
+  stuckHint,
 } from "./onboarding-model";
+import { stuckMsFor } from "./onboarding-pacing";
 import styles from "./Onboarding.module.css";
 
 const I = STRINGS.induction;
@@ -55,6 +58,7 @@ function CheckMark({ drawn }: { readonly drawn: boolean }): ReactElement {
 interface Leaving {
   readonly id: string;
   readonly title: string;
+  readonly tag: string;
 }
 
 export const InductionChecklist = memo(function InductionChecklist(): ReactElement | null {
@@ -69,6 +73,7 @@ export const InductionChecklist = memo(function InductionChecklist(): ReactEleme
   const seenDone = useRef<ReadonlySet<string> | null>(null);
   const [leaving, setLeaving] = useState<readonly Leaving[]>([]);
   const [collapsed, setCollapsed] = useState(false);
+  const [nudged, setNudged] = useState(false);
   const [celebrating, setCelebrating] = useState(false);
   const wasComplete = useRef<boolean | null>(null);
   const key = progressKey(checklist.items);
@@ -79,9 +84,11 @@ export const InductionChecklist = memo(function InductionChecklist(): ReactEleme
     seenDone.current = doneNow;
     if (before === null) return undefined; // first sight: steps finished in an earlier session do not replay
     const fresh: Leaving[] = [];
+    let nth = before.size;
     for (const item of checklist.items) {
       const text = stepText(item);
-      if (item.done && !before.has(item.id) && text !== null) fresh.push({ id: item.id, title: text.title });
+      if (item.done && !before.has(item.id) && text !== null)
+        fresh.push({ id: item.id, title: text.title, tag: doneTag(nth++) });
     }
     if (fresh.length === 0) return undefined;
     setLeaving((list) => [...list, ...fresh]);
@@ -102,13 +109,29 @@ export const InductionChecklist = memo(function InductionChecklist(): ReactEleme
     return () => window.clearTimeout(timer);
   }, [view.complete]);
 
-  // 20 s without progress: collapse. Any progress re-expands.
+  // 20 s without progress: collapse. Any progress re-expands. Longer on one step (per-step table, onboarding-pacing): the
+  // block re-expands with that step's longer hint ("Need a hand?") and stays open until the player makes progress.
+  const stuckId = view.current?.labelId ?? null;
   useEffect(() => {
     setCollapsed(false);
+    setNudged(false);
     if (!active || view.complete) return undefined;
-    const timer = window.setTimeout(() => setCollapsed(true), INDUCTION_COLLAPSE_MS);
-    return () => window.clearTimeout(timer);
-  }, [key, active, view.complete]);
+    const collapse = window.setTimeout(() => setCollapsed(true), INDUCTION_COLLAPSE_MS);
+    const nudge =
+      stuckId === null
+        ? null
+        : window.setTimeout(
+            () => {
+              setCollapsed(false);
+              setNudged(true);
+            },
+            Math.max(stuckMsFor(stuckId), INDUCTION_COLLAPSE_MS + 1000),
+          );
+    return () => {
+      window.clearTimeout(collapse);
+      if (nudge !== null) window.clearTimeout(nudge);
+    };
+  }, [key, active, view.complete, stuckId]);
 
   if (!active) return null;
   if (view.complete && !celebrating) return null;
@@ -118,6 +141,7 @@ export const InductionChecklist = memo(function InductionChecklist(): ReactEleme
   const progressText = current === null ? null : stepProgressText(current);
   const fraction = current === null ? 0 : stepFraction(current);
   const nextText = view.next === null ? null : stepText(view.next);
+  const nudgeText = current === null ? null : stuckHint(current);
   const stepNo = current === null ? view.done : view.done + 1;
 
   return (
@@ -157,7 +181,7 @@ export const InductionChecklist = memo(function InductionChecklist(): ReactEleme
               <CheckMark drawn />
             </span>
             <span className={styles["rowTitle"]}>{row.title}</span>
-            <span className={styles["rowTag"]}>{I.done}</span>
+            <span className={styles["rowTag"]}>{row.tag}</span>
           </motion.div>
         ))}
 
@@ -197,6 +221,14 @@ export const InductionChecklist = memo(function InductionChecklist(): ReactEleme
               <span className={styles["rowBody"]}>
                 <span className={styles["rowTitle"]}>{currentText.title}</span>
                 {!collapsed && <span className={styles["hint"]}>{currentText.hint}</span>}
+                {nudged && !collapsed && nudgeText !== null && (
+                  <span className={styles["nudge"]} role="status" data-testid="hud-induction-nudge">
+                    <DotLight />
+                    <span>
+                      <span className={styles["nudgeTag"]}>{STRINGS.coach.stuckTag}</span> {nudgeText}
+                    </span>
+                  </span>
+                )}
                 {!collapsed && progressText !== null && (
                   <span className={styles["meterRow"]}>
                     <span

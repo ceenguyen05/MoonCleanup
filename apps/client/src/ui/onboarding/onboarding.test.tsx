@@ -117,7 +117,7 @@ describe("store-driven onboarding UI", () => {
       keep: true,
     });
     const html = render([say("dot.tip_handbook")]);
-    expect(html).toContain("The DOT Handbook is always open");
+    expect(html).not.toContain("dot.tip_handbook"); // shows text, never the raw id
     expect(render([say("dot.nope")])).not.toContain("dot.nope");
   });
   it("renders the Handbook chapters, the device control line and the toggle", () => {

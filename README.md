@@ -1,174 +1,80 @@
 # Clean The Moon!
 
-> **PLAN REVISION 2026-11-18 (owner): BUILD FIRST, VERIFY AT THE END.**
-> Keep the plan (M0-M4). Solo comes first for graphics, feel and fps; multiplayer, server and database stay in scope and keep being built, but never ahead of or at the cost of solo. Build out the whole game without stopping to verify, review, look-check or perf-test each task. Per task: write the code, make it compile (typecheck the touched package) and move on.
-> Verification, bug fixing, perf, visual review and polish happen in ONE pass at the end, once a complete game is running. After that pass: revise, enhance, improve. The only standing rule is that `pnpm verify` (format check, lint, typecheck, tests with retries, build) should pass before Cee pushes to Render/Vercel.
-> **Not per-task gates (end-of-build pass only):** `pnpm verify` runs, golden-hash/determinism lanes, bot/soak/netsim runs, perf and quiet-machine captures, per-wave visual gates (V-M1a/b/c), comparator/VT scoring, real-GPU look-checks, reviews and `/release-checklist`.
-> **Scope decisions (owner MCQ 2026-11-18):** (1) CDLOD terrain and WebGL2 parity stay in scope, as before. (2) Assets: export plain GLBs and use them; KTX2/meshopt/LOD optimisation and the ASSET_LICENSES gate are an end-of-build pass, not a blocker. (3) One default look; quality presets and dynamic-resolution work wait until the end. (4) Golden-hash tests are not blockers: re-baseline or delete a hash test when it gets in the way (the sim stays deterministic). (5) Agents run lean: 4 total (3 regular + 1 premium), a short report only for big changes, STATUS updated per milestone, no per-task evidence folders, no GPU-lock ceremony.
-> Wherever an older doc says a gate, exit criterion (E3, E5, E9, E14...), golden, soak, review or look-check is "required" before moving on, read it as deferred to the end-of-build pass. Timing and allocation tests stay loose enough not to flake.
+**Sweep the Moon. Build an outpost. Automate everything.**
 
-The game name is **Clean The Moon!** everywhere it is displayed. Existing `moon-cleanup` package/repository IDs remain internal implementation identifiers.
+[![CI](https://github.com/ceenguyen05/mooncleanup/actions/workflows/ci.yml/badge.svg)](https://github.com/ceenguyen05/mooncleanup/actions/workflows/ci.yml)
+![Platform](https://img.shields.io/badge/platform-desktop%20browser-1f6feb)
+![Players](https://img.shields.io/badge/players-1--6%20co--op-8957e5)
+![License](https://img.shields.io/badge/license-all%20rights%20reserved-lightgrey)
 
-A browser co-op moon-cleaning game for 1–6 players per room (mostly single-player; multiplayer for demos): clean regolith, earn Lumens, upgrade tools,
-drive vehicles and automate the operation. Original Brightside Facilities Co. identity, detailed lunar terrain,
-stylized PBR lighting and satisfying low-gravity motion. TypeScript, three.js WebGPU/WebGL2, React and Colyseus.
+Clean The Moon! is a 3D browser game about cleaning the lunar surface. Bound across real lunar terrain in low gravity,
+sweep up regolith and debris, sell what you collect for Lumens, and reinvest it in better tools, suits, vehicles and
+robots. Grow a small outpost into an automated operation that keeps working while you explore new worksites. Play
+solo, or invite up to five friends into a co-op room.
 
-**Current state: M0 foundation is in progress.** Many package build/dev/lint scripts are still placeholders.
-A command exiting successfully does not yet prove the game builds or runs. See [STATUS](docs/STATUS.md).
-No delivery deadline; preserve gameplay/visual quality and report scope risk honestly.
+## Highlights
 
-Primary design goal: a close Moon Sweepers-like experience in gameplay, mechanisms, graphics, animation and whole-moon
-progression, with authored assets/branding. [Reference target and flexible naming](docs/design/REFERENCE_TARGET.md)
-supersede earlier bans on common names and mandatory visual differences.
+- **Dust that remembers.** Every sweep leaves a mark on a persistent dust field that stays put across sessions and
+  is shared in co-op.
+- **Low-gravity movement.** Lope, jump and drift with a suit that feels like the Moon, in first or third person.
+- **Progression that compounds.** Tools, suit gear, vehicles, robots, production lines, a shift docket and several
+  worksites to unlock.
+- **Modern rendering.** WebGPU with a WebGL2 fallback, stylized PBR lighting, quality presets and dynamic resolution.
+- **Play anywhere you have a browser.** No install. Progress saves locally first and syncs to the cloud when online.
 
-## Continue development
+## Play
 
-Approved models: **Sonnet 5.5** lead/routine work, **Opus 5.5** architecture/design/netcode/reviews,
-**Fable 5.2** demanding gameplay/world/graphics/animation. Lead chooses effort per task.
+Open the game in an up-to-date desktop browser (Chrome or Edge recommended for WebGPU). Move with **WASD**, jump with
+**Space**, sweep with the **left mouse button** and interact with **E**. Gamepads are supported.
 
-Use the [Claude resume prompt](docs/handoff/FABLE_KICKOFF.md) and [model/usage policy](docs/handoff/MODEL_POLICY.md).
-Recover existing M0 files/reports; do not restart the scaffold or reinstall on every resume.
-The [delivery plan](docs/handoff/DEADLINE_PLAN.md) protects mechanics, graphics, animation, world detail and playtesting.
-Cee handles git and deployment dashboards.
+Full controls, saves and accessibility options: [Player guide](docs/player/README.md) · [FAQ](docs/player/FAQ.md)
 
-## Workspace
+## Run locally
 
-| Path | Purpose |
-| --- | --- |
-| `apps/client`, `apps/server` | Browser game and authoritative multiplayer/API server |
-| `packages/shared`, `protocol`, `sim`, `world` | Contracts, wire codecs, deterministic gameplay, terrain/dust |
-| `packages/game-data`, `db`, `config` | Balance tables, persistence, shared tooling presets |
-| `assets/`, `tools/` | Original/licensed assets; asset/terrain pipeline, bots, network/perf/balance/capture tools |
-| `tests/e2e/` | Real browser flows and smoke tests |
-| `docs/`, `.claude/` | Design/architecture, active checkpoints, scoped agent instructions |
-| `prototypes/` | Bounded experiments only after a measured production-approach failure |
+Requires **Node 26** (see `.nvmrc`) and **pnpm 11** (`corepack enable`).
 
-Empty/planned modules are retained for the authored game scope. Their existence is not an implementation claim.
-`node_modules/` and `.turbo/` are ignored local dependencies/cache; they are not game source or documentation.
-
-## Root files
-
-| File(s) | Why retained |
-| --- | --- |
-| `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` | Commands, workspace graph, pinned reproducible dependencies/build policy |
-| `.nvmrc`, `tsconfig.base.json`, `turbo.json` | Node version, strict shared TS options, task ordering/cache |
-| `eslint.config.js`, `prettier.config.js`, `vitest.config.ts` | Entry points for shared lint/format/test presets |
-| `.prettierignore` | Exclude prose, generated assets, vendor data and lockfile from formatting |
-| `.editorconfig`, `.gitattributes`, `.gitignore` | Consistent editing/line endings; keep secrets, caches and output out of git |
-| `vercel.json`, `render.yaml` | Static browser hosting and one free multiplayer service on main |
-| `CLAUDE.md`, `README.md` | Short builder rules and project entry point |
-
-## Run on localhost
-
-**Not runnable yet:** the current client/server `dev` and `build` scripts still print placeholders. Claude must finish
-M0's real scripts and app/server boot before these commands launch a game. If a command prints `placeholder` and exits,
-that is unfinished implementation, not a localhost or database problem. The steps below are the intended personal run path.
-
-### First-time preparation (Windows PowerShell)
-
-Open PowerShell in this repo. On this laptop Node 26 is already installed through fnm; these variables affect only this
-terminal. Repeat this block in each new terminal used for the game:
-
-```powershell
-Set-Location 'C:\Users\caseyn\Downloads\BroswerMoonSweeper'
-$env:PATH = "$env:APPDATA\fnm\aliases\default;$env:PATH"
-$env:DO_NOT_TRACK = '1'
-node --version
-pnpm --version
+```sh
+pnpm install --frozen-lockfile
+cp apps/client/.env.example apps/client/.env.local
+cp apps/server/.env.example apps/server/.env    # set JWT_SECRET and REFRESH_TOKEN_PEPPER to two different random values
+pnpm dev
 ```
 
-Expected: Node **26.13.1** (`.nvmrc`) and pnpm **11.28.9** (`package.json`). Dependencies already exist here.
-For a fresh checkout or a needed dependency refresh, run `pnpm install --frozen-lockfile` once.
+Then open <http://localhost:5173>. Solo play needs only the client. The co-op server runs on `:2567` and uses an
+in-memory store by default, so no database is required.
 
-Create local settings without overwriting existing files:
+| Command         | Purpose                                              |
+| --------------- | ---------------------------------------------------- |
+| `pnpm dev`      | Client and server in watch mode                      |
+| `pnpm verify`   | Format check, lint, typecheck, tests and build       |
+| `pnpm test:e2e` | Playwright browser tests                             |
+| `pnpm build`    | Production builds                                    |
 
-```powershell
-if (!(Test-Path -LiteralPath 'apps/client/.env.local')) {
-    Copy-Item -LiteralPath 'apps/client/.env.example' -Destination 'apps/client/.env.local'
-}
-if (!(Test-Path -LiteralPath 'apps/server/.env')) {
-    Copy-Item -LiteralPath 'apps/server/.env.example' -Destination 'apps/server/.env'
-}
-```
+## Under the hood
 
-Open those files in your editor. For the simplest local session use:
+TypeScript · three.js (WebGPU, TSL) · React · Vite · Colyseus · PostgreSQL (Drizzle) · pnpm + Turborepo
 
-| File | Values |
-| --- | --- |
-| `apps/client/.env.local` | `VITE_SERVER_HTTP_URL=http://localhost:2567`, `VITE_SERVER_WS_URL=ws://localhost:2567`, `VITE_ENV=local`, `VITE_BUILD_VERSION=dev` |
-| `apps/server/.env` | `PORT=2567`, `ENV_NAME=local`, `NODE_ENV=development`, `PERSISTENCE_DRIVER=memory`, `ALLOWED_ORIGINS=http://localhost:5173`, `NET_SPIKE=0` |
-| Server secrets | Replace `JWT_SECRET` and `REFRESH_TOKEN_PEPPER` placeholders with **two different** locally generated values |
+A deterministic simulation runs in a Web Worker for solo play and on an authoritative server for co-op, so both modes
+share the same rules. The client is hosted on Vercel, and the game server runs on Render with Neon Postgres.
 
-To generate a local secret, run this twice yourself and paste each result into the corresponding server key:
+| Path                       | Contents                                                       |
+| -------------------------- | -------------------------------------------------------------- |
+| `apps/client`              | The browser game: rendering, UI, audio, input, solo sim host   |
+| `apps/server`              | Co-op rooms and the REST API (accounts, saves, contracts)      |
+| `packages/`                | Simulation, terrain and dust, shared contracts, game data, DB  |
+| `tools/`                   | Asset and terrain pipelines, balance, bots, perf and capture   |
+| `docs/`                    | Player guide, architecture, hosting and asset licenses         |
 
-```powershell
-node -p "require('node:crypto').randomBytes(32).toString('hex')"
-```
+More detail: [System overview](docs/architecture/system-overview.md) · [Security](docs/architecture/security.md) ·
+[Hosting](docs/HOSTING_GUIDE.md)
 
-Keep generated values in your ignored local file/password manager. Leave Sentry keys and `DATABASE_URL` empty for memory
-mode. No hosted accounts are needed for local memory play. Memory progress is lost when the server restarts; saving across
-restarts requires isolated PostgreSQL and `PERSISTENCE_DRIVER=postgres` (see the [connection guide](docs/HOSTING_GUIDE.md)).
+## Feedback
 
-### Start and open the game (after M0 implements the commands)
+Found a bug or have an idea? Open an [issue](https://github.com/ceenguyen05/mooncleanup/issues). The templates ask
+for your browser, GPU and steps to reproduce, which helps a lot.
 
-From the root, run `pnpm dev` and leave that terminal open. Open **[http://localhost:5173](http://localhost:5173)** in an
-up-to-date desktop browser; the server should run at **http://localhost:2567**. Use localhost consistently, not a mixture
-of localhost and 127.0.0.1. Stop with **Ctrl+C**. Restart after editing env values.
+## License
 
-If you prefer separate logs, use two prepared terminals:
-
-```powershell
-# Terminal 1: game server
-pnpm --filter @moon-cleanup/server dev
-```
-
-```powershell
-# Terminal 2: browser client
-pnpm --filter @moon-cleanup/client dev
-```
-
-If either port is busy, stop the old dev process or coordinate new ports in client URLs, server `PORT`, and
-`ALLOWED_ORIGINS`. The terminal's printed address is authoritative; changing client ports without updating the allow-list
-can cause connection rejection. No need to deploy to Render/Vercel for each local edit.
-
-## Test locally
-
-Run checks from a separate prepared terminal. These root commands exist, but some underlying tasks are still placeholders:
-
-| Command | Purpose |
-| --- | --- |
-| `pnpm verify` | The push gate: format check, lint, typecheck, unit tests (with retries) and build. Run it before you push. |
-| `pnpm test` | Unit tests across the workspace |
-| `pnpm --filter @moon-cleanup/shared test` | Focused shared-contract tests |
-| `pnpm format:check` | Code/config formatting |
-| `pnpm test:e2e` | Browser flows once the Playwright harness/specs are implemented |
-
-For browser tests, install Chromium once if the runner reports a missing browser:
-
-```powershell
-pnpm --filter @moon-cleanup/e2e exec playwright install chromium
-```
-
-The E2E script currently prints a placeholder; installing Chromium does not create the tests. Once the harness is real,
-follow its startup instructions in [tests/e2e](tests/e2e/README.md). `PASS` requires real commands/assertions; empty suites
-and `echo` output do not verify gameplay.
-
-For your own playtest, open localhost, check movement/camera/cleaning/sell/upgrade as features land, and inspect **F12 →
-Console / Network** for errors. Use a private browser window as a second player with separate guest storage. Check
-`http://localhost:2567/healthz` and `/readyz` once those handlers exist. Exercise reconnect, WebGL2 fallback
-(`http://localhost:5173/?backend=webgl2`) and save/restart with isolated Postgres when implemented. Test against local
-data; memory-mode progress resetting is expected. Report missing features separately from bugs.
-
-## Deployment and references
-
-`main` → Vercel static client + one Render Free server + Neon Postgres; no release branch or second staging service
-([ADR-0029](docs/adr/0029-single-deploy-branch-main.md)). Cee sets Vercel's Production Branch to main in its dashboard.
-Follow [Connect Neon, Render and Vercel](docs/HOSTING_GUIDE.md) for account setup, exact environment keys, generated
-secrets, database TLS, domain wiring and troubleshooting. Read that guide only when setting up hosting.
-Do not publish until the real builds/gates pass; the old release-client workflow has been removed.
-Strict protocol compatibility and the updating-server UI must handle independent client/server deployment timing.
-
-[Documentation index](docs/README.md) · [Game design](docs/design/GDD.md) · [Visual target](docs/design/visual-target.md) ·
-[Animation](docs/design/animation-spec.md) · [Controls/feel](docs/design/game-feel-and-controls.md) ·
-[Ownership](docs/architecture/module-boundaries.md) · [Performance budgets](docs/architecture/performance-budgets.md).
-Record third-party assets in [ASSET_LICENSES](docs/ASSET_LICENSES.md). Project licensing remains Cee's decision (Q9).
+Copyright © 2026 Cee. All rights reserved. The source is public to read, not to reuse; see [LICENSE](LICENSE).
+Third-party assets and their licenses are listed in [docs/ASSET_LICENSES.md](docs/ASSET_LICENSES.md) and
+[docs/CREDITS.md](docs/CREDITS.md).

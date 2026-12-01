@@ -11,12 +11,17 @@
 // despawnValueFrac of its mass (credited grams wait in `pendingGateGrams` for the economy's Gate ledger).
 //
 // Storage is a fixed structure-of-arrays pool (no allocation per tick); entity ids are handed out in order.
+//
+// Home base (2026-11-24): loose units collide with its walls, lintels, roofs, kiosk and lamp posts
+// (`SimShell.resolveItem`). Near it, flight and skid move in sub-steps of at most `ITEM_STEP_M`, so a throw cannot tunnel
+// a wall; a unit laid down (or restored) inside a wall is moved out of it first.
 
 import { MAX_PLAYERS_PER_ROOM } from "@moon-cleanup/shared";
 import type { SimConfig } from "../config/sim-config";
 import { cosTurn, sinTurn } from "../math/trig";
 import type { AvatarState, SimGround } from "../movement/avatar";
 import { headingBasis } from "../movement/avatar";
+import { SHELL_STATE, type SimShell } from "../movement/obstacles";
 import { actorCellCap, relatchCell, type ToolState } from "../tools/tool";
 
 export const CARGO_FREE = 0;
@@ -118,6 +123,66 @@ export class CargoStore {
 
 const foot = new Float64Array(3);
 const basis = new Float64Array(9);
+/** Loose unit against the base shell: body radius and height (m), longest move per sub-step near it (m), sub-step cap. */
+const ITEM_RADIUS_M = 0.25;
+const ITEM_HEIGHT_M = 0.3;
+const ITEM_STEP_M = 0.12;
+const ITEM_MAX_SUBSTEPS = 24;
+/** Shell operands (see movement/obstacles.ts). */
+const itemSt = new Float64Array(SHELL_STATE);
+
+function shellOf(ground: SimGround): SimShell | null {
+  const obs = ground.obstacles;
+  return obs === undefined || obs === null || obs.shell === undefined ? null : obs.shell;
+}
+
+/** Moves the ground point `p[0..2]` out of any base wall / fixture it lies in, back onto the ground. */
+function clearOfShell(cfg: SimConfig, ground: SimGround, p: Float64Array): void {
+  const shell = shellOf(ground);
+  if (shell === null || !shell.near(p)) return;
+  const st = itemSt;
+  st.fill(0);
+  st[0] = p[0]!;
+  st[1] = p[1]!;
+  st[2] = p[2]!;
+  st[6] = ITEM_RADIUS_M;
+  st[8] = ITEM_HEIGHT_M;
+  let moved = false;
+  for (let k = 0; k < 4 && shell.resolveItem(st) > 0; k++) moved = true;
+  if (!moved) return;
+  const l = Math.sqrt(st[0]! * st[0]! + st[1]! * st[1]! + st[2]! * st[2]!);
+  const ux = st[0]! / l;
+  const uy = st[1]! / l;
+  const uz = st[2]! / l;
+  const r = cfg.moonRadiusM + ground.heightAtXYZ(ux, uy, uz);
+  p[0] = ux * r;
+  p[1] = uy * r;
+  p[2] = uz * r;
+}
+
+/** Every loose unit lying in a base wall or fixture is moved out of it (restore of an older save). */
+export function clearLooseOfShell(cfg: SimConfig, c: CargoStore, ground: SimGround): void {
+  if (shellOf(ground) === null) return;
+  for (let i = 0; i < c.capacity; i++) {
+    if (!isLoose(c.state[i]!)) continue;
+    foot[0] = c.px[i]!;
+    foot[1] = c.py[i]!;
+    foot[2] = c.pz[i]!;
+    clearOfShell(cfg, ground, foot);
+    if (c.state[i] === CARGO_RESTING) {
+      c.px[i] = foot[0]!;
+      c.py[i] = foot[1]!;
+      c.pz[i] = foot[2]!;
+    } else if (foot[0] !== c.px[i] || foot[1] !== c.py[i] || foot[2] !== c.pz[i]) {
+      // A flying / skidding unit inside a wall: put it down beside the wall.
+      c.px[i] = foot[0]!;
+      c.py[i] = foot[1]!;
+      c.pz[i] = foot[2]!;
+      c.vx[i] = c.vy[i] = c.vz[i] = 0;
+      c.state[i] = CARGO_RESTING;
+    }
+  }
+}
 
 function isLoose(st: number): boolean {
   return st === CARGO_RESTING || st === CARGO_FLYING || st === CARGO_SKIDDING;
@@ -138,6 +203,8 @@ function feetPoint(a: AvatarState, cfg: SimConfig, ground: SimGround, forward: n
   foot[0] = ux * r;
   foot[1] = uy * r;
   foot[2] = uz * r;
+  // A unit laid down in front of a wall lands beside it, never in it.
+  if (forward > 0) clearOfShell(cfg, ground, foot);
 }
 
 function freeSlot(c: CargoStore): number {
@@ -488,6 +555,7 @@ export function stepCargo(
   const g = cfg.gravityMps2;
   const R = cfg.moonRadiusM;
   const skid = cfg.cargo.skidDecelMps2 * dt;
+  const shell = shellOf(ground);
   for (let i = 0; i < c.capacity; i++) {
     const st = c.state[i]!;
     if (st === CARGO_FREE) continue;
@@ -507,6 +575,16 @@ export function stepCargo(
         release(c, i);
       }
       continue;
+    }
+    if (shell !== null) {
+      foot[0] = c.px[i]!;
+      foot[1] = c.py[i]!;
+      foot[2] = c.pz[i]!;
+      if (shell.near(foot)) {
+        stepNearShell(cfg, c, i, ground, shell, tick);
+        if (c.state[i] === CARGO_RESTING) mergeResting(cfg, c, i);
+        continue;
+      }
     }
     let x = c.px[i]!;
     let y = c.py[i]!;
@@ -578,6 +656,104 @@ export function stepCargo(
   }
 }
 
+/**
+ * One tick of a flying or skidding unit near the base: the same flight / skid as `stepCargo`, in sub-steps of at most
+ * `ITEM_STEP_M`, each followed by the shell push-out (walls, lintels, roofs, kiosk, lamp posts).
+ */
+function stepNearShell(
+  cfg: SimConfig,
+  c: CargoStore,
+  i: number,
+  ground: SimGround,
+  shell: SimShell,
+  tick: number,
+): void {
+  const dt = cfg.dt;
+  const g = cfg.gravityMps2;
+  const R = cfg.moonRadiusM;
+  const st = itemSt;
+  let x = c.px[i]!;
+  let y = c.py[i]!;
+  let z = c.pz[i]!;
+  let vx = c.vx[i]!;
+  let vy = c.vy[i]!;
+  let vz = c.vz[i]!;
+  if (c.state[i] === CARGO_SKIDDING) {
+    const sp = Math.sqrt(vx * vx + vy * vy + vz * vz);
+    const skid = cfg.cargo.skidDecelMps2 * dt;
+    if (sp <= skid) {
+      c.vx[i] = c.vy[i] = c.vz[i] = 0;
+      c.state[i] = CARGO_RESTING;
+      c.touchTick[i] = tick;
+      return;
+    }
+    const m = (sp - skid) / sp;
+    vx *= m;
+    vy *= m;
+    vz *= m;
+  }
+  const speed = Math.sqrt(vx * vx + vy * vy + vz * vz) + g * dt;
+  let n = Math.ceil((speed * dt) / ITEM_STEP_M);
+  if (n < 1) n = 1;
+  else if (n > ITEM_MAX_SUBSTEPS) n = ITEM_MAX_SUBSTEPS;
+  const h = dt / n;
+  for (let k = 0; k < n; k++) {
+    const flying = c.state[i] === CARGO_FLYING;
+    if (flying) {
+      const l = Math.sqrt(x * x + y * y + z * z);
+      const q = (g * h) / l;
+      vx -= x * q;
+      vy -= y * q;
+      vz -= z * q;
+    }
+    x += vx * h;
+    y += vy * h;
+    z += vz * h;
+    st.fill(0);
+    st[0] = x;
+    st[1] = y;
+    st[2] = z;
+    st[3] = vx;
+    st[4] = vy;
+    st[5] = vz;
+    st[6] = ITEM_RADIUS_M;
+    st[8] = ITEM_HEIGHT_M;
+    if (shell.resolveItem(st) > 0) {
+      x = st[0]!;
+      y = st[1]!;
+      z = st[2]!;
+      vx = st[3]!;
+      vy = st[4]!;
+      vz = st[5]!;
+    }
+    const l2 = Math.sqrt(x * x + y * y + z * z);
+    const ux = x / l2;
+    const uy = y / l2;
+    const uz = z / l2;
+    const rg = R + ground.heightAtXYZ(ux, uy, uz);
+    if (!flying || l2 <= rg) {
+      // On the ground (skid) or landed (no bounce): radial velocity removed.
+      x = ux * rg;
+      y = uy * rg;
+      z = uz * rg;
+      const vr = vx * ux + vy * uy + vz * uz;
+      vx -= vr * ux;
+      vy -= vr * uy;
+      vz -= vr * uz;
+      if (flying) {
+        c.state[i] = CARGO_SKIDDING;
+        c.touchTick[i] = tick;
+      }
+    }
+  }
+  c.px[i] = x;
+  c.py[i] = y;
+  c.pz[i] = z;
+  c.vx[i] = vx;
+  c.vy[i] = vy;
+  c.vz[i] = vz;
+}
+
 /** True when unit `i` lies loose (resting, flying or skidding). */
 export function isLooseUnit(c: CargoStore, i: number): boolean {
   return isLoose(c.state[i]!);
@@ -589,4 +765,98 @@ export function takeLooseUnit(c: CargoStore, i: number): number {
   const g = c.grams[i]!;
   release(c, i);
   return g;
+}
+
+// ---- Vehicle cargo (M2-W3: puck slots and the Carryall flatbed) ----
+
+/**
+ * Removes the newest unit carried by `slot` (it goes aboard a vehicle) and writes its grams / puck count into
+ * `out[0]`, `out[1]`. False when the actor carries nothing.
+ */
+export function takeCarriedUnit(c: CargoStore, slot: number, out: Int32Array): boolean {
+  const i = newestCarried(c, slot);
+  if (i < 0) return false;
+  out[0] = c.grams[i]!;
+  out[1] = c.count[i]!;
+  release(c, i);
+  return true;
+}
+
+/** Puck count of the newest unit `slot` carries (0 = none). */
+export function newestCarriedCount(c: CargoStore, slot: number): number {
+  const i = newestCarried(c, slot);
+  return i < 0 ? 0 : c.count[i]!;
+}
+
+/** Puts a unit into `slot`'s hands (taken off a vehicle). Returns its entity id, or 0 when the hands or pool are full. */
+export function giveCarriedUnit(cfg: SimConfig, c: CargoStore, slot: number, grams: number, count: number): number {
+  if (c.carriedCount(slot) >= cfg.cargo.carryUnits) return 0;
+  const i = freeSlot(c);
+  if (i < 0) return 0;
+  c.entityId[i] = c.nextId++;
+  c.grams[i] = grams;
+  c.count[i] = count;
+  c.vx[i] = c.vy[i] = c.vz[i] = 0;
+  c.state[i] = CARGO_CARRIED;
+  c.carriedBy[i] = slot;
+  c.owner[i] = slot;
+  c.order[i] = c.nextOrder++;
+  return c.entityId[i]!;
+}
+
+/** Nearest loose resting / skidding unit within `radiusM` of (x, y, z), or -1. */
+export function nearestLooseUnit(c: CargoStore, x: number, y: number, z: number, radiusM: number): number {
+  let best = -1;
+  let bestD = radiusM * radiusM;
+  for (let i = 0; i < c.capacity; i++) {
+    const st = c.state[i]!;
+    if (st !== CARGO_RESTING && st !== CARGO_SKIDDING) continue;
+    const dx = c.px[i]! - x;
+    const dy = c.py[i]! - y;
+    const dz = c.pz[i]! - z;
+    const d = dx * dx + dy * dy + dz * dz;
+    if (d <= bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  return best;
+}
+
+/**
+ * Lays a unit (grams / count) on the ground point (x, y, z) as a loose resting unit owned by `slot` (vehicle unload).
+ * Returns its entity id, or 0 when the loose caps or the pool are full (the unit stays aboard).
+ */
+export function placeLooseUnit(
+  cfg: SimConfig,
+  c: CargoStore,
+  slot: number,
+  grams: number,
+  count: number,
+  x: number,
+  y: number,
+  z: number,
+  tick: number,
+  ground: SimGround | null = null,
+): number {
+  if (capFull(cfg, c, slot)) {
+    c.counters.dropRejectedCap++;
+    return 0;
+  }
+  const i = freeSlot(c);
+  if (i < 0) return 0;
+  foot[0] = x;
+  foot[1] = y;
+  foot[2] = z;
+  if (ground !== null) clearOfShell(cfg, ground, foot);
+  c.entityId[i] = c.nextId++;
+  c.grams[i] = grams;
+  c.count[i] = count;
+  c.px[i] = foot[0]!;
+  c.py[i] = foot[1]!;
+  c.pz[i] = foot[2]!;
+  c.vx[i] = c.vy[i] = c.vz[i] = 0;
+  c.state[i] = CARGO_FREE;
+  setLoose(c, i, slot, CARGO_RESTING, tick);
+  return c.entityId[mergeResting(cfg, c, i)]!;
 }

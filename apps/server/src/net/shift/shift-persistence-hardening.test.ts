@@ -58,7 +58,8 @@ describe("metaSignature", () => {
     const c = metaSignature(fakeMeta({ tick: 5, phase: 1, gear: 3 }))!;
     expect(Array.from(a)).toEqual(Array.from(b));
     expect(Array.from(a)).not.toEqual(Array.from(c));
-    expect(metaSignature({ version: 2, bytes: new Uint8Array(24) })).toBeNull();
+    expect(metaSignature({ version: 2, bytes: new Uint8Array(24) })).toEqual(new Uint8Array(24));
+    expect(metaSignature({ version: 3, bytes: new Uint8Array(24) })).toBeNull();
     expect(metaSignature({ version: 1, bytes: new Uint8Array(4) })).toBeNull();
     expect(metaSignature(undefined)).toBeNull();
   });
@@ -189,5 +190,56 @@ describe("review N8: an encode / capture throw is caught, logged and retried", (
     await h.p.save(31_000, 10);
     expect(h.p.counters.saveFailures).toBe(1);
     expect(h.ledger.isChunkDirty(5)).toBe(true);
+  });
+});
+
+describe("saveFinal (Return to solo)", () => {
+  it("false when the write fails (nothing released, dirty marks kept), true once it is stored", async () => {
+    const h = harness();
+    await started(h);
+    const release = vi.fn(() => Promise.resolve());
+    Object.assign(h.store, { release });
+    h.ledger.setChunkDirty(4);
+    h.live.wallet = 777;
+    const failing = vi.spyOn(h.store, "save").mockRejectedValueOnce(new Error("storage full"));
+    expect(await h.p.saveFinal(1000, 10)).toBe(false);
+    expect(h.ledger.isChunkDirty(4)).toBe(true);
+    failing.mockRestore();
+    expect(await h.p.saveFinal(2000, 10)).toBe(true);
+    expect(release).not.toHaveBeenCalled();
+    expect((await h.store.load(CONTRACT)).map((c) => c.chunkId)).toEqual([4]);
+    expect((await h.store.loadState(CONTRACT))?.walletLm).toBe(777);
+    await h.p.abort();
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(h.store.saves).toBe(1);
+  });
+
+  it("a periodic write in flight that fails is written again by the same attempt", async () => {
+    const h = harness();
+    await started(h);
+    h.ledger.setChunkDirty(6);
+    let fail: (e: Error) => void = () => undefined;
+    vi.spyOn(h.store, "save").mockImplementationOnce(() => new Promise<void>((_, reject) => (fail = reject)));
+    h.p.maybeSave(31_000, 10);
+    await vi.waitFor(() => expect(h.ledger.isChunkDirty(6)).toBe(false)); // encoded, write pending
+    const done = h.p.saveFinal(31_500, 11);
+    fail(new Error("db down"));
+    expect(await done).toBe(true);
+    expect((await h.store.load(CONTRACT)).map((c) => c.chunkId)).toEqual([6]);
+  });
+
+  it("state that changes while the final write is in flight is written too; a clean room writes nothing", async () => {
+    const h = harness();
+    await started(h);
+    expect(await h.p.saveFinal(1000, 1)).toBe(true);
+    expect(h.store.saves).toBe(0);
+    h.ledger.setChunkDirty(0);
+    const real = h.store.save.bind(h.store);
+    vi.spyOn(h.store, "save").mockImplementationOnce((...a) => {
+      h.live.meta = fakeMeta({ gear: 9 });
+      return real(...a);
+    });
+    expect(await h.p.saveFinal(2000, 2)).toBe(true);
+    expect((await h.store.loadState(CONTRACT))?.simMeta?.bytes[20]).toBe(9);
   });
 });

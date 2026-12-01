@@ -9,6 +9,8 @@ export * from "./limits";
 export * from "./messages";
 export * from "./close-codes";
 export * from "./payloads";
+export * from "./payloads-v2";
+export * from "./online-intents";
 export * from "./frame";
 export * from "./shift-state-schema";
 export * from "./vectors";

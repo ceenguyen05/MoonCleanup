@@ -3,6 +3,7 @@
 export {
   FLAT_GROUND,
   GameplayModule,
+  flatWorksiteGround,
   type GameplayDebugHost,
   type GameplayModuleOptions,
   type GameplaySnapshot,
@@ -20,6 +21,7 @@ export {
   BINDINGS_REV,
   DEFAULT_BINDINGS,
   EXTRA_ACTIONS,
+  PHOTO_MODE_KEY,
   compileBindings,
   migrateBindings,
   rebind,
@@ -86,3 +88,4 @@ export {
   type LookAngles,
   type RenderMapper,
 } from "./camera/camera-rig";
+export { LandingDetector } from "./camera/landing-detector";

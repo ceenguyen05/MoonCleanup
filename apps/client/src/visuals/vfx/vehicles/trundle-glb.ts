@@ -22,7 +22,7 @@ import { TRUNDLE_MESH_COUNT, type TrundleParts } from "./trundle-model";
 export const TRUNDLE_ASSET_BASE_URL = "/assets/vehicles/";
 export const TRUNDLE_ASSET_ID = "trundle";
 
-function bakeGeometry(src: BufferGeometry, matrix: Matrix4, offset: Vector3): BufferGeometry {
+export function bakeGeometry(src: BufferGeometry, matrix: Matrix4, offset: Vector3): BufferGeometry {
   const pos = src.getAttribute("position") as BufferAttribute;
   const nor = src.getAttribute("normal") as BufferAttribute;
   const col = src.getAttribute("color") as BufferAttribute | undefined;

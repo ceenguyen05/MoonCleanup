@@ -1,6 +1,6 @@
 # assets/textures
 
-**Owner role:** `technical-artist`
+**Owner role:** `art`
 
 ## What goes here
 

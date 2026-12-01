@@ -7,9 +7,13 @@
 // one Uint8Array view per returned buffer) are the floor of transferable messaging.
 
 import {
+  BREAK_ROOM_INTENT_KINDS,
   MAX_PLAYERS_PER_ROOM,
+  META_ENDING_INTENT_KINDS,
+  SOCIAL_INTENT_KINDS,
   STANDARD_GRID_PARAMS,
   type ControlIntent,
+  type EntityId,
   type LocalCheckpointMeta,
   type LocalCheckpointReason,
   type RoomHostState,
@@ -19,11 +23,25 @@ import {
 import { InputBatch, decodeInput, type MutableInput } from "@moon-cleanup/protocol";
 import {
   MoonRoomSim,
+  createWorksiteGround,
   bakeCheckOf,
   createRoomDustLedger,
   createSimConfig,
+  BUILDING_INTENT_KINDS,
+  LOGISTICS_INTENT_KINDS,
+  PRODUCTION_INTENT_KINDS,
+  ROBOT_INTENT_KINDS,
+  TRAVEL_INTENT_KINDS,
+  VEHICLE_ENTITY_ID_BASE,
+  VEHICLE_INTENT_KINDS,
+  type BuildingIntentLocal,
   type MoonRoomSimOptions,
+  type LogisticsIntentLocal,
+  type ProductionIntentLocal,
+  type RobotCommandIntentLocal,
   type SimWorld,
+  type TravelIntent,
+  type VehicleIntentLocal,
 } from "@moon-cleanup/sim";
 import {
   DUST_CHUNK_LAYOUT_MAX_BYTES,
@@ -38,7 +56,7 @@ import {
   type IcoPlotGrid,
   type WorldDustLedger,
 } from "@moon-cleanup/world";
-import { loadGameData } from "@moon-cleanup/game-data";
+import { WORLD_CONTENT, loadGameData } from "@moon-cleanup/game-data";
 import { FixedStepClock } from "./fixed-step";
 import { InputQueue } from "./input-queue";
 import {
@@ -56,8 +74,10 @@ import {
 } from "./messages";
 import { SampleRing } from "./sample-ring";
 import { ReadoutSampler } from "./readouts";
+import { BUILD_PREVIEW_KIND, isBuildAimKind, resolveBuildIntent, type BuildAimIntent } from "./building-readout";
 import { writeToolTelemetry } from "./tool-telemetry";
 import {
+  keepRejectedSave,
   openCheckpointStore,
   isQuotaError,
   type CheckpointStore,
@@ -68,6 +88,7 @@ import {
 import {
   decodeSimCheckpoint,
   encodeSimCheckpoint,
+  restoreSoloProgress,
   spawnDirectionFor,
   type DecodedSimCheckpoint,
 } from "./sim-checkpoint";
@@ -91,6 +112,45 @@ export const defaultScheduler: WorkerScheduler = {
 
 const SELF: number = 0;
 
+const SOCIAL_INTENT_KIND_SET: ReadonlySet<string> = new Set(SOCIAL_INTENT_KINDS);
+const LOCKER_INTENT_KIND_SET: ReadonlySet<string> = new Set(["locker_buy", "locker_equip"]);
+/** Brightside Program intents (custom progression): room-side ones and the profile-side cert / benefit ones. */
+const PROGRESSION_SIM_KIND_SET: ReadonlySet<string> = new Set([
+  "flight_plan_buy",
+  "refit_buy",
+  "grade_buy",
+  "work_front_tag",
+  "formation_set",
+  "remote_assay_pour",
+  "free_issue_claim",
+  "docket_accept",
+  "convoy_record",
+  "convoy_run",
+]);
+const PROGRESSION_PROFILE_KIND_SET: ReadonlySet<string> = new Set(["cert_buy", "cert_equip", "benefit_buy"]);
+
+/** Every W10 / W11 client intent the worker routes to the sim's optional social / meta entry points. */
+const SOCIAL_META_INTENT_KINDS: ReadonlySet<string> = new Set([
+  ...SOCIAL_INTENT_KINDS,
+  ...META_ENDING_INTENT_KINDS,
+  // M3-W3-T04 Break Room (Puck Toss, Notice Board): applyMetaEndingIntent forwards them; refusals post `meta.refused`.
+  ...BREAK_ROOM_INTENT_KINDS,
+  "locker_buy",
+  "locker_equip",
+]);
+
+/** Result of a social / meta / Locker intent (`SocialIntentResult`, `MetaEndingResult`: `ok` plus a reject code). */
+type SocialMetaResult =
+  | { readonly ok: true; readonly requestId: string }
+  | { readonly ok: false; readonly requestId: string; readonly code: string };
+type SocialMetaApply = (actor: number, intent: unknown) => SocialMetaResult;
+/** The sim's W10 / W11 entry points; each is absent until the sim lands it. */
+interface OptionalSocialMetaSim {
+  readonly applySocialIntent?: SocialMetaApply;
+  readonly applyMetaEndingIntent?: SocialMetaApply;
+  readonly applyLockerIntent?: SocialMetaApply;
+}
+
 /**
  * Ledger slots kept free before play (and again after a restore), so touching a new plot does not grow the ledger
  * pool on the tick path. One slot is about 1.3 kB; a ledger is freed when its plot is Polished, so this is the number
@@ -105,7 +165,8 @@ function standardGrid(): IcoPlotGrid {
 
 function buildWorld(cfg: SimHostBootConfig): SimWorld {
   const grid = standardGrid();
-  if (cfg.world.kind === "flat") return { grid, ground: { heightAtXYZ: () => 0 } };
+  // Flat worksite: H = 0 plus the scatter obstacles (same plan as the visuals, the predictors and the server).
+  if (cfg.world.kind === "flat") return { grid, ground: createWorksiteGround(grid) };
   const cube = new HeightCube(cfg.world.cube, cfg.world.layout);
   return { grid, ground: new GroundHeight(cube, cfg.world.ground) };
 }
@@ -115,6 +176,71 @@ function buildWorld(cfg: SimHostBootConfig): SimWorld {
  * timeout is clamped to 4 ms in browsers (and to the 15.6 ms timer tick of Node on Windows), which would make a
  * sliced restore several times longer than its work.
  */
+/**
+ * `vehicle_mount` / `vehicle_cargo` from the keyboard carry `vehicleId: -1` ("the nearest one"): the worker owns the
+ * only sim, so it picks the active vehicle closest to the own avatar here. Other ids pass through unchanged.
+ */
+/** Robot sim events that have no main-bus twin (the others are already emitted with their shared payloads). */
+const ROBOT_LOCAL_EVENTS: ReadonlySet<string> = new Set([
+  "robot.nest_placed",
+  "robot.molted",
+  "robot.delivered",
+  "robot.plot_started",
+]);
+
+/**
+ * Logistics sim events that have no main-bus twin (`rail.item_spawned` / `rail.item_delivered` / `railshot.fired` are
+ * already emitted with their shared payloads on the main bus, so they are not forwarded again).
+ */
+const LOGISTICS_LOCAL_EVENTS: ReadonlySet<string> = new Set([
+  "logistics.placed",
+  "logistics.feeder_laid",
+  "logistics.feeder_dropped",
+  "logistics.former_pour",
+  "logistics.former_stack",
+  "railshot.charging",
+  "railshot.launched",
+  "railshot.away",
+  "logistics.throughput",
+]);
+
+/** Production sim events with no main-bus twin (machine.state_changed / machine.output / power.grid_changed are already there). */
+const PRODUCTION_LOCAL_EVENTS: ReadonlySet<string> = new Set([
+  "production.placed",
+  "production.removed",
+  "machine.fed",
+  "machine.sold",
+  "remote_assay.started",
+  "remote_assay.completed",
+]);
+
+/** Assembly Gun sim events (building/events.ts): all have no main-bus twin with these payloads. */
+const BUILDING_LOCAL_EVENTS: ReadonlySet<string> = new Set([
+  "building.placed",
+  "building.removed",
+  "building.shifted",
+  "building.finished",
+  "building.settled",
+]);
+
+function withNearestVehicle(sim: MoonRoomSim, intent: VehicleIntentLocal): VehicleIntentLocal {
+  if ((intent.kind !== "vehicle_mount" && intent.kind !== "vehicle_cargo") || intent.vehicleId >= 0) return intent;
+  const a = sim.avatar(SELF);
+  const vs = sim.vehicles.store.vehicles;
+  let best = -1;
+  let bestD = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < vs.length; i++) {
+    const v = vs[i]!;
+    if (!v.active) continue;
+    const d = (v.px - a.px) ** 2 + (v.py - a.py) ** 2 + (v.pz - a.pz) ** 2;
+    if (d < bestD) {
+      bestD = d;
+      best = i;
+    }
+  }
+  return best < 0 ? intent : { ...intent, vehicleId: (VEHICLE_ENTITY_ID_BASE + best) as EntityId };
+}
+
 function yieldToEvents(sched: WorkerScheduler): Promise<void> {
   return new Promise<void>((resolve) => {
     if (typeof MessageChannel !== "function") {
@@ -172,6 +298,8 @@ export class SimWorkerCore {
   private readonly freeFrames: ArrayBuffer[] = [];
   private readonly intents: ControlIntent[] = [];
   private readonly events: RoomSimEvent[] = [];
+  /** Earth-feel Comfort asked for before / after the sim exists (applied at boot). */
+  private comfort = false;
   private readonly evMsg = { t: "ev" as const, list: this.events };
   private readonly xfer: Transferable[] = [];
   private readonly ssSig = new Float64Array(1 + MAX_PLAYERS_PER_ROOM * 4);
@@ -198,6 +326,9 @@ export class SimWorkerCore {
   private dustSyncWanted = false;
   /** HUD read-outs of the own avatar (10 Hz, only on change; see readouts.ts). */
   private readonly readouts = new ReadoutSampler();
+  /** Next Requisition item and Spot Check range asked for by the host (applied again once a sim exists / after a restore). */
+  private trackedItem: string | null = null;
+  private spotRangeM = 0;
   /** Scratch for the private tool-telemetry trailer block (tool-telemetry.ts). */
   private readonly teleF64 = new Float64Array(1);
   private readonly teleU8 = new Uint8Array(this.teleF64.buffer);
@@ -281,6 +412,21 @@ export class SimWorkerCore {
       case "ro_req":
         this.readouts.request(m.seq, m.inspecting, m.itemIds);
         return;
+      case "comfort":
+        this.comfort = m.on;
+        this.sim?.suit.setComfort(SELF, m.on);
+        return;
+      case "track":
+        this.trackedItem = m.itemId;
+        this.sim?.setTrackedRequisition(SELF, m.itemId);
+        return;
+      case "spot":
+        this.readouts.requestSpot(m.seq);
+        return;
+      case "spot_range":
+        this.spotRangeM = m.rangeM;
+        this.sim?.setSpotCheckRange(SELF, m.rangeM);
+        return;
       case "crash":
         throw new Error("sim-host: crash requested (test hook)");
     }
@@ -312,6 +458,7 @@ export class SimWorkerCore {
       });
       this.bakeCheck = bakeCheckOf(cfg.bakeHash);
       let dustRows: readonly StoredDustChunk[] = [];
+      let storedSave: StoredCheckpoint | null = null;
       let restoredFrom: RestoredFrom = "none";
       let opts: Partial<MoonRoomSimOptions> = {
         walletLm: cfg.fresh.walletLm,
@@ -323,6 +470,7 @@ export class SimWorkerCore {
       if (cfg.restore) {
         try {
           const stored = await this.store.load(cfg.contractId);
+          storedSave = stored;
           const raw = stored ?? (cfg.restoreBytes ? this.wrapMemory(cfg.restoreBytes) : null);
           if (raw) {
             const bytes = raw.codec === "gzip" ? await gunzip(new Uint8Array(raw.bytes)) : new Uint8Array(raw.bytes);
@@ -365,19 +513,34 @@ export class SimWorkerCore {
         contractId: cfg.contractId,
         shiftType: cfg.shiftType,
         tickHz: cfg.tickHz,
+        // Whole-Moon travel, Stray Cargo and Survey Points (M2). No `steepPlotIds`: the terrain bake exports none yet.
+        worldContent: WORLD_CONTENT,
         ...opts,
       });
       sim.addActor(SELF, cfg.player);
+      let progress: Uint8Array | null = null;
       if (decoded?.sim) {
         // Current format: the sim validates everything before it changes anything; a rejection leaves the fresh sim,
         // and a fresh sim gets a fresh moon (the dust that was just restored belongs to the rejected save).
         const res = sim.restoreCheckpoint(decoded.sim);
         if (res.ok) {
           restoredFrom = source;
+          progress = decoded.progress;
           if (dustProblem !== "") this.post({ t: "restore_failed", reason: dustProblem });
         } else {
           ledger.reset();
           this.post({ t: "restore_failed", reason: `save rejected: ${res.code} (${res.detail})` });
+        }
+      }
+      const refused = restoreSoloProgress(sim, progress);
+      if (refused.length > 0) this.post({ t: "restore_failed", reason: `progress ignored: ${refused.join(", ")}` });
+      // A save this build could not use is about to be replaced by a fresh game: keep it under its own key.
+      if (storedSave !== null && (restoredFrom === "none" || dustProblem !== "")) {
+        try {
+          await keepRejectedSave(this.store, storedSave);
+        } catch (e) {
+          const why = e instanceof Error ? e.message : String(e);
+          this.post({ t: "restore_failed", reason: `save copy failed: ${why}` });
         }
       }
       // Rows in the store describe this ledger only when everything came out of that store unharmed. Otherwise the
@@ -388,7 +551,36 @@ export class SimWorkerCore {
       this.poolGrowthsAtBoot = ledger.poolGrowths;
       this.ledger = ledger;
       sim.onEvent((e) => this.events.push(e));
+      // World (travel.*, outpost.visited, stray_cargo.found, survey.scanned) and vehicle (spawned, stored, seat_changed,
+      // cargo_*, hopper_unloaded) events live on their own sim listeners; their payloads are the shared v2 event shapes
+      // (ids are plain numbers here, branded on the contract), so they travel in the same `ev` list.
+      sim.onWorldEvent((e) => this.events.push(e as unknown as RoomSimEvent));
+      sim.onVehicleEvent((e) => this.events.push(e as unknown as RoomSimEvent));
+      // Robot events: deployed / state_changed / roost_resited / upgraded / bale_dropped already reach the main bus with
+      // their shared payloads (RoomSim.emit); only the sim-local ones travel on the robot listener (shared v2 shapes,
+      // plain-number ids).
+      sim.onRobotEvent((e) => {
+        if (ROBOT_LOCAL_EVENTS.has(e.name)) this.events.push(e as unknown as RoomSimEvent);
+      });
+      // Logistics: placed / feeder / Former / Railshot charging, launched, away / throughput (sim-local payloads).
+      sim.onLogisticsEvent((e) => {
+        if (LOGISTICS_LOCAL_EVENTS.has(e.name)) this.events.push(e as unknown as RoomSimEvent);
+      });
+      // Production / power: placed, fed, sold, Remote Assay uplinks (sim-local payloads).
+      sim.onProductionEvent((e) => {
+        if (PRODUCTION_LOCAL_EVENTS.has(e.name)) this.events.push(e as unknown as RoomSimEvent);
+      });
+      // Assembly Gun: placed / removed / shifted / finished / settled (sim-local payloads).
+      sim.onBuildingEvent((e) => {
+        if (BUILDING_LOCAL_EVENTS.has(e.name)) this.events.push(e as unknown as RoomSimEvent);
+      });
       this.sim = sim;
+      // Host clock of the Service Call daily cap (UTC day number); a new day resets the count the save carried.
+      sim.setUtcDay(this.utcDay());
+      this.readouts.roster.reset();
+      if (this.comfort) sim.suit.setComfort(SELF, true);
+      if (this.trackedItem !== null) sim.setTrackedRequisition(SELF, this.trackedItem);
+      if (this.spotRangeM > 0) sim.setSpotCheckRange(SELF, this.spotRangeM);
       this.lastSavedHash = restoredFrom === "none" ? -1 : sim.stateHash();
       this.ticksToCheckpoint = Math.round(cfg.checkpointIntervalS * sim.config.tickHz);
       this.clock = new FixedStepClock({ tickHz: sim.config.tickHz });
@@ -524,6 +716,10 @@ export class SimWorkerCore {
     this.schedule();
   }
 
+  private utcDay(): number {
+    return Math.floor(this.sched.wallNow() / 86_400_000);
+  }
+
   /** One fixed step: input, intents, step, strokes, frame, events, shift state, checkpoint cadence. */
   tickOnce(): void {
     const sim = this.sim;
@@ -532,7 +728,140 @@ export class SimWorkerCore {
     try {
       this.queue.nextForTick(this.input);
       sim.applyInput(SELF, this.input);
-      for (let i = 0; i < this.intents.length; i++) sim.applyIntent(SELF, this.intents[i]!);
+      for (let i = 0; i < this.intents.length; i++) {
+        const intent = this.intents[i]!;
+        if ((TRAVEL_INTENT_KINDS as readonly string[]).includes((intent as { readonly kind: string }).kind)) {
+          // Travel intents go straight to the sim so a refusal keeps its real code; it reaches the HUD as a
+          // `travel.refused` event (cast: the contracts worker is promoting the travel event types).
+          const result = sim.applyTravelIntent(SELF, intent as unknown as TravelIntent);
+          if (!result.ok)
+            this.events.push({
+              name: "travel.refused",
+              payload: { tick: sim.tick, actorSlot: SELF, requestId: result.requestId, code: result.code },
+            } as unknown as RoomSimEvent);
+        } else if ((VEHICLE_INTENT_KINDS as readonly string[]).includes((intent as { readonly kind: string }).kind)) {
+          // Vehicle intents (summon / store / mount / dismount / cargo): the sim's own result keeps its real code and
+          // reaches the HUD as a `vehicle.refused` notice event (not part of the shared event union).
+          const result = sim.applyVehicleIntent(SELF, withNearestVehicle(sim, intent as unknown as VehicleIntentLocal));
+          if (!result.ok)
+            this.events.push({
+              name: "vehicle.refused",
+              payload: { tick: sim.tick, actorSlot: SELF, requestId: result.requestId, code: result.code },
+            } as unknown as RoomSimEvent);
+        } else if (
+          import.meta.env.DEV &&
+          (intent as { readonly kind: string }).kind === "dev_force_docket" &&
+          typeof (sim as unknown as { devForceDocket?: unknown }).devForceDocket === "function"
+        ) {
+          // DEV-only capture hook (`__mcCapture.forceDocket()`): issue the Shift Docket now. Dropped from production
+          // builds (`import.meta.env.DEV` is a build-time constant) and never reachable online.
+          (sim as unknown as { devForceDocket(): boolean }).devForceDocket();
+        } else if (import.meta.env.DEV && (intent as { readonly kind: string }).kind === "dev_teleport") {
+          // DEV-only capture hook (`__mcCapture.teleportTo`): put the avatar at a unit direction. Never in production.
+          const t = intent as unknown as { ux: number; uy: number; uz: number };
+          (sim as unknown as { devTeleport(s: number, x: number, y: number, z: number): void }).devTeleport(
+            SELF,
+            t.ux,
+            t.uy,
+            t.uz,
+          );
+        } else if (ROBOT_INTENT_KINDS.includes((intent as { readonly kind: string }).kind)) {
+          // Robot commands (ground / unground / resite / uplink / upgrade): the sim's own result keeps its real code and
+          // reaches the HUD as a `robot.refused` notice event (not part of the shared event union).
+          const result = sim.applyRobotIntent(SELF, intent as unknown as RobotCommandIntentLocal);
+          if (!result.ok)
+            this.events.push({
+              name: "robot.refused",
+              payload: { tick: sim.tick, actorSlot: SELF, requestId: result.requestId, code: result.code },
+            } as unknown as RoomSimEvent);
+        } else if (
+          isBuildAimKind((intent as { readonly kind: string }).kind) ||
+          BUILDING_INTENT_KINDS.includes((intent as { readonly kind: string }).kind)
+        ) {
+          // Assembly Gun: aim-based client intents (building-readout.ts) are resolved to plot-local sim intents here; the
+          // preview request is only remembered (answered in the next 10 Hz read-out). A refusal keeps the sim's real code
+          // and reaches the HUD as a `building.refused` notice event (not part of the shared event union).
+          const aimIntent = intent as unknown as BuildAimIntent;
+          if (aimIntent.kind === BUILD_PREVIEW_KIND) this.readouts.building.setPreviewRequest(aimIntent);
+          else {
+            const local = isBuildAimKind(aimIntent.kind)
+              ? resolveBuildIntent(sim, aimIntent)
+              : (intent as unknown as BuildingIntentLocal);
+            const result =
+              local === null
+                ? ({ ok: false, code: "invalid_target", requestId: aimIntent.requestId ?? "" } as const)
+                : sim.applyBuildingIntent(SELF, local);
+            if (!result.ok)
+              this.events.push({
+                name: "building.refused",
+                payload: { tick: sim.tick, actorSlot: SELF, requestId: result.requestId, code: result.code },
+              } as unknown as RoomSimEvent);
+          }
+        } else if (LOGISTICS_INTENT_KINDS.includes((intent as { readonly kind: string }).kind)) {
+          // Rail / Puck Former / Field Gate placement and settings: the sim's own result keeps its real code and reaches
+          // the HUD as a `logistics.refused` notice event (not part of the shared event union).
+          const result = sim.applyLogisticsIntent(SELF, intent as unknown as LogisticsIntentLocal);
+          if (!result.ok)
+            this.events.push({
+              name: "logistics.refused",
+              payload: { tick: sim.tick, actorSlot: SELF, requestId: result.requestId, code: result.code },
+            } as unknown as RoomSimEvent);
+        } else if (PRODUCTION_INTENT_KINDS.includes((intent as { readonly kind: string }).kind)) {
+          // machine_set / machine_feed / remote_assay: the sim's own result keeps its real code and reaches the HUD as a
+          // `production.refused` notice event (not part of the shared event union).
+          const result = sim.applyProductionIntent(SELF, intent as unknown as ProductionIntentLocal);
+          if (!result.ok)
+            this.events.push({
+              name: "production.refused",
+              payload: { tick: sim.tick, actorSlot: SELF, requestId: result.requestId, code: result.code },
+            } as unknown as RoomSimEvent);
+        } else if (
+          PROGRESSION_SIM_KIND_SET.has((intent as { readonly kind: string }).kind) ||
+          PROGRESSION_PROFILE_KIND_SET.has((intent as { readonly kind: string }).kind)
+        ) {
+          // Brightside Program intents: the sim's own result keeps its real code and reaches the UI as a synthetic
+          // `progression.refused` event (not part of the shared event union). Entry points are optional (module_off).
+          const kind = (intent as { readonly kind: string }).kind;
+          const optional = sim as unknown as {
+            applyCustomProgressionIntent?: SocialMetaApply;
+            applyLockerIntent?: SocialMetaApply;
+          };
+          const apply = PROGRESSION_PROFILE_KIND_SET.has(kind)
+            ? optional.applyLockerIntent
+            : optional.applyCustomProgressionIntent;
+          const requestId = (intent as { readonly requestId?: string }).requestId ?? "";
+          const result: SocialMetaResult =
+            apply === undefined ? { ok: false, requestId, code: "module_off" } : apply.call(sim, SELF, intent);
+          if (!result.ok)
+            this.events.push({
+              name: "progression.refused",
+              payload: { tick: sim.tick, actorSlot: SELF, requestId: result.requestId, code: result.code },
+            } as unknown as RoomSimEvent);
+        } else if (SOCIAL_META_INTENT_KINDS.has((intent as { readonly kind: string }).kind)) {
+          // W10 social (incident_revert, cleanup_order, service_call, ...), W11 ending / Beacon Run and Locker intents. Applied
+          // through the sim's optional entry points (absent until the sim worker lands them: the intent is dropped with a
+          // `social.refused` / `meta.refused` "disabled" / "module_off" notice). The sim's own result keeps its real code and
+          // reaches the UI as a `social.refused` / `meta.refused` event (not part of the shared event union).
+          const kind = (intent as { readonly kind: string }).kind;
+          const optional = sim as unknown as OptionalSocialMetaSim;
+          const social = SOCIAL_INTENT_KIND_SET.has(kind);
+          const apply = social
+            ? optional.applySocialIntent
+            : LOCKER_INTENT_KIND_SET.has(kind)
+              ? optional.applyLockerIntent
+              : optional.applyMetaEndingIntent;
+          const requestId = (intent as { readonly requestId?: string }).requestId ?? "";
+          const result: SocialMetaResult =
+            apply === undefined
+              ? { ok: false, requestId, code: social ? "disabled" : "module_off" }
+              : apply.call(sim, SELF, intent);
+          if (!result.ok)
+            this.events.push({
+              name: social ? "social.refused" : "meta.refused",
+              payload: { tick: sim.tick, actorSlot: SELF, requestId: result.requestId, code: result.code },
+            } as unknown as RoomSimEvent);
+        } else sim.applyIntent(SELF, intent);
+      }
       this.intents.length = 0;
       sim.step(sim.config.dt);
     } catch (e) {
@@ -564,6 +893,7 @@ export class SimWorkerCore {
     }
     if (this.ticksToCheckpoint > 0 && sim.tick % this.ticksToCheckpoint === 0) {
       const dustDirty = ledger !== null && ledger.dirtyChunkCount > 0;
+      sim.setUtcDay(this.utcDay());
       if (dustDirty || sim.stateHash() !== this.lastSavedHash) void this.checkpoint(-1, "timer");
     }
     this.tickMs.push(this.sched.now() - t0);

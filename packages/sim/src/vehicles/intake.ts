@@ -90,14 +90,6 @@ export function dumpHopper(v: VehicleState, sink: HopperSink): number {
   return took;
 }
 
-/** True when the chassis is within `radiusM` of the moon-centred point (a Dump Plate, a Motor Pool). */
-export function vehicleNear(v: VehicleState, x: number, y: number, z: number, radiusM: number): boolean {
-  const dx = v.px - x;
-  const dy = v.py - y;
-  const dz = v.pz - z;
-  return dx * dx + dy * dy + dz * dz <= radiusM * radiusM;
-}
-
 /** depth16 of a vehicle stroke: min(255, floor(16 x Depth x (1 - night penalty))), Running Lamps relief included. */
 export function vehicleDepth16(cfg: SimConfig, depthLevels: number, night: boolean, relief: number): number {
   let penalty = night ? cfg.nightPenaltyFrac - relief : 0;
@@ -125,6 +117,7 @@ export function stepVehicleIntake(
   night: boolean,
   out: VehicleIntakeOut,
   driverRelief = 0,
+  onStroke?: (stroke: MutableStroke, tick: number) => void,
 ): boolean {
   out.applied = false;
   out.addedGrams = 0;
@@ -139,66 +132,87 @@ export function stepVehicleIntake(
     return false;
   }
   const kind = tuning.kinds[v.kindCode]!;
-  // Drum contact point on the ground, drumForwardM ahead of the chassis.
+  const lanes = kind.lanes < 1 ? 1 : kind.lanes;
+  // Drum / intake / roller contact centre on the ground, drumForwardM ahead of the chassis; lane k sits offset to the
+  // right by (k - (lanes - 1) / 2) x laneWidth (the Behemoth's rollers; one lane for drums and skirts).
   vehicleBasis(v, basis);
   const dist = kind.handling!.def.drumForwardM;
-  const gx = v.px + basis[3]! * dist;
-  const gy = v.py + basis[4]! * dist;
-  const gz = v.pz + basis[5]! * dist;
-  const gl = Math.sqrt(gx * gx + gy * gy + gz * gz);
-  const ux = gx / gl;
-  const uy = gy / gl;
-  const uz = gz / gl;
-  const rg = cfg.moonRadiusM + ground.heightAtXYZ(ux, uy, uz);
-  drum[0] = quantize(ux * rg);
-  drum[1] = quantize(uy * rg);
-  drum[2] = quantize(uz * rg);
+  const laneW = v.stats.widthM / lanes;
   const hadAnchor = v.anchorValid;
-  const sx = v.anchorX;
-  const sy = v.anchorY;
-  const sz = v.anchorZ;
-  v.anchorX = drum[0];
-  v.anchorY = drum[1];
-  v.anchorZ = drum[2];
   v.anchorValid = true;
-  if (!hadAnchor) return false;
-  if (sx === drum[0] && sy === drum[1] && sz === drum[2]) return false;
-
-  const st = out.stroke;
-  // End point first: its plot is the anchor frame.
-  let l = Math.sqrt(drum[0] * drum[0] + drum[1] * drum[1] + drum[2] * drum[2]);
-  dir.x = drum[0] / l;
-  dir.y = drum[1] / l;
-  dir.z = drum[2] / l;
-  const anchor = grid.plotAt(dir, v.plotHint as PlotId);
-  v.plotHint = anchor;
-  grid.toPlotLocal(anchor, dir, local);
-  st.endUMm = local.u;
-  st.endVMm = local.v;
-  l = Math.sqrt(sx * sx + sy * sy + sz * sz);
-  dir.x = sx / l;
-  dir.y = sy / l;
-  dir.z = sz / l;
-  grid.toPlotLocal(anchor, dir, local);
-  st.startUMm = local.u;
-  st.startVMm = local.v;
-  st.anchor = anchor;
-  const du = st.endUMm - st.startUMm;
-  const dv = st.endVMm - st.startVMm;
-  if (du * du + dv * dv > STROKE_MAX_SEGMENT_MM * STROKE_MAX_SEGMENT_MM) return false;
-  if (ledger.isEmptyPlot(anchor)) return false;
-  const widthCm = Math.round(v.stats.widthM * 100);
-  st.widthCm = widthCm < 1 ? 1 : widthCm > STROKE_WIDTH_CM_MAX ? STROKE_WIDTH_CM_MAX : widthCm;
-  st.depth16 = vehicleDepth16(cfg, kind.depthLevels, night, vehicleNightRelief(v, driverRelief));
+  const depth16 = vehicleDepth16(cfg, kind.depthLevels, night, vehicleNightRelief(v, driverRelief));
   const code = tuning.strokeToolCodeBase + kind.code;
-  st.toolCode = code > STROKE_TOOL_CODE_MAX ? STROKE_TOOL_CODE_MAX : code;
-  st.tick = tick as Tick;
-  st.actorSlot = Math.min(STROKE_NON_PLAYER_ACTOR_SLOT_MIN + vehicleIndex, 63);
-  st.inputSeq = 0;
-  const res = out.result;
-  res.clear();
-  ledger.applyStroke(st, res);
-  out.addedGrams = absorbDust(v, res.milligrams);
-  out.applied = true;
-  return true;
+  const widthCm0 = Math.round(laneW * 100);
+  const widthCm = widthCm0 < 1 ? 1 : widthCm0 > STROKE_WIDTH_CM_MAX ? STROKE_WIDTH_CM_MAX : widthCm0;
+  for (let k = 0; k < lanes; k++) {
+    const off = (k - (lanes - 1) * 0.5) * laneW;
+    const gx = v.px + basis[3]! * dist + basis[6]! * off;
+    const gy = v.py + basis[4]! * dist + basis[7]! * off;
+    const gz = v.pz + basis[5]! * dist + basis[8]! * off;
+    const gl = Math.sqrt(gx * gx + gy * gy + gz * gz);
+    const ux = gx / gl;
+    const uy = gy / gl;
+    const uz = gz / gl;
+    const rg = cfg.moonRadiusM + ground.heightAtXYZ(ux, uy, uz);
+    drum[0] = quantize(ux * rg);
+    drum[1] = quantize(uy * rg);
+    drum[2] = quantize(uz * rg);
+    const la = v.laneAnchor;
+    const sx = k === 0 ? v.anchorX : la[3 * k]!;
+    const sy = k === 0 ? v.anchorY : la[3 * k + 1]!;
+    const sz = k === 0 ? v.anchorZ : la[3 * k + 2]!;
+    if (k === 0) {
+      v.anchorX = drum[0];
+      v.anchorY = drum[1];
+      v.anchorZ = drum[2];
+    }
+    la[3 * k] = drum[0];
+    la[3 * k + 1] = drum[1];
+    la[3 * k + 2] = drum[2];
+    if (!hadAnchor) continue;
+    if (sx === drum[0] && sy === drum[1] && sz === drum[2]) continue;
+    if (v.hopperGrams >= v.stats.payloadGrams) {
+      out.rejectedFull++;
+      continue;
+    }
+    const st = out.stroke;
+    // End point first: its plot is the anchor frame.
+    let l = Math.sqrt(drum[0] * drum[0] + drum[1] * drum[1] + drum[2] * drum[2]);
+    dir.x = drum[0] / l;
+    dir.y = drum[1] / l;
+    dir.z = drum[2] / l;
+    const anchor = grid.plotAt(dir, v.plotHint as PlotId);
+    v.plotHint = anchor;
+    grid.toPlotLocal(anchor, dir, local);
+    st.endUMm = local.u;
+    st.endVMm = local.v;
+    l = Math.sqrt(sx * sx + sy * sy + sz * sz);
+    dir.x = sx / l;
+    dir.y = sy / l;
+    dir.z = sz / l;
+    grid.toPlotLocal(anchor, dir, local);
+    st.startUMm = local.u;
+    st.startVMm = local.v;
+    st.anchor = anchor;
+    const du = st.endUMm - st.startUMm;
+    const dv = st.endVMm - st.startVMm;
+    if (du * du + dv * dv > STROKE_MAX_SEGMENT_MM * STROKE_MAX_SEGMENT_MM) continue;
+    st.widthCm = widthCm;
+    st.depth16 = depth16;
+    st.toolCode = code > STROKE_TOOL_CODE_MAX ? STROKE_TOOL_CODE_MAX : code;
+    st.tick = tick as Tick;
+    st.actorSlot = Math.min(STROKE_NON_PLAYER_ACTOR_SLOT_MIN + vehicleIndex, 63);
+    st.inputSeq = 0;
+    const res = out.result;
+    res.clear();
+    ledger.applyStroke(st, res);
+    // Centred on an Empty plot (the home base's floor): it still sweeps the dusty plots it reaches (the ledger skips Empty
+    // ones); one that removed nothing is not a stroke.
+    if (res.plotCount === 0 && ledger.isEmptyPlot(anchor)) continue;
+    out.addedGrams += absorbDust(v, res.milligrams);
+    out.applied = true;
+    // Multi-lane heads hand every lane stroke to the host as it is applied (the single `stroke` is reused).
+    if (onStroke !== undefined) onStroke(st, tick);
+  }
+  return out.applied;
 }

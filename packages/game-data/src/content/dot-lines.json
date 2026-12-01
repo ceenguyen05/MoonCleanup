@@ -1,0 +1,529 @@
+{
+  "lines": {
+    "dot.induction_start": {
+      "channel": "radio",
+      "priority": "action",
+      "event": "session.start",
+      "once": true,
+      "text": "Welcome aboard. Your Induction Checklist is on the left. Nothing on it is mandatory."
+    },
+    "dot.induction_complete": {
+      "channel": "radio",
+      "priority": "progress",
+      "event": "onboarding.complete",
+      "once": true,
+      "text": "Induction complete. The slide deck predicted this. The slide deck is smug."
+    },
+    "dot.tip_handbook": {
+      "channel": "chime",
+      "priority": "ambient",
+      "event": "session.start",
+      "once": true,
+      "text": "The Handbook opens on H. It is brief, accurate and has diagrams."
+    },
+    "dot.tip_first_stroke": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "onboarding.step_completed:onboarding.first_stroke",
+      "once": true,
+      "text": "First stroke logged. The Moon is now very slightly cleaner."
+    },
+    "dot.tip_cell_near_full": {
+      "channel": "chime",
+      "priority": "ambient",
+      "event": "cell.near_full",
+      "once": true,
+      "text": "Your Dust Cell is nearly full. Plan your walk to the Counter."
+    },
+    "dot.tip_cell_full": {
+      "channel": "chime",
+      "priority": "action",
+      "event": "cell.full",
+      "once": true,
+      "text": "Your Dust Cell is full. Dust does not pour itself. Please visit the Assay Counter."
+    },
+    "dot.tip_first_sale": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "cargo.sold:first",
+      "once": true,
+      "text": "Sale recorded. You are now a revenue-positive employee."
+    },
+    "dot.tip_sale": {
+      "channel": "chime",
+      "priority": "ambient",
+      "event": "cargo.sold",
+      "once": false,
+      "text": "{kg} kg assayed. {lm} LM to the shift wallet."
+    },
+    "dot.tip_plot_opened": {
+      "channel": "chime",
+      "priority": "ambient",
+      "event": "plot.opened:first",
+      "once": true,
+      "text": "Plot Opened. The Inspector has been notified and is pretending not to watch."
+    },
+    "dot.tip_plot_stamped": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "plot.polished:first",
+      "once": true,
+      "text": "Plot stamped. Only {remaining} to go. You are doing great."
+    },
+    "dot.tip_stamp_streak": {
+      "channel": "chime",
+      "priority": "ambient",
+      "event": "plot.polished:streak",
+      "once": false,
+      "text": "{count} stamps in a minute. The Inspector needs a new ink pad."
+    },
+    "dot.tip_can_afford": {
+      "channel": "chime",
+      "priority": "action",
+      "event": "wallet.can_afford:tool.crescent_squeegee",
+      "once": true,
+      "text": "You can afford the Crescent Squeegee. The Requisitions Desk is standing by."
+    },
+    "dot.tip_requisition": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "purchase.completed",
+      "once": false,
+      "text": "Requisition approved. Please enjoy your new equipment responsibly."
+    },
+    "dot.tip_requisition_tool": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "purchase.completed:tool",
+      "once": false,
+      "text": "Requisition approved. Please enjoy your new {item} responsibly."
+    },
+    "dot.tip_requisition_cell": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "purchase.completed:cell",
+      "once": false,
+      "text": "Bigger Cell issued. Fewer trips, same wages. Everyone wins."
+    },
+    "dot.tip_short_funds": {
+      "channel": "chime",
+      "priority": "action",
+      "event": "purchase.rejected:insufficient_funds",
+      "once": false,
+      "text": "Requisition declined. You are {short} LM short. Brightside believes in you."
+    },
+    "dot.tip_prereq": {
+      "channel": "chime",
+      "priority": "action",
+      "event": "purchase.rejected:prereq_missing",
+      "once": false,
+      "text": "Requisition declined. Please own the {item} first."
+    },
+    "dot.tip_cap_reached": {
+      "channel": "chime",
+      "priority": "action",
+      "event": "purchase.rejected:cap_reached",
+      "once": false,
+      "text": "That is the limit. Brightside's insurer was very specific."
+    },
+    "dot.tip_first_night": {
+      "channel": "radio",
+      "priority": "ambient",
+      "event": "daynight.changed:night",
+      "once": true,
+      "text": "It is night. The Moon has no streetlights. Your Crown Lamp, however, has opinions."
+    },
+    "dot.tip_first_dawn": {
+      "channel": "chime",
+      "priority": "ambient",
+      "event": "daynight.changed:day",
+      "once": true,
+      "text": "Sunrise. Brightside's favourite time of day, for branding reasons."
+    },
+    "dot.tip_steep_plot": {
+      "channel": "chime",
+      "priority": "ambient",
+      "event": "plot.steep_entered",
+      "once": true,
+      "text": "This plot is steep. Gravity here is more of a recommendation."
+    },
+    "dot.tip_near_parcel": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "collectible.found:near_parcel",
+      "once": false,
+      "text": "Stray Cargo recovered. Logistics has been told it was never lost."
+    },
+    "dot.tip_survey_point": {
+      "channel": "radio",
+      "priority": "progress",
+      "event": "collectible.found:survey_point",
+      "once": false,
+      "text": "Survey Point logged: {name}. Very scenic. Also very dusty."
+    },
+    "dot.cargo_parcel": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "collectible.found:parcel",
+      "once": false,
+      "text": "Parcel recovered. The label says fragile. It has been on the Moon for years."
+    },
+    "dot.cargo_crate": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "collectible.found:crate",
+      "once": false,
+      "text": "Crate recovered. Contents unknown. Value known. That is enough."
+    },
+    "dot.cargo_pallet": {
+      "channel": "radio",
+      "priority": "progress",
+      "event": "collectible.found:pallet",
+      "once": false,
+      "text": "A whole Pallet. Logistics insists it was misplaced on purpose."
+    },
+    "dot.cargo_set_complete": {
+      "channel": "radio",
+      "priority": "progress",
+      "event": "collectible.set_complete:stray_cargo",
+      "once": true,
+      "text": "All Stray Cargo recovered. Lost & Found livery issued. Logistics would like a word with itself."
+    },
+    "dot.survey_all": {
+      "channel": "radio",
+      "priority": "progress",
+      "event": "collectible.set_complete:survey_point",
+      "once": true,
+      "text": "All 24 Survey Points logged. The Moon is now fully documented and still dusty."
+    },
+    "dot.outpost_first_visit": {
+      "channel": "radio",
+      "priority": "progress",
+      "event": "outpost.visited:first",
+      "once": false,
+      "text": "Welcome to Outpost {outpost}. The Relay Pad here now accepts your custom."
+    },
+    "dot.outpost_austral": {
+      "channel": "radio",
+      "priority": "progress",
+      "event": "outpost.visited:outpost.austral",
+      "once": true,
+      "text": "Outpost Austral. The south pole. The Sun stays low here, much like morale."
+    },
+    "dot.outpost_dawnside": {
+      "channel": "radio",
+      "priority": "progress",
+      "event": "outpost.visited:outpost.dawnside",
+      "once": true,
+      "text": "Outpost Dawnside. Sunrise arrives here first. Please look busy at sunrise."
+    },
+    "dot.outpost_duskside": {
+      "channel": "radio",
+      "priority": "progress",
+      "event": "outpost.visited:outpost.duskside",
+      "once": true,
+      "text": "Outpost Duskside. Last light of the day. Brightside counts it as overtime for the Sun."
+    },
+    "dot.relay_jump": {
+      "channel": "chime",
+      "priority": "ambient",
+      "event": "travel.relay",
+      "once": false,
+      "text": "Relay complete. {lm} LM deducted. Your atoms are in the original order."
+    },
+    "dot.relay_first": {
+      "channel": "radio",
+      "priority": "progress",
+      "event": "travel.relay:first",
+      "once": true,
+      "text": "First Relay. Mild tingling is normal. Mild regret is optional."
+    },
+    "dot.relay_unvisited": {
+      "channel": "chime",
+      "priority": "action",
+      "event": "travel.rejected:not_visited",
+      "once": false,
+      "text": "That outpost has not been visited. The Relay Pad only goes where you have been."
+    },
+    "dot.relay_vehicle": {
+      "channel": "chime",
+      "priority": "action",
+      "event": "travel.rejected:in_vehicle",
+      "once": false,
+      "text": "Vehicles do not fit through the Relay. Please step out. Bring nothing larger than yourself."
+    },
+    "dot.travel_short_funds": {
+      "channel": "chime",
+      "priority": "action",
+      "event": "travel.rejected:insufficient_funds",
+      "once": false,
+      "text": "Travel declined. You are {short} LM short. Walking remains free."
+    },
+    "dot.recall_hold": {
+      "channel": "chime",
+      "priority": "ambient",
+      "event": "travel.recall_started",
+      "once": false,
+      "text": "Recall requested. Hold still. Brightside is finding you."
+    },
+    "dot.recall_done": {
+      "channel": "chime",
+      "priority": "ambient",
+      "event": "travel.recall",
+      "once": false,
+      "text": "Recalled to Outpost {outpost}. {lm} LM deducted. Welcome back."
+    },
+    "dot.recall_cancelled": {
+      "channel": "chime",
+      "priority": "ambient",
+      "event": "travel.recall_cancelled",
+      "once": false,
+      "text": "Recall cancelled. You moved. Brightside lost you briefly."
+    },
+    "dot.break_room": {
+      "channel": "chime",
+      "priority": "ambient",
+      "event": "break_room.entered:first",
+      "once": true,
+      "text": "Break Room. Breaks are encouraged, briefly. The Rock Garden does not rake itself."
+    },
+    "dot.tip_trundle": {
+      "channel": "radio",
+      "priority": "progress",
+      "event": "purchase.completed:vehicle.trundle",
+      "once": true,
+      "text": "Trundle issued. Push from behind. It does not do reverse emotionally."
+    },
+    "dot.tip_vehicle_enter": {
+      "channel": "chime",
+      "priority": "ambient",
+      "event": "vehicle.entered:first",
+      "once": true,
+      "text": "Hands on the handle. Please brush responsibly."
+    },
+    "dot.tip_trick": {
+      "channel": "chime",
+      "priority": "ambient",
+      "event": "vehicle.trick_landed",
+      "once": false,
+      "text": "{trick}. Brightside did not see that. Do it again."
+    },
+    "dot.tip_faceplant": {
+      "channel": "chime",
+      "priority": "ambient",
+      "event": "vehicle.faceplant",
+      "once": false,
+      "text": "Faceplant logged. No paperwork required this time."
+    },
+    "dot.tip_roost_built": {
+      "channel": "radio",
+      "priority": "progress",
+      "event": "robot.deployed:first",
+      "once": true,
+      "text": "Roost online. Your Sandpiper works for dust and asks for nothing. Ideal staff."
+    },
+    "dot.tip_idle_roost": {
+      "channel": "radio",
+      "priority": "action",
+      "event": "robot.state_changed:patch_picked_clean",
+      "once": false,
+      "text": "A Roost is idle. It is not sulking. It is waiting for dust. Re-site?"
+    },
+    "dot.tip_roost_brimming": {
+      "channel": "chime",
+      "priority": "action",
+      "event": "robot.state_changed:roost_brimming",
+      "once": false,
+      "text": "A Roost is brimming. Someone please collect the pucks."
+    },
+    "dot.tip_crop_full": {
+      "channel": "chime",
+      "priority": "ambient",
+      "event": "robot.state_changed:crop_full",
+      "once": false,
+      "text": "A Sandpiper's crop is full. It is heading home."
+    },
+    "dot.tip_fleet_worked": {
+      "channel": "radio",
+      "priority": "progress",
+      "event": "fleet.active:3",
+      "once": true,
+      "text": "Three machines working at once. Brightside considers this a promotion."
+    },
+    "dot.tip_railshot": {
+      "channel": "radio",
+      "priority": "progress",
+      "event": "railshot.fired",
+      "once": false,
+      "text": "Railshot away. {kg} kg is on its way to orbit. Wave."
+    },
+    "dot.tip_shine_milestone": {
+      "channel": "radio",
+      "priority": "progress",
+      "event": "shine.milestone",
+      "once": false,
+      "text": "Shine {pct}%. The slide deck promised this by now, so: well done, the slide deck."
+    },
+    "dot.tip_fence": {
+      "channel": "radio",
+      "priority": "action",
+      "event": "fence.reached",
+      "once": false,
+      "text": "That is the edge of the surveyed area for now. Please turn around politely."
+    },
+    "dot.tip_achievement": {
+      "channel": "chime",
+      "priority": "ambient",
+      "event": "achievement.unlocked",
+      "once": false,
+      "text": "Achievement filed: {name}. A copy has gone to your manager."
+    },
+    "dot.joined": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "shift.player_joined",
+      "once": false,
+      "text": "{name} has clocked in. Please do not make them start from the Desk Duster."
+    },
+    "dot.left": {
+      "channel": "chime",
+      "priority": "ambient",
+      "event": "shift.player_left",
+      "once": false,
+      "text": "{name} has clocked out. Their dust stays swept."
+    },
+    "dot.reconnected": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "net.status:reconnected",
+      "once": false,
+      "text": "Connection restored. The Moon waited. It had no choice."
+    },
+    "dot.front_desk_busy": {
+      "channel": "chime",
+      "priority": "action",
+      "event": "rate_limited",
+      "once": false,
+      "text": "Brightside's front desk is busy. Try again in a few minutes."
+    },
+    "dot.night_end": {
+      "channel": "chime",
+      "priority": "ambient",
+      "event": "daynight.changed:day",
+      "once": false,
+      "text": "Night is over. The Moon was not any dirtier. Brightside counts that as a win."
+    },
+    "dot.praise_fill_cell": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "onboarding.step_completed:onboarding.fill_cell",
+      "once": true,
+      "text": "Cell full. That is a lot of dust. It was there before you."
+    },
+    "dot.praise_pour_at_counter": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "onboarding.step_completed:onboarding.pour_at_counter",
+      "once": true,
+      "text": "Dust poured. Lumens issued. The wallet thanks you."
+    },
+    "dot.praise_open_plot_card": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "onboarding.step_completed:onboarding.open_plot_card",
+      "once": true,
+      "text": "Plot Card opened. Reading is the first step of cleaning."
+    },
+    "dot.praise_polish_apron_plot": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "onboarding.step_completed:onboarding.polish_apron_plot",
+      "once": true,
+      "text": "Plot polished. Brightside has framed the paperwork."
+    },
+    "dot.praise_buy_crescent_squeegee": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "onboarding.step_completed:onboarding.buy_crescent_squeegee",
+      "once": true,
+      "text": "Crescent Squeegee issued. It is wider. So are your prospects."
+    },
+    "dot.praise_buy_dust_cell": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "onboarding.step_completed:onboarding.buy_dust_cell",
+      "once": true,
+      "text": "Bigger Cell fitted. Fewer trips. Slightly more pride."
+    },
+    "dot.praise_find_near_parcel": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "onboarding.step_completed:onboarding.find_near_parcel",
+      "once": true,
+      "text": "Stray Cargo found. DOT did not lose it. DOT was merely not looking."
+    },
+    "dot.praise_buy_assembly_gun": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "onboarding.step_completed:onboarding.buy_assembly_gun",
+      "once": true,
+      "text": "Assembly Gun issued. Please point it at the ground only."
+    },
+    "dot.praise_build_puck_former": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "onboarding.step_completed:onboarding.build_puck_former",
+      "once": true,
+      "text": "Puck Former built. Dust becomes tidy. Everyone is relieved."
+    },
+    "dot.praise_lay_glide_rail": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "onboarding.step_completed:onboarding.lay_glide_rail",
+      "once": true,
+      "text": "Glide Rail laid. Pucks now travel with dignity."
+    },
+    "dot.praise_build_motor_pool": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "onboarding.step_completed:onboarding.build_motor_pool",
+      "once": true,
+      "text": "Motor Pool open. Parking is free. Everything else is not."
+    },
+    "dot.praise_buy_trundle": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "onboarding.step_completed:onboarding.buy_trundle",
+      "once": true,
+      "text": "Trundle requisitioned. Brightside trusts you with wheels."
+    },
+    "dot.praise_buy_roost": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "onboarding.step_completed:onboarding.buy_roost",
+      "once": true,
+      "text": "Roost requisitioned. You now manage staff. They do not unionise."
+    },
+    "dot.praise_set_flare_beacon": {
+      "channel": "chime",
+      "priority": "progress",
+      "event": "onboarding.step_completed:onboarding.set_flare_beacon",
+      "once": true,
+      "text": "Flare Beacon set. Very visible. Very official."
+    }
+  },
+  "waking": [
+    "The Moon has been in standby to save power. Brightside thanks you for your patience and your lack of alternatives.",
+    "Reminder: the Moon has no weather. Any dust you see is your fault now.",
+    "Your Desk Duster has been polished for this occasion. It is very small. Please be kind to it.",
+    "The slide deck promised this would take no time at all. The slide deck is under review.",
+    "Please keep hands, feet and brooms inside the shuttle at all times. There is no shuttle. Keep them anyway.",
+    "Hold music is currently unavailable. Imagine something upbeat.",
+    "The servers are asleep. Brightside regrets nothing, but gently suggests a stretch.",
+    "Dust that has been swept is still dust. It is simply dust that has been seen.",
+    "Your uniform is machine washable. The Moon, sadly, is not.",
+    "DOT confirms you are the best cleaner currently on the Moon. This is a very small sample.",
+    "Sweeping is not a metaphor. It is the whole job.",
+    "Almost there. This message was prepared in advance and is not a reliable indicator of anything."
+  ]
+}

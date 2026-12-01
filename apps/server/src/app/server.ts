@@ -7,24 +7,31 @@ import { matchMaker } from "@colyseus/core";
 import {
   createDbConnection,
   createMoonRepository,
+  createNoopStorageAdmin,
   createPostgresRoomRepository,
+  createStorageAdmin,
   errorCodeForLog,
+  uuidv7,
   type DbConnection,
   type MoonRepository,
   type PgDb,
+  type StorageAdmin,
 } from "@moon-cleanup/db";
 import { loadGameData } from "@moon-cleanup/game-data";
 import { STANDARD_GRID_PARAMS } from "@moon-cleanup/shared";
-import type { SimWorld } from "@moon-cleanup/sim";
+import { createWorksiteGround, type SimWorld } from "@moon-cleanup/sim";
 import { TERRAIN_BAKE_HASH, createPlotGrid } from "@moon-cleanup/world";
 import { createAccountApi, createHealthRoutes, type VerifyToken } from "../api";
+import { generateInviteCode, generateSeed } from "../api/crypto";
 import { randomUUID } from "node:crypto";
 import {
   DurableShiftDustStore,
   MemoryRoomSaveRepository,
   SHUTDOWN_CHECKPOINT_DEADLINE_MS,
+  StorageGuard,
   UsagePersister,
   checkpointRooms,
+  createLazyMaintenance,
   type CheckpointableRoom,
   type RoomCheckpointReport,
   type RoomSaveRepository,
@@ -64,6 +71,8 @@ export interface ServerApp {
   readonly verifyToken: VerifyToken;
   /** Bound TCP port (differs from `env.port` when that was 0). */
   readonly port: number;
+  /** Database storage verdict (M4-09): `full`/`emergency` refuse new Contracts, solo uploads and room checkpoints. */
+  readonly storageGuard: StorageGuard;
   /** Outcome of the SIGTERM checkpoint of every live room (`undefined` until `shutdown` ran). */
   shutdownCheckpoint(): RoomCheckpointReport | undefined;
   /** True once `beginDrain` ran: `/readyz` reports `draining`. */
@@ -90,6 +99,12 @@ export interface StartServerOptions {
   readonly roomRepository?: RoomSaveRepository & UsageRepository;
   /** Test seam: bake hash stamped on and required of room saves (64 lower-case hex). Default `TERRAIN_BAKE_HASH`. */
   readonly bakeHash?: string;
+  /** Test seam: storage maintenance admin (default SQL for postgres, a no-op for memory). */
+  readonly storageAdmin?: StorageAdmin;
+  /** Test seam: database storage limit in bytes (default Neon Free, 512 MiB; thresholds are fractions of it). */
+  readonly storageLimitBytes?: number;
+  /** Storage maintenance period in ms. Default one day; 0 disables (tests). */
+  readonly maintenanceIntervalMs?: number;
   /** SIGTERM room-checkpoint deadline in ms (default `SHUTDOWN_CHECKPOINT_DEADLINE_MS`). */
   readonly shutdownCheckpointDeadlineMs?: number;
 }
@@ -99,7 +114,9 @@ export const DEFAULT_PURGE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 /** Sim world of the shift room: the Standard plot grid on flat ground (same as the client's current solo world). */
 export function createShiftWorld(): SimWorld {
-  return { grid: createPlotGrid(STANDARD_GRID_PARAMS), ground: { heightAtXYZ: () => 0 } };
+  // Flat ground carrying the worksite scatter obstacles (same plan as the client visuals and predictors).
+  const grid = createPlotGrid(STANDARD_GRID_PARAMS);
+  return { grid, ground: createWorksiteGround(grid) };
 }
 
 /**
@@ -144,14 +161,31 @@ export async function startServer(env: ServerEnv, options: StartServerOptions = 
   const repo = createMoonRepository(
     env.persistenceDriver === "memory" ? { driver: "memory" } : { driver: "postgres", connection: db },
   );
+  // Storage guard (M4-09): fail-open until the first measurement; the daily maintenance job feeds it.
+  const storageGuard = new StorageGuard({
+    ...(options.storageLimitBytes === undefined ? {} : { limitBytes: options.storageLimitBytes }),
+    onChange: (level, info) =>
+      logger.warn({ level, previous: info.previous, dbBytes: info.usedBytes }, "storage level changed"),
+  });
+  const storageAdmin =
+    options.storageAdmin ??
+    (env.persistenceDriver === "memory" ? createNoopStorageAdmin() : createStorageAdmin(db.db() as unknown as PgDb));
+  const maintenanceEveryMs = options.maintenanceIntervalMs ?? DEFAULT_PURGE_INTERVAL_MS;
+  const maintain = createLazyMaintenance({
+    admin: storageAdmin,
+    guard: storageGuard,
+    logger,
+    intervalMs: maintenanceEveryMs,
+  });
   const account = createAccountApi({
     repo,
+    housekeepingExtra: maintain,
     envName: env.envName,
     jwtSecret: env.jwtSecret,
     jwtSecretPrevious: env.jwtSecretPrevious,
     refreshTokenPepper: env.refreshTokenPepper,
     logger,
-    storage: () => "ok",
+    storage: () => storageGuard.level,
     // Process-wide inflate budget (review R1), sized from env (ops/env.ts; defaults equal the code defaults).
     checkpoints: {
       inflateBytesPerMinute: env.checkpointInflateMibPerMin * 1024 * 1024,
@@ -173,6 +207,7 @@ export async function startServer(env: ServerEnv, options: StartServerOptions = 
     instance: `${env.envName}:${env.buildVersion}:${randomUUID()}`,
     logger,
     bakeHash: options.bakeHash ?? TERRAIN_BAKE_HASH,
+    writeGate: storageGuard,
   });
   const usage = new UsagePersister({ repo: roomRepo, bandwidth: stats.bandwidth, logger });
 
@@ -189,7 +224,7 @@ export async function startServer(env: ServerEnv, options: StartServerOptions = 
       rooms: () => matchMaker.stats.local.roomCount,
       // Same ceilings the join routes enforce (net/admission): room headroom and client headroom.
       admitting: () => matchMaker.stats.local.roomCount < env.maxRooms && matchMaker.stats.local.ccu < env.maxClients,
-      storage: () => "ok",
+      storage: () => storageGuard.level,
     },
   });
   const routes = [...healthRoutes, ...account.routes];
@@ -209,6 +244,47 @@ export async function startServer(env: ServerEnv, options: StartServerOptions = 
       stats,
       // Durable room dust (W5-T01): Contract lease, restore, 30 s checkpoints, release on dispose.
       dustStore,
+      // Appointed roles (staff <-> supervisor) are written to the member row so they survive the room.
+      persistRole: async (contractId, playerId, role) => {
+        await repo.setMemberRole({ contractId, playerId, role });
+      },
+      // Member ProfileMeta (Locker, Commendations balance, ending flags): seeded into the sim on join, written back on change.
+      loadProfileMeta: async (playerId) => (await repo.getProfile(playerId))?.meta ?? null,
+      persistProfileMeta: async (playerId, patch) => {
+        await repo.patchProfileMeta(playerId, patch);
+      },
+      // Beacon Run records board: active members (names) with their stored ProfileMeta; at most 6 reads, throttled by the room.
+      loadBeaconRunBoard: async (contractId, requesterId) => {
+        const listed = await repo.listMembers(contractId, requesterId);
+        if (listed.kind !== "ok") return [];
+        const out: { playerId: string; displayName: string; meta: Readonly<Record<string, unknown>> | null }[] = [];
+        for (const m of listed.members) {
+          if (m.status !== "active") continue;
+          const profile = await repo.getProfile(m.playerId);
+          out.push({ playerId: m.playerId, displayName: m.displayName, meta: profile?.meta ?? null });
+        }
+        return out;
+      },
+      // Renewal: archive the old Contract as fulfilled and open its successor (same members and roles, fresh seed).
+      renewContract: async (oldContractId) => {
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+          const result = await repo.renewContract({
+            oldContractId,
+            newContractId: uuidv7(Date.now()),
+            seed: generateSeed(),
+            inviteCode: generateInviteCode(),
+          });
+          if (result.kind === "invite_code_taken") continue;
+          if (result.kind === "not_found") return null;
+          return {
+            contractId: result.contract.id,
+            name: result.contract.name,
+            inviteCode: result.contract.inviteCode,
+            holderPlayerId: result.contract.ownerPlayerId,
+          };
+        }
+        return null;
+      },
     },
     port: env.port,
     routes,
@@ -243,6 +319,9 @@ export async function startServer(env: ServerEnv, options: StartServerOptions = 
         }, purgeEveryMs)
       : undefined;
   purgeTimer?.unref();
+  // Daily storage maintenance on a timer too (the request hook covers the usual first-request-after-wake case).
+  const maintenanceTimer = maintenanceEveryMs > 0 ? setInterval(maintain, maintenanceEveryMs) : undefined;
+  maintenanceTimer?.unref();
 
   logger.info(
     { port, transport: gameServer.transport, bootMs: Math.round(performance.now() - bootStart) },
@@ -281,6 +360,7 @@ export async function startServer(env: ServerEnv, options: StartServerOptions = 
     repo,
     verifyToken: account.verifyToken,
     port,
+    storageGuard,
     draining: () => draining,
     shutdownCheckpoint: () => shutdownReport,
     beginDrain() {
@@ -291,6 +371,7 @@ export async function startServer(env: ServerEnv, options: StartServerOptions = 
         draining = true;
         stats.stop();
         if (purgeTimer !== undefined) clearInterval(purgeTimer);
+        if (maintenanceTimer !== undefined) clearInterval(maintenanceTimer);
         try {
           // Netcode 9.3 drain: every live room writes its dirty chunks in parallel under one deadline BEFORE the rooms
           // are closed (their onDispose then writes whatever changed since, and releases the Contract lease).

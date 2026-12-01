@@ -15,8 +15,11 @@ const rid = (): RequestId => `00000000-0000-4000-8000-${(++reqN).toString(16).pa
 const buy = (sim: MoonRoomSim, slot: number, itemId: string, requestId = rid()) =>
   sim.applyIntent(slot, { kind: "purchase", requestId, itemId });
 
+/** The default sale scope is now the whole game; these tests pin the MVP slice explicitly. */
+const MVP_SALE = { purchasableNodeIds: MVP_SCOPE.boardNodeIds, gearLevelCaps: MVP_SCOPE.suitGearMaxLevel };
+
 function twoPlayers(walletLm: number): { sim: MoonRoomSim; events: RoomSimEvent[] } {
-  const sim = makeSim(flatWorld(), { walletLm });
+  const sim = makeSim(flatWorld(), { walletLm, ...MVP_SALE });
   sim.addActor(0, PLAYER);
   sim.addActor(1, { ...PLAYER, displayName: "Other" });
   const events: RoomSimEvent[] = [];

@@ -2,7 +2,7 @@
 // Protocol: main posts {id, variant}; worker replies {id, variant, pcm, loop, sampleRate} with pcm transferred.
 
 import { renderCuePcm, type RenderReply, type RenderRequest } from "./buffer-store";
-import { renderLayer } from "./music-recipes";
+import { renderLayer, renderPad } from "./music-recipes";
 
 interface WorkerScope {
   onmessage: ((e: { data: RenderRequest }) => void) | null;
@@ -11,6 +11,7 @@ interface WorkerScope {
 
 /** Handles one request; exported so the protocol is testable in Node. */
 export function handleRenderRequest(req: RenderRequest): RenderReply {
+  if (req.kind === "pad") return { kind: "pad", set: req.set, pcm: renderPad(req.set) };
   if (req.kind === "layer") {
     const pcm = (renderLayer(req.set, req.layer) ?? new Float32Array(0)).slice();
     return { kind: "layer", set: req.set, layer: req.layer, pcm };

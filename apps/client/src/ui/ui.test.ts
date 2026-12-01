@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createToastQueue, TOAST_HOLD_MS, TOAST_MAX_VISIBLE } from "./components/toast-queue";
+import { createToastQueue, TOAST_COALESCE_MS, TOAST_HOLD_MS, TOAST_MAX_VISIBLE } from "./components/toast-queue";
 import { summarizeFrameIntervals } from "./hud-test/glass-probe";
 import { SPRINGS, tickUpDurationMs } from "./motion/presets";
 import { dotTipAt, formatElapsed, isWakingVisible, SLOW_WAKE_AFTER_S, wakingVariant } from "./screens/waking-model";
@@ -96,6 +96,30 @@ describe("toast queue", () => {
     expect(shown[0]?.text).toBe("n4");
     vi.advanceTimersByTime(TOAST_HOLD_MS + 1);
     expect(queue.getSnapshot()).toHaveLength(0);
+    queue.dispose();
+    vi.useRealTimers();
+  });
+
+  it("coalesces the same notice within the window into one toast with a count", () => {
+    vi.useFakeTimers();
+    let clock = 0;
+    const queue = createToastQueue({
+      setTimeout: (h, ms) => Number(setTimeout(h, ms)),
+      clearTimeout: (id) => clearTimeout(id),
+      now: () => clock,
+    });
+    const first = queue.push("Hopper full", "warn");
+    clock += 500;
+    expect(queue.push("Hopper full", "warn")).toBe(first);
+    clock += 500;
+    queue.push("Hopper full", "warn");
+    expect(queue.getSnapshot()).toHaveLength(1);
+    expect(queue.getSnapshot()[0]?.count).toBe(3);
+    queue.push("Hopper full", "info"); // different tone: its own toast
+    expect(queue.getSnapshot()).toHaveLength(2);
+    clock += TOAST_COALESCE_MS + 1;
+    queue.push("Hopper full", "info");
+    expect(queue.getSnapshot()).toHaveLength(3);
     queue.dispose();
     vi.useRealTimers();
   });

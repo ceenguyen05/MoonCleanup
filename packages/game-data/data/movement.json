@@ -48,5 +48,38 @@
   "substepMaxDispM": 0.15,
   "substepsMin": 2,
   "substepsMax": 8,
-  "holsterSwapS": 0.35
+  "holsterSwapS": 0.35,
+  "ballast": {
+    "jumpApexM": 0.45,
+    "groundAccelMps2": 30,
+    "groundDecelMps2": 30,
+    "airAccelMps2": 6,
+    "airBrakeMps2": 8,
+    "hopBurstMult": 1.6,
+    "hopMaxUpMps": 6,
+    "blendS": 0.3
+  },
+  "suitPower": {
+    "lopeDrainPctPerS": 0.3,
+    "toolDrainPctPerS": 0.2,
+    "stillRechargePctPerS": 2,
+    "stillDelayS": 1.5,
+    "vehicleRechargePctPerS": 4,
+    "outpostRechargePctPerS": 10,
+    "outpostRadiusM": 40,
+    "warnPcts": [25, 10],
+    "warnHysteresisPct": 5,
+    "brownoutSpeedMult": 0.7,
+    "brownoutClearPct": 15
+  },
+  "micrometeor": {
+    "firstDelayS": 300,
+    "gapMinS": 240,
+    "gapMaxS": 480,
+    "warnS": 10,
+    "durationS": 10,
+    "hitIntervalS": 2.5,
+    "hitDrainPct": 4,
+    "hitFloorPct": 20
+  }
 }

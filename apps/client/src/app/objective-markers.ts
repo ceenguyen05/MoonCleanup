@@ -7,7 +7,7 @@
 // forwarded it yet) falls back to the home outpost the Apron surrounds (Boreal, outpost 0). Label text is the UI catalog's. Steps with no place (fill Cell, open Plot Card) show no marker.
 
 import type { UiStore } from "@moon-cleanup/shared";
-import { HUD_WRITE_HZ } from "./hud-writer";
+import { HUD_WRITE_HZ } from "./hud-rate";
 import type { ParcelReadoutSource } from "./parcel-feed";
 
 interface Dir {
@@ -23,15 +23,15 @@ export interface MarkerStation {
   readonly z: number;
 }
 
-type Place = "home_outpost" | "assay_counter" | "desk" | "near_parcel";
+type Place = "home_outpost" | "assay_counter" | "sweeper_rack" | "promotions_board" | "near_parcel";
 
 /** Induction step id -> marker id (a key of the UI catalog's `compass.objectives`) and where it points. */
 export const STEP_MARKERS: Readonly<Record<string, { readonly markerId: string; readonly place: Place }>> = {
   "onboarding.first_stroke": { markerId: "landing_apron", place: "home_outpost" },
   "onboarding.pour_at_counter": { markerId: "assay_counter", place: "assay_counter" },
   "onboarding.polish_apron_plot": { markerId: "landing_apron", place: "home_outpost" },
-  "onboarding.buy_crescent_squeegee": { markerId: "requisitions_desk", place: "desk" },
-  "onboarding.buy_dust_cell": { markerId: "requisitions_desk", place: "desk" },
+  "onboarding.buy_crescent_squeegee": { markerId: "sweeper_rack", place: "sweeper_rack" },
+  "onboarding.buy_dust_cell": { markerId: "promotions_board", place: "promotions_board" },
   "onboarding.find_near_parcel": { markerId: "near_parcel", place: "near_parcel" },
 };
 
@@ -121,7 +121,7 @@ export class ObjectiveMarkers {
   /** Writes the unit direction of `place` into `target`; false when it is unknown. */
   private locate(place: Place, from: Readonly<Dir>): boolean {
     const t = this.target;
-    if (place === "assay_counter" || place === "desk") {
+    if (place === "assay_counter" || place === "sweeper_rack" || place === "promotions_board") {
       const s = this.o.stations().find((st) => st.kind === place);
       if (s === undefined) return false;
       t.x = s.x;

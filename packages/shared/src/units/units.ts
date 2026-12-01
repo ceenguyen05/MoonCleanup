@@ -1,4 +1,4 @@
-// @contract units/units v1
+// @contract units/units v1.1
 // @consumers every package and app that names a quantity (M0: this package's own contracts, apps/client/src/render,
 //   apps/client/src/net, apps/server/src/net)
 //
@@ -40,3 +40,11 @@ export type Degrees = number;
 
 /** Speed in metres per second. */
 export type MetresPerSecond = number;
+
+// ---- v1.1 (M2-W0-T01, additive): power units for the v1.0 power grid (power.json `peakKw`, `storageKwh`) ----------
+
+/** Power in kilowatts (solar output, machine draw). */
+export type Kilowatts = number;
+
+/** Energy in kilowatt-hours (Night Cell storage). */
+export type KilowattHours = number;

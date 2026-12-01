@@ -1,4 +1,5 @@
-// @contract events/catalog v1.2
+// @contract events/catalog v1.3
+// v1.3 (M2-W0-T02, additive): EventMap adds SessionEventMap (events/gameplay-v2); SIM events grow via SimEventMapV2.
 // @consumers apps/client/src/net (emits net.status), apps/client/src/render (emits render.backendSelected and
 //   quality.changed), apps/client/src/ui, apps/client/src/audio, apps/client/src/visuals, apps/client/src/debug
 //   (listen), apps/client/src/app (builds the bus), this package's client/module and ui/store
@@ -20,6 +21,7 @@
 import type { HardwareTier, QualitySettings, RenderBackend } from "../render";
 import { PRESENTATION_EVENT_NAMES, SIM_EVENT_NAMES, type PresentationEventMap, type SimEventMap } from "./gameplay";
 import { SAVE_EVENT_NAMES, type SaveEventMap } from "./save";
+import { SESSION_EVENT_NAMES, type SessionEventMap } from "./gameplay-v2";
 import type { Milliseconds } from "../units";
 
 // ---- Bus --------------------------------------------------------------------------------------------------------
@@ -98,7 +100,7 @@ export interface QualityChangedEvent {
 // ---- Catalog ------------------------------------------------------------------------------------------------------
 
 /** Event name to payload type. Every key is listed in EVENT_NAMES (checked by catalog.test.ts). */
-export interface EventMap extends SimEventMap, PresentationEventMap, SaveEventMap {
+export interface EventMap extends SimEventMap, PresentationEventMap, SaveEventMap, SessionEventMap {
   "net.status": NetStatusEvent;
   "render.backendSelected": RenderBackendSelectedEvent;
   "quality.changed": QualityChangedEvent;
@@ -115,4 +117,5 @@ export const EVENT_NAMES = [
   ...SIM_EVENT_NAMES,
   ...PRESENTATION_EVENT_NAMES,
   ...SAVE_EVENT_NAMES,
+  ...SESSION_EVENT_NAMES,
 ] as const satisfies readonly EventName[];

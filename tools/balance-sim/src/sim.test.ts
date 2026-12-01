@@ -52,9 +52,9 @@ describe("catalog is exactly the MVP scope", () => {
     expect(catalog.filter((i) => i.category === "cell").every((i) => i.level <= MVP_SCOPE.dustCellMaxLevel)).toBe(true);
   });
 
-  it("Roost prices follow 4,500 x 1.15^(n-1) with no rail allowance", () => {
+  it("Roost prices follow 6,000 x 1.15^(n-1) with no rail allowance", () => {
     const roosts = catalog.filter((i) => i.key === "robot.roost").map((i) => i.basePriceLm);
-    expect(roosts).toEqual([4500, 5175, 5951]);
+    expect(roosts).toEqual([6000, 6900, 7935]);
   });
 });
 
@@ -89,7 +89,7 @@ describe("MVP pacing (nominal efficient run)", () => {
       const times = runs.map((r) => r.milestonesS[key] ?? Number.POSITIVE_INFINITY);
       for (let i = 1; i < times.length; i += 1) expect(times[i], key).toBeLessThanOrEqual(times[i - 1] as number);
     }
-  });
+  }, 30_000);
 
   it("the casual archetype (skill 0.7, list order) is slower than the efficient one", () => {
     const casual = runMvp({ archetype: "casual", horizonH: 4 });
@@ -154,7 +154,7 @@ describe("targets and report", () => {
     const slow = runNominal(data, { constants: { ...MODEL_CONSTANTS, handCoverage: 0.3, vehicleCoverage: 0.3 } });
     const verdicts = evaluateTargets(data, slow).filter((r) => r.policy === "mvp");
     expect(verdicts.some((r) => r.verdict === "FAIL")).toBe(true);
-  });
+  }, 30_000);
 
   it("renders markdown and JSON with the target table", () => {
     const report: Report = {

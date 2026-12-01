@@ -6,7 +6,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--mc-sp-2);
-  width: round(calc(300px * var(--mc-hud-scale)), var(--mc-px));
+  width: round(calc(300px * var(--mc-hud-scale) * (1 + (var(--mc-text-boost) - 1) * 0.5)), var(--mc-px));
+  max-width: calc(50vw - var(--mc-safe) - var(--mc-sp-4));
   padding: var(--mc-sp-3) var(--mc-sp-4);
   border-radius: var(--mc-r-lg);
 }
@@ -16,6 +17,14 @@
   align-items: center;
   gap: var(--mc-sp-2);
   color: var(--mc-text-2);
+}
+
+/* HUD density (hud/hud-density.ts): compact keeps the current step only, tight keeps the header only. */
+:global([data-density="compact"]) .rowNext,
+:global([data-density="compact"]) .hint,
+:global([data-density="compact"]) .foot,
+:global([data-density="tight"]) .induction > :not(.head) {
+  display: none;
 }
 
 .headTitle {
@@ -201,12 +210,34 @@
 }
 
 /* ---- DOT subtitle ---- */
+/* Wrapper of the "New tip" chip and the DOT bubble. The bottom-centre HUD column is a zero-width anchor, so without an
+   explicit width the bubble shrank to min-content (one word per line) and the chip sat on top of it. */
+.dotHost {
+  /* Wide enough for a sentence, never wider than the gap between the left and right rails (they hold chips up the sides). */
+  --mc-dot-max: max(
+    round(calc(240px * var(--mc-hud-scale)), var(--mc-px)),
+    min(
+      round(calc(720px * var(--mc-hud-scale)), var(--mc-px)),
+      calc(100vw - (var(--mc-safe) + var(--mc-sp-16) * 3) * 2)
+    )
+  );
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--mc-sp-2);
+  width: max-content;
+  max-width: min(var(--mc-caption-lane, var(--mc-dot-max)), var(--mc-dot-max));
+}
+
 .dotLine {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: var(--mc-sp-3);
   flex: none;
-  max-width: min(round(calc(720px * var(--mc-hud-scale)), var(--mc-px)), 90vw);
+  box-sizing: border-box;
+  width: max-content;
+  min-width: min(round(calc(320px * var(--mc-hud-scale)), var(--mc-px)), var(--mc-dot-max));
+  max-width: min(var(--mc-caption-lane, var(--mc-dot-max)), var(--mc-dot-max));
   padding: var(--mc-sp-2) var(--mc-sp-4);
   color: var(--mc-text-1);
   background: var(--mc-glass-bg-strong);
@@ -309,6 +340,18 @@
   line-height: var(--mc-lh-value-s);
   font-weight: 600;
   color: var(--mc-lumen-gold);
+}
+
+.awardDesc,
+.awardFlavor {
+  max-width: 28ch;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-text-2);
+}
+
+.awardFlavor {
+  font-style: italic;
 }
 
 /* ---- DOT Handbook ---- */
@@ -523,6 +566,151 @@
   color: var(--mc-text-2);
 }
 
+/* ---- Handbook > Achievements ---- */
+.achPanel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.achWrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-3);
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.achSummary {
+  margin: 0;
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  letter-spacing: var(--mc-caption-tracking);
+  text-transform: uppercase;
+  color: var(--mc-text-2);
+}
+
+.achList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-2);
+  margin: 0;
+  padding: 0 var(--mc-sp-1) 0 0;
+  list-style: none;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.achRow {
+  display: flex;
+  gap: var(--mc-sp-3);
+  padding: var(--mc-sp-3);
+  border-radius: var(--mc-r-md);
+  background: var(--mc-glass-highlight);
+  box-shadow: inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
+}
+
+/* Unlocked rows get a solid accent edge (a shape cue as well as colour); locked rows stay quieter. */
+.achRowOn {
+  box-shadow: inset var(--mc-sp-1) 0 0 0 var(--mc-ok);
+}
+
+.achBadge {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--mc-hit);
+  height: var(--mc-hit);
+  color: var(--mc-text-2);
+  background: var(--mc-graphite);
+  border-radius: var(--mc-r-md);
+}
+
+.achRowOn .achBadge {
+  color: #0b1d1b;
+  background: var(--mc-ok);
+}
+
+.achBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mc-sp-1);
+  min-width: 0;
+}
+
+.achHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--mc-sp-3);
+}
+
+.achName {
+  font-family: var(--mc-font-display);
+  font-size: var(--mc-fs-value-s);
+  line-height: var(--mc-lh-value-s);
+  font-weight: 600;
+  color: var(--mc-text-1);
+}
+
+.achState {
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  letter-spacing: var(--mc-caption-tracking);
+  text-transform: uppercase;
+  color: var(--mc-text-2);
+}
+
+.achRowOn .achState {
+  color: var(--mc-ok);
+}
+
+.achDesc {
+  font-size: var(--mc-fs-body);
+  line-height: var(--mc-lh-body);
+  color: var(--mc-text-1);
+}
+
+.achFlavor {
+  display: flex;
+  gap: var(--mc-sp-3);
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  font-style: italic;
+  color: var(--mc-text-2);
+}
+
+.achProgress {
+  display: flex;
+  align-items: center;
+  gap: var(--mc-sp-3);
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--mc-text-2);
+}
+
+.achTrack {
+  flex: none;
+  width: calc(var(--mc-hit) * 3);
+  height: var(--mc-sp-2);
+  overflow: hidden;
+  background: var(--mc-graphite);
+  border-radius: var(--mc-r-pill);
+}
+
+.achFill {
+  display: block;
+  height: 100%;
+  background: var(--mc-teal-hi);
+}
+
+.achRow:focus-visible {
+  outline: var(--mc-focus-width) solid var(--mc-focus);
+  outline-offset: var(--mc-focus-offset);
+}
+
 .hbBody button:focus-visible {
   outline: var(--mc-focus-width) solid var(--mc-focus);
   outline-offset: var(--mc-focus-offset);
@@ -531,5 +719,46 @@
 @media (max-width: 720px) {
   .split {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Stuck-step nudge inside the checklist row: DOT light plus text, so it never reads as colour alone. */
+.nudge {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--mc-sp-2);
+  margin-top: var(--mc-sp-1);
+  font-size: var(--mc-fs-caption);
+  line-height: var(--mc-lh-caption);
+  color: var(--mc-text-1);
+}
+
+.nudgeTag {
+  font-weight: 600;
+  color: var(--mc-dot-amber);
+}
+
+@media (max-width: 760px), (orientation: portrait) and (max-width: 1024px) {
+  .dotHost {
+    --mc-dot-max: calc(100vw - var(--mc-safe) * 2);
+  }
+}
+
+@media (max-width: 760px), (orientation: portrait) and (max-width: 1024px) {
+  .induction {
+    max-width: 100%;
+  }
+  :global([data-density="tight"]) .induction .rowNow {
+    display: flex;
+  }
+  .induction .nudge,
+  .induction .hint {
+    display: none;
+  }
+}
+
+@media (max-height: 520px) and (min-width: 761px) {
+  .dotHost {
+    --mc-dot-max: 48vw;
   }
 }

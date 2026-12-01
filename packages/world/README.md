@@ -1,6 +1,6 @@
 # @moon-cleanup/world
 
-**Path:** `packages/world` - **Owner role:** `terrain-dust-engineer` - **Layer:** world math (environment-agnostic)
+**Path:** `packages/world` - **Layer:** world math (environment-agnostic)
 
 ## Purpose
 
@@ -8,7 +8,7 @@ The geometry and dust math shared by client and server: icosahedral hex plot gri
 diamond (i,j) indexing, contract sizes Moonlet m=64 / Standard m=128), point-to-plot lookup, neighbors, analytic height
 sampling, stroke rasterization into the 32x32x4-bit coarse ledger, and coverage / plot completion math.
 
-## What Fable will build here
+## Contents
 
 `src/grid/` (GP(m,0) construction, `PlotGrid` implementation), `src/height/` (analytic height function; the baked LOLA
 cube map itself is produced by `tools/terrain-bake`), `src/dust/` (ledger + coverage), `src/stroke/` (rasterizer).

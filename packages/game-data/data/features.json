@@ -16,6 +16,50 @@
     {
       "id": "punch_list",
       "description": "Survey Globe list of every plot not yet Polished, nearest first."
+    },
+    {
+      "id": "auto_relocate",
+      "description": "An idle Roost re-sites itself to the nearest Grimy patch within range of its rail and extends the rail."
+    },
+    {
+      "id": "work_front",
+      "description": "The Albatross flock prefers plots near an active Custodian or a tagged Flare Beacon; rates never change."
+    },
+    {
+      "id": "flock_formations",
+      "description": "The shift may switch the flock between Spread, Sweep Line and Ring formations."
+    },
+    {
+      "id": "carryall_convoy",
+      "description": "Record a route once; a Carryall then shuttles Puck Stacks or Bales along it."
+    },
+    {
+      "id": "straggler_priority",
+      "description": "Homing I: the flock takes Opened and isolated plots first."
+    },
+    {
+      "id": "punch_list_sweep",
+      "description": "Homing II: no travel penalty to lone plots; plots finish to 0.5% or less."
+    },
+    {
+      "id": "final_walkthrough",
+      "description": "DOT places Flare Beacons on the 12 largest remaining dust clusters."
+    },
+    {
+      "id": "closing_bonus",
+      "description": "Inspector's Stamp pays double from Review 6 until the contract is Fulfilled."
+    },
+    {
+      "id": "remote_assay",
+      "description": "Pour a Dust Cell from anywhere for a share of its value after an uplink delay."
+    },
+    {
+      "id": "core_samples",
+      "description": "Core Samples appear on Steep plots; each pays Commendations and Tenure XP, never Lumens."
+    },
+    {
+      "id": "showcase_moon",
+      "description": "Fulfilled reward: the finished moon opens as a Showcase Moon you can tour and share."
     }
   ]
 }

@@ -1,4 +1,4 @@
-// Bench scene barrel (rendering-engineer). `?scene=bench` is created by the render module; the rest is for tests and tools.
+// Bench scene barrel (rendering). `?scene=bench` is created by the render module; the rest is for tests and tools.
 
 export { BENCH_FILLER_POOL, BENCH_WARMUP_FRAMES, BenchScene, type BenchHooks, type BenchStats } from "./bench-scene";
 export {

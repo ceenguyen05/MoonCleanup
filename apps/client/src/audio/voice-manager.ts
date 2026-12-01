@@ -3,11 +3,13 @@
 // tier; when full, the lowest-priority voice (highest rank number, oldest first) is stolen, but never one that is
 // more important than the newcomer. Slots are preallocated: no allocation after construction.
 
-import { AUDIO_CUE_IDS, AUDIO_CUE_DEFS, type AudioCueId } from "@moon-cleanup/shared";
+import { AUDIO_CUE_IDS } from "@moon-cleanup/shared";
+import { EXT_CUE_KEYS, cueDef, type CueKey } from "./cue-registry";
+import { CLIENT_CUE_IDS } from "./cues-client";
 
 export interface VoiceSlot {
   active: boolean;
-  cue: AudioCueId;
+  cue: CueKey;
   priority: number;
   startedAt: number;
   /** Opaque handle owner uses to stop the voice (index into the player's table). */
@@ -24,8 +26,8 @@ const REJECT_BUDGET = { ok: false, reason: "budget" } as const;
 
 export class VoiceManager {
   private readonly slots: VoiceSlot[] = [];
-  private readonly lastPlayMs = new Map<AudioCueId, number>();
-  private readonly perCue = new Map<AudioCueId, number>();
+  private readonly lastPlayMs = new Map<CueKey, number>();
+  private readonly perCue = new Map<CueKey, number>();
   private readonly out = {
     ok: true,
     slot: null as unknown as VoiceSlot,
@@ -43,6 +45,14 @@ export class VoiceManager {
       this.perCue.set(id, 0);
       this.lastPlayMs.set(id, -1e9);
     }
+    for (const id of EXT_CUE_KEYS) {
+      this.perCue.set(id, 0);
+      this.lastPlayMs.set(id, -1e9);
+    }
+    for (const id of CLIENT_CUE_IDS) {
+      this.perCue.set(id, 0);
+      this.lastPlayMs.set(id, -1e9);
+    }
   }
 
   setCap(cap: number): void {
@@ -55,7 +65,7 @@ export class VoiceManager {
     return n;
   }
 
-  countOf(cue: AudioCueId): number {
+  countOf(cue: CueKey): number {
     return this.perCue.get(cue) ?? 0;
   }
 
@@ -63,8 +73,8 @@ export class VoiceManager {
    * Asks for a voice. On success the returned slot is already marked active; `steal` (if not null) is a voice that was
    * deactivated to make room and that the caller must fade out. The result object is reused: read it immediately.
    */
-  acquire(cue: AudioCueId, priority: number, nowMs: number, token: number): AcquireResult {
-    const def = AUDIO_CUE_DEFS[cue];
+  acquire(cue: CueKey, priority: number, nowMs: number, token: number): AcquireResult {
+    const def = cueDef(cue);
     if (nowMs - (this.lastPlayMs.get(cue) ?? -1e9) < def.cooldownMs) return REJECT_COOLDOWN;
 
     let steal: VoiceSlot | null = null;
@@ -110,7 +120,7 @@ export class VoiceManager {
   }
 
   /** Lowest-priority victim no more important than `priority`; oldest among equals. Restrict to one cue when given. */
-  private pickVictim(priority: number, onlyCue: AudioCueId | null): VoiceSlot | null {
+  private pickVictim(priority: number, onlyCue: CueKey | null): VoiceSlot | null {
     let best: VoiceSlot | null = null;
     for (const s of this.slots) {
       if (!s.active) continue;

@@ -42,11 +42,13 @@ describe("view-offset (TRAA jitter) cancellation", () => {
 });
 
 describe("sub-pixel peak compensation", () => {
-  it("keeps the peak of the faintest star within 10 % along one axis (VT-M0-13)", () => {
+  it("keeps the peak of the faintest pinpoint star within 20 % along one axis", () => {
+    // Pinpoint stars (look pass 2026-11-19): sigma about 0.6 px of the target they are drawn into.
     const sigma = starRadiusPx(6.5) * STAR_SIGMA_PER_RADIUS;
-    expect(sigma).toBeGreaterThanOrEqual(0.79);
+    expect(sigma).toBeGreaterThanOrEqual(0.55);
+    expect(sigma).toBeLessThan(0.7);
     const worst = sampledPeak(sigma, 0.5);
-    expect(worst).toBeGreaterThan(0.9);
+    expect(worst).toBeGreaterThan(0.8);
     // Without the compensation the same star loses about twice as much.
     expect(sampledPeak(sigma, 0.5, 0)).toBeLessThan(worst);
     expect(sampledPeak(sigma, 0, 0)).toBe(1);
