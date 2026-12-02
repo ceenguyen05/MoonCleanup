@@ -97,6 +97,30 @@ export function loadSoloIdentity(
   return { ...fresh, persisted };
 }
 
+/** A Solo Contract is stored on this device (read before `loadSoloIdentity`, which creates one when it is missing). */
+export function hasSoloIdentity(storage: KeyValueStore | null): boolean {
+  try {
+    const contract = storage?.getItem(SOLO_STORAGE_KEYS.contractId) ?? null;
+    return contract !== null && UUID_RE.test(contract);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * New game: blanks the stored identity, so the next `loadSoloIdentity` creates a fresh Contract (an invalid value reads
+ * as missing). The old Contract's save stays in the checkpoint store, unread. Returns false when storage refused.
+ */
+export function forgetSoloIdentity(storage: KeyValueStore | null): boolean {
+  if (storage === null) return false;
+  try {
+    for (const key of Object.values(SOLO_STORAGE_KEYS)) storage.setItem(key, "");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The `roomHost` service: a stable facade the app publishes hosts through (room-host.ts, `RoomHostService`). */
 export interface RoomHostPublisher extends RoomHostService {
   publish(host: RoomHost | null): void;

@@ -92,7 +92,7 @@ const SNAP_DISTANCE_M = 8;
 const POSE_RATE_PER_S = 18;
 /** Steering smoothing: critically damped spring natural frequency (rad/s); ~0.25 s to settle on a new read-out. */
 const STEER_OMEGA = 16;
-/** Ground speed smoothing for the remote / AI path (1/s): rate of the displayed speed toward the pose motion. */
+/** Ground speed smoothing for the remote / auto-driven path (1/s): rate of the displayed speed toward the pose motion. */
 const SPEED_RATE_PER_S = 10;
 /** Most instances of one kit drawn at once (a room holds at most FLEET_MAX vehicles; online up to 16). */
 const MAX_PER_KIND = 8;

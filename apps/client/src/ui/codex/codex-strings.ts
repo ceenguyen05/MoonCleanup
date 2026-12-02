@@ -1,13 +1,13 @@
-// Player-facing strings of Field Milestones and the Codex (M4-22). One module so the localization pass lifts them in one go.
+// Player-facing strings of Field Milestones and the Catalogue (M4-22). One module so the localization pass lifts them in one go.
 // Names for game-data ids (tools, vehicles, robots, outposts) come from `displayName` (naming bible), not from here.
 
 export const CODEX_STRINGS = {
   region: "Field Log",
   openButton: "Field Log",
-  openButtonLabel: "Open the Field Log: milestones and Codex (Insert)",
+  openButtonLabel: "Open the Field Log: milestones and Catalogue (Insert)",
   title: "Field Log",
   tabsLabel: "Field Log sections",
-  tabs: { milestones: "Milestones", codex: "Codex" },
+  tabs: { milestones: "Milestones", codex: "Catalogue" },
   summary: "{done} of {total} milestones reached",
   codexSummary: "{found} of {total} entries filed",
   reached: "Reached",
@@ -17,7 +17,7 @@ export const CODEX_STRINGS = {
   unfiledName: "Unfiled entry",
   progress: "{value} of {target}",
   toastReached: "Milestone reached: {name}",
-  toastFiled: "Codex updated: {name}",
+  toastFiled: "Catalogue updated: {name}",
   categories: {
     cleaning: "Cleaning",
     tools: "Tools",
@@ -35,8 +35,8 @@ export const CODEX_STRINGS = {
     "milestone.cell_rotation": ["Cell Rotation", "Fill 25 Cells."],
     "milestone.door_opener": ["Door Opener", "Open 25 plots."],
     "milestone.assay_regular": ["Assay Regular", "Make 10 sales at the Assay Counter."],
-    "milestone.well_equipped": ["Well Equipped", "File 3 different tools in the Codex."],
-    "milestone.full_toolkit": ["Full Toolkit", "File every tool in the Codex."],
+    "milestone.well_equipped": ["Well Equipped", "File 3 different tools in the Catalogue."],
+    "milestone.full_toolkit": ["Full Toolkit", "File every tool in the Catalogue."],
     "milestone.upgrade_approved": ["Upgrade Approved", "Requisition a tool upgrade."],
     "milestone.charged_finish": ["Charged Finish", "Polish a plot with a charged finish."],
     "milestone.licensed_to_roll": ["Licensed to Roll", "Drive your first vehicle."],

@@ -27,6 +27,8 @@ import {
   type QualityPreset,
 } from "./intents";
 import { useUiPrefs, useUiPrefsStore } from "./ui-local";
+import { TITLE_STRINGS } from "../title/title-strings";
+import { useTitle, useTitleHandle } from "../title/title-store";
 import styles from "./Menus.module.css";
 
 const S = STRINGS.menus.settings;
@@ -96,10 +98,13 @@ function SettingsList({
   const preference = preferencePort?.get() ?? "framerate";
   const [comfort, setComfort] = useState(() => comfortPort?.get() ?? false);
   const captionsOn = useCaptions((state) => state.enabled);
+  // Opened from the title screen: no shift to quit, share or photograph.
+  const onTitle = useTitle((state) => state.open);
 
   return (
     <div className={styles["body"]}>
       <p className={styles["subtitle"]}>{S.subtitle}</p>
+      {!onTitle && <QuitToTitle />}
 
       <section className={styles["group"]} aria-label={S.interface}>
         <h3 className={styles["groupTitle"]}>{S.interface}</h3>
@@ -176,7 +181,7 @@ function SettingsList({
 
       <AccessibilitySettings />
 
-      <PhotoOpenButton />
+      {!onTitle && <PhotoOpenButton />}
 
       <section className={styles["group"]} aria-label={S.audio}>
         <h3 className={styles["groupTitle"]}>{S.audio}</h3>
@@ -296,9 +301,36 @@ function SettingsList({
         </div>
       </section>
 
-      <ShiftSharing />
+      {!onTitle && <ShiftSharing />}
 
       <SaveSettings />
+    </div>
+  );
+}
+
+/** "Quit to title": saves the Solo shift (or leaves the online room) and shows the title. Absent without a title screen. */
+function QuitToTitle(): ReactElement | null {
+  const handle = useTitleHandle();
+  const leaving = useTitle((state) => state.leaving);
+  const online = useUiSelector((state) => state.session.conn !== "asleep");
+  if (handle === null) return null;
+  const T = TITLE_STRINGS;
+  return (
+    <div className={styles["field"]}>
+      <span className={styles["fieldLabel"]}>
+        {T.quitToTitle}
+        <span className={styles["rowBlurb"]}>{online ? T.quitToTitleOnline : T.quitToTitleHint}</span>
+      </span>
+      <button
+        type="button"
+        className={`${styles["buy"]} ${styles["buyReady"]}`}
+        data-testid="settings-quit-to-title"
+        disabled={leaving}
+        aria-busy={leaving}
+        onClick={() => void handle.port.quitToTitle()}
+      >
+        {leaving ? T.leaving : T.quitToTitle}
+      </button>
     </div>
   );
 }

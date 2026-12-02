@@ -82,3 +82,5 @@ export {
   type ShineContributor,
   type SpotCheckFound,
 } from "./shine";
+export { createTitleStore, type TitleHandle } from "./title/title-store";
+export { GAME_VERSION } from "./title/title-strings";

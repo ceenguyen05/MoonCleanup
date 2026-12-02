@@ -4,6 +4,8 @@ import type { SimWorkerLike } from "../sim-host";
 import {
   SOLO_STORAGE_KEYS,
   createRoomHostService,
+  forgetSoloIdentity,
+  hasSoloIdentity,
   loadSoloIdentity,
   startSoloHost,
   uuidv7,
@@ -259,5 +261,33 @@ describe("startSoloHost", () => {
       "solo room host start",
       expect.objectContaining({ message: expect.stringMatching(/another tab/) }),
     );
+  });
+});
+
+describe("hasSoloIdentity / forgetSoloIdentity", () => {
+  it("reports a stored Contract and forgets it, so the next load is a fresh Contract", () => {
+    const store = memoryStore();
+    expect(hasSoloIdentity(store)).toBe(false);
+    expect(hasSoloIdentity(null)).toBe(false);
+    const first = loadSoloIdentity(store, 1_700_000_000_000, fixedRandom);
+    expect(hasSoloIdentity(store)).toBe(true);
+    expect(forgetSoloIdentity(store)).toBe(true);
+    expect(hasSoloIdentity(store)).toBe(false);
+    const second = loadSoloIdentity(store, 1_700_000_100_000, fixedRandom);
+    expect(second.contractId).not.toBe(first.contractId);
+    expect(store.map.get(SOLO_STORAGE_KEYS.contractId)).toBe(second.contractId);
+  });
+  it("refuses quietly when storage is missing or throws", () => {
+    expect(forgetSoloIdentity(null)).toBe(false);
+    const broken: KeyValueStore = {
+      getItem: () => {
+        throw new Error("blocked");
+      },
+      setItem: () => {
+        throw new Error("blocked");
+      },
+    };
+    expect(hasSoloIdentity(broken)).toBe(false);
+    expect(forgetSoloIdentity(broken)).toBe(false);
   });
 });

@@ -159,3 +159,19 @@ export function wantsAudio(search: string): boolean {
   const params = new URLSearchParams(search);
   return params.get("audio") !== "0" && params.get("capture") !== "1";
 }
+
+/**
+ * The title screen shows on the playable game launch (the default URL), in front of the live Moon; the Solo host starts
+ * only once the player picks Solo. Skipped (the game starts at once, as before): `?title=0`, capture mode, every dev
+ * scene and `?play=1` (not the game launch), and browser automation (`automated`: `navigator.webdriver`, so the perf,
+ * screenshot, bot and e2e harnesses keep driving the game directly). `?title=1` forces it, e.g. for a test of the title.
+ */
+export function wantsTitleScreen(search: string, automated: boolean): boolean {
+  if (!wantsGameWorksite(search)) return false;
+  const asked = new URLSearchParams(search).get("title");
+  if (asked === "0") return false;
+  return asked === "1" || !automated;
+}
+
+/** sessionStorage key: "New game" reloads the page and the next boot starts Solo at once (no title in between). */
+export const TITLE_AUTOSTART_KEY = "mc.title.autostart";

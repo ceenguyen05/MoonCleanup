@@ -11,6 +11,7 @@ import {
   wantsHostDustFeed,
   wantsSoloHost,
   wantsTimestampQueries,
+  wantsTitleScreen,
 } from "./launch-policy";
 
 describe("wantsSoloHost / wantsAudio", () => {
@@ -124,4 +125,20 @@ it("terrain requires an explicit game opt-in; lookdev moon owns its scene withou
   expect(wantsTerrainGame("?ground=terrain")).toBe(true);
   expect(planScene(gameModuleSearch("?ground=terrain", true)).smokeScene).toBe(false);
   expect(wantsSoloHost("?scene=moon")).toBe(false);
+});
+
+describe("wantsTitleScreen", () => {
+  it("shows on the default game launch for a person, not for automation", () => {
+    expect(wantsTitleScreen("", false)).toBe(true);
+    expect(wantsTitleScreen("?perf=1", false)).toBe(true);
+    expect(wantsTitleScreen("", true)).toBe(false);
+  });
+  it("title=1 forces it, title=0 skips it", () => {
+    expect(wantsTitleScreen("?title=1", true)).toBe(true);
+    expect(wantsTitleScreen("?title=0", false)).toBe(false);
+  });
+  it("never shows outside the game launch (dev scenes, play=1, capture, solo=0)", () => {
+    for (const search of ["?scene=bench", "?scene=dust", "?play=1", "?capture=1", "?solo=0"])
+      expect(wantsTitleScreen(search + "&title=1", false)).toBe(false);
+  });
 });

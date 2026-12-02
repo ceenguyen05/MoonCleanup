@@ -36,9 +36,10 @@ import {
   type PlotCardMode,
 } from "../gameplay";
 import { installPhotoMode } from "../photo";
+import { installTitleOrbit } from "./title-orbit";
 import { InitialFacing, simHeadingBearingDeg } from "./initial-facing";
 import { SweepLookAssist } from "./sweep-look-assist";
-import { UiModule, setGateLoad, type OnlineEntryPort } from "../ui";
+import { GAME_VERSION, UiModule, createTitleStore, setGateLoad, type OnlineEntryPort, type TitleHandle } from "../ui";
 import type { TravelIntentPort } from "../ui/travel";
 import { DUST_SCENE_SITE, VisualsModule, withFollow, type DustFeedPort, type VisualsModuleOptions } from "../visuals";
 import type { CreateLocalRoomHostOptions, LocalRoomHostImpl, SoloDustView } from "../sim-host";
@@ -74,6 +75,8 @@ import {
   wantsHostDustFeed,
   wantsSoloHost,
   wantsTimestampQueries,
+  wantsTitleScreen,
+  TITLE_AUTOSTART_KEY,
 } from "./launch-policy";
 import { isLoopbackHost, wantsCheckpointSync, wantsPlayerInput } from "./boot-policy";
 import { assertInstallableStore } from "./install-guard";
@@ -98,6 +101,8 @@ import { REQUIRED_SERVICES, type ClientServices } from "./services";
 import { createServiceRegistry } from "./service-registry";
 import {
   createRoomHostService,
+  forgetSoloIdentity,
+  hasSoloIdentity,
   loadSoloIdentity,
   startSoloHost,
   type KeyValueStore,
@@ -917,7 +922,43 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
       resolvePing,
       newRequestId: () => win.crypto.randomUUID(),
     });
+    // Title screen (the game launch only): the Solo host waits for the player's choice. `titleActions` is bound below,
+    // where the Solo host lives. "New game" blanks the Solo identity and reloads with an autostart flag, so that boot
+    // skips the title and starts a fresh Contract at once.
+    const soloKeyStore: KeyValueStore | null = terrainGame
+      ? prefixedStore(safeLocalStorage(win), TERRAIN_GAME_STORAGE_PREFIX)
+      : safeLocalStorage(win);
+    const titleAutostart = takeTitleAutostart(win);
+    const titleStore =
+      gameplay !== null && wantsTitleScreen(win.location.search, win.navigator.webdriver === true)
+        ? createTitleStore({ open: !titleAutostart, hasSave: hasSoloIdentity(soloKeyStore) })
+        : null;
+    const titleActions = {
+      playSolo: (): void => undefined,
+      quitToTitle: (): Promise<void> => Promise.resolve(),
+    };
+    const titleHandle: TitleHandle | null =
+      titleStore === null
+        ? null
+        : {
+            store: titleStore,
+            port: {
+              version: GAME_VERSION,
+              playSolo: () => titleActions.playSolo(),
+              quitToTitle: () => titleActions.quitToTitle(),
+              newGame: () => {
+                forgetSoloIdentity(soloKeyStore);
+                try {
+                  win.sessionStorage.setItem(TITLE_AUTOSTART_KEY, "solo");
+                } catch {
+                  // sessionStorage blocked: the reload shows the title, and Play starts the fresh Contract.
+                }
+                win.location.reload();
+              },
+            },
+          };
     const uiModule = new UiModule<ClientServices>({
+      ...(titleHandle === null ? {} : { title: titleHandle }),
       social: socialMetaPorts.social,
       meta: socialMetaPorts.meta,
       motorPool: motorPoolHandle.port,
@@ -1355,6 +1396,23 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
       },
       photoPort: uiModule.photoPort,
     });
+    // Title screen backdrop: a slow orbit of the player's spot (the outpost on a first visit) while the title is open.
+    if (titleHandle !== null && gameplay !== null && outpostMapper !== null && dustView !== null) {
+      const orbitRadiusM = dustView.grid.params.radiusM;
+      installTitleOrbit(registered, {
+        active: () => titleHandle.store.getState().open,
+        focus: () => (gameplay.stats.posedFrames > 0 ? gameplay.rig.feet : null),
+        fallbackFocus: [
+          GAME_SITE_DIRECTION.x * orbitRadiusM,
+          GAME_SITE_DIRECTION.y * orbitRadiusM,
+          GAME_SITE_DIRECTION.z * orbitRadiusM,
+        ],
+        mapper: outpostMapper,
+        moonRadiusM: orbitRadiusM,
+        ground: sharedGround,
+        reducedMotion: () => gameplay.rig.settings.reducedMotion,
+      });
+    }
     // Audio: synthesis runs in a Worker. The AudioContext is built suspended during boot (below, before the frame loop
     // starts) because its construction blocks the main thread for ~300 ms on some machines; the first gesture then only
     // calls resume() (about 0.4 ms). The module's own idle hook and gesture path stay as fallbacks.
@@ -1663,18 +1721,64 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
             },
           });
         };
-        // Play / Clock In waits (at most 8 s, with a subtle "Preparing..." note) for the pipeline warm-up, so starting
-        // inside that window does not hitch. Other input is unaffected; the loop is already running.
+        // Play / Clock In waits (at most 10 s, with a subtle "Preparing..." note) for the pipeline warm-up, so starting
+        // inside that window does not hitch. Other input is unaffected; the loop is already running. With a title screen
+        // the wait starts when the player picks Solo (the warm-up has usually finished behind the title by then).
         let hostCancelled = false;
-        const playGate = waitForPlayGate({ ready: render.whenPipelinesReady(), host: doc });
-        void playGate.done.then(() => {
-          if (!hostCancelled) startHost();
-        });
+        // The player is in the Solo shift (picked Solo, or there is no title): restarts by save sync are allowed.
+        let soloActive = false;
+        let playGate: ReturnType<typeof waitForPlayGate> | null = null;
+        const beginSolo = (): void => {
+          if (soloActive || hostCancelled) return;
+          soloActive = true;
+          const gate = waitForPlayGate({ ready: render.whenPipelinesReady(), host: doc });
+          playGate = gate;
+          void gate.done.then(() => {
+            if (!hostCancelled && soloActive && playGate === gate) startHost();
+          });
+        };
         disposers.push(() => {
           hostCancelled = true;
-          playGate.cancel();
+          playGate?.cancel();
           void solo.handle?.stop();
         });
+        if (titleStore === null || !titleStore.getState().open) beginSolo();
+        if (titleStore !== null) {
+          const title = titleStore;
+          titleActions.playSolo = () => {
+            title.hide();
+            beginSolo();
+          };
+          // Quit to title: leave an online room, save and stop the Solo shift (final checkpoint), then show the title.
+          titleActions.quitToTitle = async () => {
+            if (title.getState().leaving) return;
+            title.setLeaving(true);
+            const wasSolo = soloActive;
+            try {
+              if (online.current !== null) onlineHooks.close();
+              soloActive = false;
+              playGate?.cancel();
+              playGate = null;
+              const handle = solo.handle;
+              solo.handle = null;
+              await (handle?.stop() ?? Promise.resolve());
+            } catch (error) {
+              onProblem("quit to title", error);
+            } finally {
+              if (wasSolo) title.setHasSave(true);
+              store.dispatch({ type: "menus.closeAll" });
+              if (doc.pointerLockElement !== null) doc.exitPointerLock();
+              title.show();
+            }
+          };
+          // An online room that ends with no Solo shift behind it (left, lost, kicked) returns the player to the title.
+          disposers.push(
+            roomHost.onChange((host) => {
+              const t = title.getState();
+              if (host === null && !soloActive && !t.open && !t.leaving) title.show();
+            }),
+          );
+        }
         // Background checkpoint sync (and its guest sign-in POST) only when a game server is configured for this build
         // (VITE_SERVER_HTTP_URL), or forced with `?sync=1`: a local/preview build without a server makes no request.
         // It never blocks boot or solo input: lazy chunks, network failures back off 30 s -> 5 min, nothing is thrown.
@@ -1689,7 +1793,10 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
             store,
             identity,
             solo,
-            startHost,
+            // A restore (stop, install, start) while the title is up only installs: Continue boots the installed copy.
+            startHost: () => {
+              if (soloActive) startHost();
+            },
             onProblem,
             disposers,
             loadGuestAuth,
@@ -1720,7 +1827,15 @@ export async function bootApp(win: Window = window): Promise<AppHandle> {
                   }),
                 ));
               onlineHooks.openToFriends = async () => (await get()).openToFriends();
-              onlineHooks.returnToSolo = async () => (await get()).returnToSolo();
+              onlineHooks.returnToSolo = async () => {
+                // Back to this device's Solo shift: the restore's host start must run even if the room began at the title.
+                const before = soloActive;
+                soloActive = true;
+                titleStore?.hide();
+                const result = await (await get()).returnToSolo();
+                if (!result.ok) soloActive = before;
+                return result;
+              };
             },
           });
       }
@@ -1780,6 +1895,17 @@ export { wantsCheckpointSync, wantsPlayerInput };
 
 /** The tab's guest account (net/guest-auth, lazy chunk). */
 type GuestAuthInstance = ReturnType<typeof import("../net/guest-auth").createGuestAuth>;
+
+/** Reads and clears the "New game" autostart flag (sessionStorage); true: start Solo at once, without the title. */
+function takeTitleAutostart(win: Window): boolean {
+  try {
+    const value = win.sessionStorage.getItem(TITLE_AUTOSTART_KEY);
+    if (value !== null) win.sessionStorage.removeItem(TITLE_AUTOSTART_KEY);
+    return value === "solo";
+  } catch {
+    return false;
+  }
+}
 
 /** `localStorage`, or null when the browser blocks it (the account then lives for this tab only). */
 function safeLocalStorage(win: Window): Storage | null {

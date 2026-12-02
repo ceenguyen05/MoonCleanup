@@ -23,6 +23,8 @@ import type { EquipmentIntentPort } from "./equipment/equipment-intents";
 import { OnlineEntry } from "./online/OnlineEntry";
 import type { OnlineEntryPort, SoloHandoffPort } from "./online/online-model";
 import { WakingOverlay } from "./screens/WakingOverlay";
+import { TitleScreen } from "./title/TitleScreen";
+import { TitleContext, useTitle, type TitleHandle } from "./title/title-store";
 import type { MetaIntentPort } from "./meta/meta-intents";
 import type { SocialIntentPort } from "./social/social-intents";
 import type { SocialMetaHandle } from "./social-meta-handle";
@@ -65,7 +67,10 @@ export function UiRoot({
   photoPort,
   equipmentStore,
   equipmentIntents,
+  title = null,
 }: {
+  /** Title screen store + app port; `null` (harness lanes, look-dev scenes) draws no title screen. */
+  readonly title?: TitleHandle | null;
   /** Equipment Tuning state (open flag, tree readout). Default: a private store (nothing shown). */
   readonly equipmentStore?: EquipmentStore;
   /** Equipment Tuning purchase intents. Default: no-ops. */
@@ -139,6 +144,7 @@ export function UiRoot({
                 />
               )}
               {options.hudTest && <HudTestPage />}
+              {!options.hudTest && <TitleScreen online={online} />}
               {!options.hudTest && <MenuHost />}
               {!options.hudTest && (
                 <Suspense fallback={null}>
@@ -148,7 +154,11 @@ export function UiRoot({
               <AccessEffects />
               {!options.hudTest && <SaveConflictPrompt />}
               <WakingOverlay previewConn={options.wakePreview} />
-              {online !== null && <OnlineEntry port={online} invite={invite} />}
+              {online !== null && (
+                <InGameOnly>
+                  <OnlineEntry port={online} invite={invite} />
+                </InGameOnly>
+              )}
             </ShiftActions>
           </UiHandoffContext.Provider>
         </UiControlsContext.Provider>
@@ -196,5 +206,14 @@ export function UiRoot({
     ) : (
       <UiPrefsContext.Provider value={prefs}>{withEquipment}</UiPrefsContext.Provider>
     );
-  return <PhotoPortContext.Provider value={photoHandle}>{withPrefs}</PhotoPortContext.Provider>;
+  return (
+    <TitleContext.Provider value={title}>
+      <PhotoPortContext.Provider value={photoHandle}>{withPrefs}</PhotoPortContext.Provider>
+    </TitleContext.Provider>
+  );
+}
+
+/** Renders its children only while the title screen is closed (the title has its own online entry). */
+function InGameOnly({ children }: { readonly children: ReactElement }): ReactElement | null {
+  return useTitle((s) => s.open) ? null : children;
 }

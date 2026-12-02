@@ -21,10 +21,11 @@ import {
 } from "./hud/parcels-store";
 import { activateFocused, moveFocus, type UiNavAction } from "./menus/focus-nav";
 import { NO_INTENTS, type PlotCardActivation, type UiIntentPort } from "./menus/intents";
-import { MENU_NAV_ATTR } from "./nav-attrs";
+import { MENU_NAV_ATTR, TITLE_NAV_ATTR } from "./nav-attrs";
+import type { TitleHandle } from "./title/title-store";
 import { promptVisible } from "./save/save-sync-model";
 import { SAVE_PROMPT_ATTR } from "./save/SaveConflictPrompt";
-import { parseInviteLink, type OnlineEntryPort, type SoloHandoffPort } from "./online/online-model";
+import { isOnlineActive, parseInviteLink, type OnlineEntryPort, type SoloHandoffPort } from "./online/online-model";
 import { NO_SUIT_INTENTS, type SuitIntentPort } from "./suit/suit-intents";
 import { BUILD_NAV_ATTR } from "./nav-attrs";
 import { NO_BUILD_INTENTS, type BuildIntentPort } from "./building/building-intents";
@@ -114,6 +115,11 @@ export interface UiModuleOptions {
   readonly meta?: MetaIntentPort;
   /** Stored Plot Card activation, so Settings shows the live value at boot (default "toggle"). */
   readonly plotCardMode?: PlotCardActivation;
+  /**
+   * Title screen (store + app port). While its store says `open`, game input is suspended (`workPanelOpen`) and the pad
+   * navigates the title. Absent: no title screen (harness lanes, look-dev scenes).
+   */
+  readonly title?: TitleHandle;
 }
 
 export const UI_HOST_ID = "mc-ui";
@@ -208,6 +214,12 @@ export class UiModule<S extends ServiceTypes = ServiceTypes> implements ClientMo
       this.options.online === undefined
         ? null
         : parseInviteLink(search, (win as { location?: Location }).location?.pathname ?? "");
+    // An invite link opens the title straight on the online join form (code filled in, never auto-redeemed).
+    const title = this.options.title;
+    if (title !== undefined && invite !== null) {
+      title.store.setInvite(invite);
+      if (title.store.getState().open) title.store.setView("online");
+    }
     this.teardown.push(this.socialMeta.wire(ctx.events));
     this.teardown.push(wireProgressionEvents(ctx.events, this.progression));
     this.root = createRoot(host);
@@ -244,6 +256,7 @@ export class UiModule<S extends ServiceTypes = ServiceTypes> implements ClientMo
           progressionStore={this.progression}
           progressionIntents={this.progressionPort.port}
           photoPort={this.photoPort}
+          title={this.options.title ?? null}
         />
       </UiProvider>,
     );
@@ -411,6 +424,19 @@ export class UiModule<S extends ServiceTypes = ServiceTypes> implements ClientMo
       if (action === "confirm") return activateFocused(prompt);
       return moveFocus(prompt, action);
     }
+    // Title screen: takes the pad while no menu surface (Settings, Handbook, Field Log) is open above it.
+    const title = this.options.title?.store;
+    if (title !== undefined && title.getState().open && state.menus.open === null) {
+      if (action === "back") {
+        if (title.getState().view === "online" && isOnlineActive(state.session.conn)) title.hide();
+        else title.back();
+        return true;
+      }
+      const root = host.querySelector<HTMLElement>(`[${TITLE_NAV_ATTR}]`);
+      if (root === null) return false;
+      if (action === "confirm") return activateFocused(root);
+      return moveFocus(root, action);
+    }
     // Build palette: only while browsing does it take the pad (otherwise the pad aims the blueprint).
     const build = this.buildStore.getState();
     if (build.browsing && state.menus.open === null) {
@@ -527,6 +553,7 @@ export class UiModule<S extends ServiceTypes = ServiceTypes> implements ClientMo
   /** These HUD dialogs use the cursor and consume gamepad navigation while they are open. */
   workPanelOpen(): boolean {
     return (
+      this.options.title?.store.getState().open === true ||
       surveyStore.overlayOpen() ||
       this.motorPoolStore.getState().open ||
       this.travelStore.getState().open ||

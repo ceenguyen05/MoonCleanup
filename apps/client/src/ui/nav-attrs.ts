@@ -11,3 +11,4 @@ export const BUILD_NAV_ATTR = "data-mc-build-nav";
 export const TRAVEL_NAV_ATTR = "data-mc-travel-nav";
 export const MOTOR_POOL_NAV_ATTR = "data-mc-motorpool-nav";
 export const MENU_NAV_ATTR = "data-mc-nav-root";
+export const TITLE_NAV_ATTR = "data-mc-title-nav";
