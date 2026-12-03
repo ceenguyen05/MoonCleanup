@@ -1,6 +1,7 @@
 /* Equipment Tuning panel: whole-px sizes from tokens, no transform on text, hairlines via box-shadow. Layout is
    flex/grid that wraps, so 200% text stays readable (the panel scrolls, nothing is clipped). */
 .scrim {
+  composes: scrim from "../components/ScrollablePanel.module.css";
   position: absolute;
   inset: 0;
   display: grid;
@@ -17,13 +18,10 @@
 }
 
 .panel {
-  display: flex;
-  flex-direction: column;
+  composes: panel from "../components/ScrollablePanel.module.css";
   gap: var(--mc-sp-2);
   width: 100%;
-  max-height: calc(100vh - 2 * var(--mc-safe));
   padding: var(--mc-sp-5);
-  overflow-y: auto;
   box-shadow:
     var(--mc-e-2),
     inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
@@ -141,7 +139,7 @@
 /* Tiers read left to right; wrap on narrow widths or large text. */
 .tiers {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(round(calc(200px * var(--mc-hud-scale)), var(--mc-px)), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px * var(--mc-hud-scale)), 1fr));
   gap: var(--mc-sp-2);
   margin: 0;
   padding: 0;
@@ -262,7 +260,7 @@
 
 .fittings {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(round(calc(220px * var(--mc-hud-scale)), var(--mc-px)), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px * var(--mc-hud-scale)), 1fr));
   gap: var(--mc-sp-2);
   margin: 0;
   padding: 0;

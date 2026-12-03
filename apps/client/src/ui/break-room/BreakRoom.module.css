@@ -47,6 +47,7 @@
 }
 
 .scrim {
+  composes: scrim from "../components/ScrollablePanel.module.css";
   position: absolute;
   inset: 0;
   display: grid;
@@ -63,13 +64,10 @@
 }
 
 .panel {
-  display: flex;
-  flex-direction: column;
+  composes: panel from "../components/ScrollablePanel.module.css";
   gap: var(--mc-sp-2);
   width: 100%;
-  max-height: calc(100vh - 2 * var(--mc-safe));
   padding: var(--mc-sp-5);
-  overflow-y: auto;
   box-shadow:
     var(--mc-e-2),
     inset 0 0 0 var(--mc-hairline) var(--mc-glass-border);
@@ -223,7 +221,7 @@
 /* ---- Notice Board ---- */
 .phrases {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(round(calc(220px * var(--mc-hud-scale)), var(--mc-px)), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px * var(--mc-hud-scale)), 1fr));
   gap: var(--mc-sp-2);
 }
 
@@ -301,10 +299,11 @@
 .runHud,
 .result {
   position: absolute;
-  left: 50%;
+  left: var(--mc-safe);
+  right: var(--mc-safe);
   top: calc(var(--mc-safe) + var(--mc-sp-16));
-  margin-left: calc(round(calc(190px * var(--mc-hud-scale)), 2px) * -1);
-  width: round(calc(380px * var(--mc-hud-scale)), 2px);
+  margin-inline: auto;
+  max-width: round(calc(380px * var(--mc-hud-scale)), 2px);
   pointer-events: none;
 }
 

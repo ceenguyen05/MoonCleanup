@@ -356,6 +356,8 @@
 
 /* ---- DOT Handbook ---- */
 .hbBody {
+  overflow: auto;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: var(--mc-sp-3);
@@ -365,6 +367,7 @@
 }
 
 .tabs {
+  flex-wrap: wrap;
   display: flex;
   gap: var(--mc-sp-2);
 }
@@ -403,8 +406,7 @@
   display: grid;
   grid-template-columns: round(calc(220px * var(--mc-hud-scale)), var(--mc-px)) minmax(0, 1fr);
   gap: var(--mc-sp-5);
-  min-height: 0;
-  flex: 1 1 auto;
+  flex: none;
 }
 
 .chapters {
@@ -503,6 +505,7 @@
 }
 
 .diagram {
+  flex-wrap: wrap;
   display: flex;
   gap: var(--mc-sp-4);
   margin: 0;
@@ -718,7 +721,11 @@
 
 @media (max-width: 720px) {
   .split {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .chapters {
+    flex-direction: row;
+    flex-wrap: wrap;
   }
 }
 

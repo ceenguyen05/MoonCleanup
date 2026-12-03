@@ -125,35 +125,37 @@ function TitleBody({
       onKeyDown={onKeyDown}
     >
       <div className={styles["backdrop"]} aria-hidden="true" />
-      <div className={styles["column"]}>
-        <header className={styles["brand"]}>
-          <MoonGlyph />
-          <h1 className={styles["logo"]}>{GAME_TITLE}</h1>
-          <p className={styles["tagline"]}>{T.tagline}</p>
-        </header>
-        <AnimatePresence mode="wait" initial={false}>
-          <ViewShell key={view === "online" ? "play" : view} reduced={reduced}>
-            {view === "main" && <MainMenu onSurface={openSurface} onView={(v) => store.setView(v)} />}
-            {(view === "play" || view === "online") && (
-              <ModeChoice handle={handle} hasOnline={online !== null} invite={invite} />
-            )}
-            {view === "newGame" && <NewGameConfirm handle={handle} />}
-            {view === "credits" && <Credits onBack={() => store.back()} />}
-          </ViewShell>
-        </AnimatePresence>
-        {lostKey !== null && (
-          <p className={styles["status"]} role="status" data-testid="title-online-lost">
-            {STRINGS.online.errors[lostKey]}
-          </p>
-        )}
+      <div className={styles["scrollArea"]}>
+        <div className={styles["column"]}>
+          <header className={styles["brand"]}>
+            <MoonGlyph />
+            <h1 className={styles["logo"]}>{GAME_TITLE}</h1>
+            <p className={styles["tagline"]}>{T.tagline}</p>
+          </header>
+          <AnimatePresence mode="wait" initial={false}>
+            <ViewShell key={view === "online" ? "play" : view} reduced={reduced}>
+              {view === "main" && <MainMenu onSurface={openSurface} onView={(v) => store.setView(v)} />}
+              {(view === "play" || view === "online") && (
+                <ModeChoice handle={handle} hasOnline={online !== null} invite={invite} />
+              )}
+              {view === "newGame" && <NewGameConfirm handle={handle} />}
+              {view === "credits" && <Credits onBack={() => store.back()} />}
+            </ViewShell>
+          </AnimatePresence>
+          {lostKey !== null && (
+            <p className={styles["status"]} role="status" data-testid="title-online-lost">
+              {STRINGS.online.errors[lostKey]}
+            </p>
+          )}
+        </div>
+        <footer className={styles["foot"]}>
+          <span className={styles["version"]} data-testid="title-version">
+            {formatString(T.version, { version: port.version })}
+          </span>
+          <Tip />
+          <FullscreenButton />
+        </footer>
       </div>
-      <footer className={styles["foot"]}>
-        <span className={styles["version"]} data-testid="title-version">
-          {formatString(T.version, { version: port.version })}
-        </span>
-        <Tip />
-        <FullscreenButton />
-      </footer>
       {view === "online" && online !== null && (
         <Suspense fallback={null}>
           <OnlinePanel port={online} onClose={closeOnline} {...(invite === null ? {} : { initialInvite: invite })} />

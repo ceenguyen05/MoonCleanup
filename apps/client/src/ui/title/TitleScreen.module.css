@@ -16,6 +16,14 @@
   font-family: var(--mc-font-ui);
 }
 
+.scrollArea {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
 /* The frame takes focus only so a click on empty space keeps keys in the title: no ring for it. */
 :global(#mc-ui) .frame:focus,
 :global(#mc-ui) .frame:focus-visible {
@@ -40,13 +48,11 @@
 
 /* The logo sits at the top of the screen; the menu is centred in the space below it, never closer than --mc-sp-12. */
 .column {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
+  flex: 1 0 auto;
   display: flex;
   flex-direction: column;
-  gap: var(--mc-sp-12);
-  padding: var(--mc-sp-12) var(--mc-safe) var(--mc-sp-4) calc(var(--mc-safe) * 2);
+  gap: min(var(--mc-sp-12), 5dvh);
+  padding: min(var(--mc-sp-12), 5dvh) var(--mc-safe) var(--mc-sp-4) calc(var(--mc-safe) * 2);
   width: min(100%, round(calc(820px * var(--mc-hud-scale)), var(--mc-px)));
 }
 
@@ -176,7 +182,7 @@
 
 .cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(round(calc(280px * var(--mc-hud-scale)), var(--mc-px)), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px * var(--mc-hud-scale)), 1fr));
   gap: var(--mc-sp-4);
   width: 100%;
 }
@@ -403,7 +409,52 @@
     padding-left: var(--mc-safe);
   }
   .foot {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: var(--mc-sp-2);
     padding-left: var(--mc-safe);
+  }
+}
+
+@media (max-width: 720px) {
+  .moon {
+    width: min(15vw, 72px);
+    height: auto;
+  }
+  .brand {
+    column-gap: var(--mc-sp-3);
+  }
+  .logo {
+    font-size: min(7.8vw * var(--mc-text-boost), var(--mc-fs-banner));
+    line-height: 1.08;
+  }
+  .tip {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .cardHead {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-height: 650px) {
+  .column {
+    padding-block: var(--mc-sp-3);
+    gap: var(--mc-sp-3);
+  }
+  .moon {
+    max-height: 13dvh;
+    max-width: 13dvh;
+  }
+  .logo {
+    font-size: min(8vw, 10dvh * var(--mc-text-boost));
+    line-height: 1.1;
+  }
+  .item {
+    min-height: var(--mc-hit);
+    padding-block: var(--mc-sp-1);
+  }
+  .foot {
+    padding-block: var(--mc-sp-2);
   }
 }

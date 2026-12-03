@@ -1,6 +1,7 @@
 /* Promotions Board: whole-px sizes from tokens, no transform on text (only the transient stamp moves), focus ring from
    tokens.css, hairlines as box-shadow rings (never a solid hairline box). State = text + glyph + ring style, not colour. */
 .board {
+  overflow-wrap: anywhere;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -183,14 +184,18 @@
 }
 
 .cellGrid {
-  grid-template-columns: repeat(auto-fit, minmax(round(calc(200px * var(--mc-hud-scale)), var(--mc-px)), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px * var(--mc-hud-scale)), 1fr));
 }
 
 .tiers {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(round(calc(220px * var(--mc-hud-scale)), var(--mc-px)), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px * var(--mc-hud-scale)), 1fr));
   gap: var(--mc-sp-3);
   align-items: start;
+}
+
+.list {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .tierCol {
@@ -233,6 +238,7 @@
 }
 
 .cardHead {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: var(--mc-sp-2);
@@ -250,7 +256,7 @@
 }
 
 .cardName {
-  flex: 1;
+  flex: 1 1 6em;
   min-width: 0;
   font-size: var(--mc-fs-body);
   line-height: var(--mc-lh-body);
@@ -305,6 +311,7 @@
 }
 
 .levelRow {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: var(--mc-sp-2);
@@ -328,6 +335,7 @@
 }
 
 .cardAct {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;

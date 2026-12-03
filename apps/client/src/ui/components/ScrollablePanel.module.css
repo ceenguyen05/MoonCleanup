@@ -1,0 +1,15 @@
+/* Keep controls at their content height while the panel scrolls on a short viewport. */
+.scrim {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+
+.panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  align-content: start;
+  min-width: 0;
+  max-height: calc(100dvh - 2 * var(--mc-safe));
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
