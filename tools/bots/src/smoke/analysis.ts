@@ -1,4 +1,4 @@
-// Pure helpers of the post-deploy smoke (no I/O): CSP/CORS inspection and the plain-English next steps for Cee.
+// Pure helpers of the post-deploy smoke (no I/O): CSP/CORS inspection and the plain-English next steps for Casey Nguyen.
 
 export type CheckStatus = "PASS" | "FAIL" | "SKIP" | "WARN";
 

@@ -3,7 +3,7 @@
 > **Deployment:** `main` only, Vercel production + one Render service. Use local/test fixtures and read-only live checks; hosted load tests need an isolated safe fixture.
 
 
-Status: planning baseline (2026-11-12). Owner: Cee.
+Status: planning baseline (2026-11-12). Owner: Casey Nguyen.
 Companion doc: [security.md](security.md).
 
 ## 1. Deployment topology
@@ -60,7 +60,7 @@ All JSON bodies are validated with zod schemas from `packages/shared/src/api/res
 | --- | --- | --- | --- |
 | `GET /healthz` | public, CORS `*` | Liveness: `{ok, service, env, build, protocolVersion, uptimeS}`. No DB access. Used for wake-up probing | `apps/server/src/api` |
 | `GET /readyz` | public, CORS allowlist | Readiness: DB reachable, not draining, room capacity left, storage. `{ready, db, draining, rooms, maxRooms, admitting, storage}` | `apps/server/src/api` |
-| `GET /status` | public, CORS allowlist, cached 60 s | Ops numbers, no personal data: month-to-date egress MB and instance-hours (from `ops_usage_daily`), DB size and `storage` state, live rooms/clients, rooms refused today. Read by Cee and `/release-checklist`; never polled by the client | `apps/server/src/api` |
+| `GET /status` | public, CORS allowlist, cached 60 s | Ops numbers, no personal data: month-to-date egress MB and instance-hours (from `ops_usage_daily`), DB size and `storage` state, live rooms/clients, rooms refused today. Read by Casey Nguyen and `/release-checklist`; never polled by the client | `apps/server/src/api` |
 | `POST /v1/auth/guest` | public, rate-limited | Create guest player → refresh token + access JWT + one-time recovery code | `api` |
 | `POST /v1/auth/refresh` | refresh token in body | Rotate refresh token, issue access JWT | `api` |
 | `POST /v1/auth/recover` | recovery code in body | New token family for an existing player | `api` |

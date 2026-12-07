@@ -17,7 +17,7 @@ git with a manifest.
 
 ## Original 3D art
 
-No DCC tool is required. Hard-surface assets (tools, outpost hardware, vehicles) and the modular custodian suit are produced here by **scripted, licence-clean procedural modelling** (bevelled primitives, baked AO, UV/colour-slot masks) feeding glTF-Transform and KTX2. Blockout assets use final proportions, final shader and player-colour slots until production assets replace them. Base meshes from outside need Cee's approval of licence and budget. **Headless Blender is the preferred source**: Blender 4.5.10 LTS is installed; the Node-only path is the fallback. The chain is proven on one rock and one outpost module, including a budget-checked, content-hashed output and a 1080p turntable.
+No DCC tool is required. Hard-surface assets (tools, outpost hardware, vehicles) and the modular custodian suit are produced here by **scripted, licence-clean procedural modelling** (bevelled primitives, baked AO, UV/colour-slot masks) feeding glTF-Transform and KTX2. Blockout assets use final proportions, final shader and player-colour slots until production assets replace them. Base meshes from outside need Casey Nguyen's approval of licence and budget. **Headless Blender is the preferred source**: Blender 4.5.10 LTS is installed; the Node-only path is the fallback. The chain is proven on one rock and one outpost module, including a budget-checked, content-hashed output and a 1080p turntable.
 
 ## Key contracts consumed
 

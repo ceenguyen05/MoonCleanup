@@ -46,7 +46,7 @@ const state = {
   players: [
     {
       playerId: PLAYER,
-      displayName: "Cee",
+      displayName: "Casey Nguyen",
       slot: 0,
       role: "holder",
       tenureLevel: 0,

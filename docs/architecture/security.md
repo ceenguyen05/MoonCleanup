@@ -137,7 +137,7 @@ The page permits WebAssembly compilation. Only the content-hashed Basis worker u
 | Secret | Lives in | Never in |
 | --- | --- | --- |
 | `JWT_SECRET`, `JWT_SECRET_PREVIOUS`, `REFRESH_TOKEN_PEPPER` | Render dashboard (per service; Render "generate value" or 32+ random bytes base64) | Repo, Vercel, logs, Sentry |
-| `DATABASE_URL` (contains password) | Render dashboard; Cee's local `.env` for admin only | Repo, Vercel, CI logs |
+| `DATABASE_URL` (contains password) | Render dashboard; Casey Nguyen's local `.env` for admin only | Repo, Vercel, CI logs |
 | `SENTRY_AUTH_TOKEN` (source-map upload) | Vercel dashboard (build-time, non-`VITE_`) | Client bundle |
 | `DATABASE_CA_CERT` | Render dashboard (public certificate, kept with the other DB settings for convenience) | — |
 | `VITE_*` | Vercel dashboard — **public by definition**, baked into the bundle | Must never hold a secret |
@@ -160,7 +160,7 @@ Lessons: griefing, kicks and public-lobby surprises are common multiplayer compl
 | Ban evasion | New guest accounts are rate-limited per IP (§5); the Holder can switch the Contract to Private instantly (kicks no one, blocks new Temps) |
 | Invite code | 8-char Crockford base32; the Holder can rotate it any time (old code dies, existing members stay) |
 | Communication | No free-text chat in Open Shifts at MVP: quick-chat phrases and ping markers only (decision recorded in GDD §7.5) |
-| Reports | "Report player" → `report` audit row (reviewed by Cee; no moderation staff) |
+| Reports | "Report player" → `report` audit row (reviewed by Casey Nguyen; no moderation staff) |
 | Protecting progress | Reclaim is limited to the placer (or Holder/Supervisor); purchases by Temps capped by Loaner Kit and permissions; Holder-only Contract deletion |
 
 ## 9. Privacy

@@ -75,6 +75,6 @@ for your browser, GPU and steps to reproduce, which helps a lot.
 
 ## License
 
-Copyright © 2026 Cee. All rights reserved. The source is public to read, not to reuse; see [LICENSE](LICENSE).
+Copyright © 2026 Casey Nguyen. All rights reserved. The source is public to read, not to reuse; see [LICENSE](LICENSE).
 Third-party assets and their licenses are listed in [docs/ASSET_LICENSES.md](docs/ASSET_LICENSES.md) and
 [docs/CREDITS.md](docs/CREDITS.md).

@@ -41,8 +41,8 @@ export const TITLE_STRINGS = {
   },
   creditsBody: {
     heading: "Clean The Moon!",
-    lines: ["Design, code and art direction: Cee", "Built with three.js, React and Colyseus."],
-    rights: "Copyright © 2026 Cee. All rights reserved.",
+    lines: ["Design, code and art direction: Casey Nguyen", "Built with three.js, React and Colyseus."],
+    rights: "Copyright © 2026 Casey Nguyen. All rights reserved.",
   },
   leaving: "Saving your shift...",
   quitToTitle: "Quit to title",
@@ -60,7 +60,7 @@ export const TITLE_STRINGS = {
 } as const;
 
 /** Player-facing game version on the title footer (the deploy's build id stays separate: `VITE_BUILD_VERSION`). */
-export const GAME_VERSION = "1.0.0";
+export const GAME_VERSION = "1.2.2";
 
 /** Seconds between tips on the title screen. */
 export const TITLE_TIP_INTERVAL_S = 9;

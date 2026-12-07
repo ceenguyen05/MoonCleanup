@@ -1,7 +1,7 @@
 // Vite plugin (M0-W3-T06, from the M0-W3-T07 follow-up): serves the baked terrain of `<repo>/assets/terrain` at
 // `/assets/terrain/` in dev and preview, and copies it into the build as `assets/terrain/*`. Only the manifest and the
 // content-hashed payloads it lists are exposed (never `raw/`, `cache/` or `fixtures/`; the raw LOLA tile must not
-// reach `dist`). Cee approved shipping all listed terrain files (256 and 1024 cubes, horizon map) in `dist`.
+// reach `dist`). Casey Nguyen approved shipping all listed terrain files (256 and 1024 cubes, horizon map) in `dist`.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";

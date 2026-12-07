@@ -1,6 +1,6 @@
 # Production hardening notes
 
-Status: draft. Nothing below has been created or run against Sentry, Render, Neon or Vercel yet: it is a checklist for Cee. See [HOSTING_GUIDE.md](../HOSTING_GUIDE.md). Verify provider limits against the providers' current terms before relying on any number here: free-tier terms change.
+Status: draft. Nothing below has been created or run against Sentry, Render, Neon or Vercel yet: it is a checklist for Casey Nguyen. See [HOSTING_GUIDE.md](../HOSTING_GUIDE.md). Verify provider limits against the providers' current terms before relying on any number here: free-tier terms change.
 
 Secrets rule: nothing in this file or in `tools/db-ops` holds a value. `DATABASE_URL` and the other keys live in the Render/Vercel dashboards and are set in a shell only for the command that needs them.
 
@@ -55,7 +55,7 @@ Vercel (Hobby, static client):
 
 Sentry: events month-to-date against the free quota; if above 70 percent, lower sampling or tighten alert noise.
 
-If any meter is above 80 percent of its allowance before the month ends: stop hosted test windows, disable bots, and tell Cee; do not add paid services.
+If any meter is above 80 percent of its allowance before the month ends: stop hosted test windows, disable bots, and tell Casey Nguyen; do not add paid services.
 
 ## 3. Uptime policy: OWNER DECISION
 
@@ -65,12 +65,12 @@ Behaviour today: the free Render service sleeps after about 15 minutes without t
 | --- | --- | --- |
 | A. No pinger, accept cold start and waking screen (current) | Costs nothing; instance hours stay far under 750; fits the demo-first, solo-first use | First multiplayer visit after idle waits about a minute; a recruiter or friend may bounce |
 | B. Keep-alive ping (external cron every 10-14 min) | No cold start while it runs | 24x7 is about 720 h of the 750 h allowance, leaving no room for tests or a second deploy; Neon compute also stays awake if the ping touches the database; may breach the spirit of the free tier; adds an external dependency |
-| C. Scheduled warm window only (ping for a fixed window around a demo, started and stopped by Cee) | Removes cold start exactly when it matters; costs a few hours | Manual step; easy to forget to stop it |
+| C. Scheduled warm window only (ping for a fixed window around a demo, started and stopped by Casey Nguyen) | Removes cold start exactly when it matters; costs a few hours | Manual step; easy to forget to stop it |
 | D. Warm on intent (client wake probe on title screen, already built) plus a longer waking screen with a "solo now" button | No extra hours; solo never waits | Does not shorten the actual wake |
 
-Status: resolved (Cee, 2026-11-13: accept the cold start and waking screen, no pinger). It is listed here as an owner decision so it is confirmed once more before public launch.
+Status: resolved (Casey Nguyen, 2026-11-13: accept the cold start and waking screen, no pinger). It is listed here as an owner decision so it is confirmed once more before public launch.
 
-Recommendation: keep A plus D now, and use C for scheduled demos (start the window 15 minutes ahead, stop it after). Do not run B permanently. Revisit only if launch-week telemetry (`ops_usage_daily.boots`, bounce rate on the waking screen) shows a real loss of players. Cee to confirm: [ ] keep as decided, [ ] change to C for the launch week, [ ] other.
+Recommendation: keep A plus D now, and use C for scheduled demos (start the window 15 minutes ahead, stop it after). Do not run B permanently. Revisit only if launch-week telemetry (`ops_usage_daily.boots`, bounce rate on the waking screen) shows a real loss of players. Casey Nguyen to confirm: [ ] keep as decided, [ ] change to C for the launch week, [ ] other.
 
 ## 4. Backup cadence
 
@@ -83,7 +83,7 @@ Neon Free keeps a short point-in-time history (check the current window in the c
 | Before deleting or merging a specific player's Contract on request | That Contract | `... export -- --contract <uuid>` |
 | After each export | Validate | `pnpm --filter @moon-cleanup/db-ops import-check -- <dump dir>` (no database needed) |
 
-Run exports with `DATABASE_URL` (direct string) set for that command only, from a shell on Cee's machine. The session is read-only and one consistent snapshot; a whole export is the size of the compressed saves inflated by about a third (base64), so well under 1.4 GB even at the cap, usually a few MB. Dumps contain account hashes and player saves: store them outside the repository (`tools/db-ops/out/` is git-ignored but is still on disk), encrypted or in a private location, and never attach them to issues.
+Run exports with `DATABASE_URL` (direct string) set for that command only, from a shell on Casey Nguyen's machine. The session is read-only and one consistent snapshot; a whole export is the size of the compressed saves inflated by about a third (base64), so well under 1.4 GB even at the cap, usually a few MB. Dumps contain account hashes and player saves: store them outside the repository (`tools/db-ops/out/` is git-ignored but is still on disk), encrypted or in a private location, and never attach them to issues.
 
 Retention of backups: last 4 weekly, plus 1 per month for 3 months, plus the pre-change dumps until the change has been stable for 2 weeks.
 

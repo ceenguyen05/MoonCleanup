@@ -1,7 +1,7 @@
 # @moon-cleanup/bots
 
 **Path:** `tools/bots`
-Headless bot clients that join a real server (local by default; hosted only in a Cee-approved isolated window and with
+Headless bot clients that join a real server (local by default; hosted only in a Casey Nguyen-approved isolated window and with
 `--allow-hosted`) using `@colyseus/sdk` and the `packages/protocol` codecs. v0 targets the NET_SPIKE `LoadTestRoom`.
 
 ## Run
@@ -43,7 +43,7 @@ the SDK default of 15 retries (about 60 s). After that the bot is reported `drop
 
 ## Post-deploy smoke (`smoke`)
 
-One command for Cee after Neon, Render and Vercel exist (HOSTING_GUIDE section 5). From the repo root:
+One command for Casey Nguyen after Neon, Render and Vercel exist (HOSTING_GUIDE section 5). From the repo root:
 
 ```
 pnpm --filter @moon-cleanup/bots smoke --server-url https://<service>.onrender.com --client-origin https://<project>.vercel.app --expect-env production

@@ -97,9 +97,16 @@ describe("error codes", () => {
 
 describe("names and codes", () => {
   it("validates display names", () => {
-    expect(DisplayNameSchema.safeParse("Cee").success).toBe(true);
+    expect(DisplayNameSchema.safeParse("Casey Nguyen").success).toBe(true);
     expect(DisplayNameSchema.safeParse("Cee_the-Great.1").success).toBe(true);
-    for (const bad of ["ab", "x".repeat(21), " Cee", "Cee ", "Ce<e>", "Ceée".normalize("NFD")]) {
+    for (const bad of [
+      "ab",
+      "x".repeat(21),
+      " Casey Nguyen",
+      "Casey Nguyen ",
+      "Ce<e>",
+      "Casey Nguyeńe".normalize("NFD"),
+    ]) {
       expect(DisplayNameSchema.safeParse(bad).success, bad).toBe(false);
     }
   });
@@ -118,7 +125,7 @@ describe("auth and profile DTOs", () => {
   it("guest create response carries tokens and the one-time code", () => {
     const body = {
       playerId: UUID,
-      displayName: "Cee",
+      displayName: "Casey Nguyen",
       accessToken: "a".repeat(40),
       accessExpiresInS: 900,
       refreshToken: TOKEN,
@@ -131,7 +138,7 @@ describe("auth and profile DTOs", () => {
   it("profile round-trips and rejects negative currency", () => {
     const profile = {
       playerId: UUID,
-      displayName: "Cee",
+      displayName: "Casey Nguyen",
       isGuest: true,
       tenureLevel: 0,
       tenurePoints: 0,

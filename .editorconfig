@@ -1,5 +1,5 @@
 # EditorConfig — https://editorconfig.org
-# Keeps formatting consistent across Cee's editor and every agent session.
+# Keeps formatting consistent across Casey Nguyen's editor and every agent session.
 root = true
 
 [*]

@@ -1,6 +1,6 @@
 {
   "name": "moon-cleanup",
-  "version": "0.0.0",
+  "version": "1.2.2",
   "private": true,
   "description": "Clean The Moon! - browser co-op moon-cleaning game (monorepo root).",
   "license": "UNLICENSED",

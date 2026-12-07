@@ -1,7 +1,7 @@
 // Post-deploy smoke (HOSTING_GUIDE section 5). One command against a deployed (or local) server: health, readiness,
 // CORS, CSP, guest join over the production path (POST /v0/hello/join -> HelloRoom, the only room a NET_SPIKE=0 server
 // has today), a hold period with live PING/PONG and Schema patches, then a forced leave + rejoin. Prints PASS/FAIL per
-// check with next steps for Cee. No credentials, no internet beyond the two URLs given.
+// check with next steps for Casey Nguyen. No credentials, no internet beyond the two URLs given.
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Client, type Room } from "@colyseus/sdk";

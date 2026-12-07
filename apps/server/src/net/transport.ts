@@ -1,4 +1,4 @@
-// WebSocket transport selection (env TRANSPORT; Cee-approved automatic fallback, 2026-11-13).
+// WebSocket transport selection (env TRANSPORT; Casey Nguyen-approved automatic fallback, 2026-11-13).
 //
 // - `uws`: uWebSockets.js via @colyseus/uwebsockets-transport (./uws-transport). Preferred: lowest CPU per socket on
 //   the 0.1-CPU free instance. A load failure is fatal (boot fails, exit 1).
